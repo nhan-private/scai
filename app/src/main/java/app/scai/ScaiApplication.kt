@@ -6,6 +6,10 @@ import android.os.Build
 import android.util.Log
 import app.scai.core.analysis.LutStore
 import app.scai.core.connection.ConnectionManager
+import app.scai.core.error.ErrorReporter
+import app.scai.core.log.LogLevel
+import app.scai.core.log.LogSink
+import app.scai.core.log.ScaiLog
 import app.scai.core.live.MonitorPipeline
 import app.scai.core.media.LocalMediaRepository
 import app.scai.core.transfer.MediaWriter
@@ -14,6 +18,12 @@ import app.scai.core.transfer.TransferManager
 import app.scai.core.uvc.ExternalVideoSource
 import app.scai.core.uvc.UsbAudioMeter
 import app.scai.settings.SettingsRepository
+import app.scai.domain.CameraControlsController
+import app.scai.domain.CameraStateStore
+import app.scai.domain.LiveViewController
+import app.scai.domain.MediaController
+import app.scai.domain.MonitoringController
+import app.scai.domain.ShootingController
 import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -22,10 +32,18 @@ import java.io.File
 import java.io.PrintWriter
 import java.io.StringWriter
 
-/** Application-wide object graph. Camera sessions and transfers outlive activities. */
+/**
+ * Application-wide object graph (manual dependency injection). Camera sessions, transfers and
+ * feature controllers outlive activities; the UI only talks to the controllers and state store.
+ *
+ *  core:    protocol, transport, storage and analysis building blocks
+ *  domain:  feature modules: state, live view, shooting, controls, media, monitoring
+ *  ui:      Compose screens; AppViewModel is a thin facade over the domain modules
+ */
 class AppGraph(val context: Context) {
-    private val errors = CoroutineExceptionHandler { _, e -> Log.e("SCAI", "Background task failed", e) }
-    val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default + errors)
+    private val uncaught = CoroutineExceptionHandler { _, e -> ScaiLog.e("SCAI", "Background task failed", e) }
+    val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default + uncaught)
+    val errors = ErrorReporter()
     val settings = SettingsRepository(context)
     val database = TransferDatabase(context)
     val writer = MediaWriter(context)
@@ -36,6 +54,14 @@ class AppGraph(val context: Context) {
     val videoSource = ExternalVideoSource(context)
     val audio = UsbAudioMeter(context)
     val media = LocalMediaRepository(context, settings, database)
+
+    // Feature modules
+    val camera = CameraStateStore(connection.state, connection.session, scope)
+    val liveView = LiveViewController(camera, pipeline, videoSource, settings, errors, scope)
+    val shooting = ShootingController(camera, settings, errors, scope)
+    val controls = CameraControlsController(camera, errors, scope)
+    val mediaControl = MediaController(camera, transfers, media, errors, scope)
+    val monitoring = MonitoringController(settings, luts, videoSource, audio, errors, scope)
 }
 
 class ScaiApplication : Application() {
@@ -45,6 +71,9 @@ class ScaiApplication : Application() {
     override fun onCreate() {
         super.onCreate()
         installCrashLog()
+        ScaiLog.addSink(LogcatSink)
+        if (BuildConfig.DEBUG) ScaiLog.minRingLevel = LogLevel.DEBUG
+        ScaiLog.i("SCAI", "SCAI ${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE}) on ${Build.MANUFACTURER} ${Build.MODEL}, API ${Build.VERSION.SDK_INT}")
         graph = AppGraph(this)
     }
 
@@ -60,6 +89,13 @@ class ScaiApplication : Application() {
                 )
             }
             previous?.uncaughtException(t, e)
+        }
+    }
+
+    private object LogcatSink : LogSink {
+        override fun write(entry: app.scai.core.log.LogEntry, throwable: Throwable?) {
+            val p = when (entry.level) { LogLevel.DEBUG -> Log.DEBUG; LogLevel.INFO -> Log.INFO; LogLevel.WARN -> Log.WARN; LogLevel.ERROR -> Log.ERROR }
+            Log.println(p, "SCAI/${entry.tag}", entry.message + (throwable?.let { "\n" + Log.getStackTraceString(it) } ?: ""))
         }
     }
 

@@ -2,7 +2,6 @@ package app.scai.core.transfer
 
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
-import android.util.Log
 import androidx.exifinterface.media.ExifInterface
 import app.scai.core.camera.CameraSession
 import app.scai.core.camera.CaptureReceiver
@@ -11,6 +10,7 @@ import app.scai.core.camera.IncomingHandle
 import app.scai.core.camera.MediaKind
 import app.scai.core.camera.RemoteMediaItem
 import app.scai.core.camera.TransferOrigin
+import app.scai.core.log.ScaiLog
 import app.scai.settings.CameraSaveTarget
 import app.scai.settings.FormatFilter
 import app.scai.settings.SettingsRepository
@@ -98,6 +98,12 @@ class TransferManager(
         emit(force = persist)
     }
 
+    /**
+     * Publishes a snapshot of [records]. Synchronised: emitters run on several threads (camera
+     * download, queue worker, history load), and an unsynchronised snapshot could overwrite a
+     * newer state with an older one (e.g. FAILED replaced by RECEIVING).
+     */
+    @Synchronized
     private fun emit(force: Boolean = false) {
         val now = System.nanoTime()
         if (!force && now - lastEmit < 80_000_000L) return
@@ -124,7 +130,7 @@ class TransferManager(
             FormatFilter.ALL -> true to null
             FormatFilter.JPEG_ONLY -> if (kind == MediaKind.RAW) false to "Filtered: JPEG-only transfer" else true to null
             FormatFilter.RAW_ONLY -> if (isJpegLike) false to "Filtered: RAW-only transfer" else true to null
-        }.also { if (name.isEmpty()) Log.w(TAG, "empty name") }
+        }.also { if (name.isEmpty()) ScaiLog.w(TAG, "empty name") }
     }
 
     // ------------------------------------------------------------------ capture path (CaptureReceiver)
@@ -137,22 +143,32 @@ class TransferManager(
             expectedSize = request.expectedSize, state = TransferState.RECEIVING, reducedPostview = request.reducedPostview,
             retryable = false,
         )
-        if (!s.autoTransfer && request.origin == TransferOrigin.AUTO_IMPORT) {
-            return Discard(db.insert(base.copy(state = TransferState.SKIPPED, error = "Auto Transfer is off")).also { put(it, false) })
+        val (accepted, filterReason) = accepts(request.kind, request.name, s)
+        val skipReason: String? = when {
+            !s.autoTransfer && request.origin == TransferOrigin.AUTO_IMPORT -> "Auto Transfer is off"
+            !accepted -> filterReason
+            request.kind == MediaKind.RAW && s.size == TransferSize.OPTIMIZED_PREVIEW -> "RAW files are not kept in optimized-preview mode"
+            else -> null
         }
-        val (keep, why) = accepts(request.kind, request.name, s)
-        if (!keep) return Discard(db.insert(base.copy(state = TransferState.SKIPPED, error = why)).also { put(it, false) })
-        if (request.kind == MediaKind.RAW && s.size == TransferSize.OPTIMIZED_PREVIEW) {
-            return Discard(db.insert(base.copy(state = TransferState.SKIPPED, error = "RAW files are not kept in optimized-preview mode")).also { put(it, false) })
+        // A file the camera did not keep (save destination "phone only") is never discarded:
+        // after it is drained from the camera's buffer, this is the only copy in existence.
+        var keptNote: String? = null
+        if (skipReason != null) {
+            if (!request.onlyCopy) {
+                ScaiLog.i(TAG, "Skipped ${request.name}: $skipReason")
+                return Discard(db.insert(base.copy(state = TransferState.SKIPPED, error = skipReason)).also { put(it, false) })
+            }
+            keptNote = "Saved although \"$skipReason\": the camera kept no copy of this file."
+            ScaiLog.w(TAG, "Keeping ${request.name} despite filter ($skipReason) — camera has no copy")
         }
         db.findSaved(request.camera.serial, request.name, request.expectedSize, request.sourceId)?.takeIf { writer.exists(it.destUri) }?.let { prev ->
             return Discard(db.insert(base.copy(state = TransferState.DUPLICATE, destUri = prev.destUri, destLabel = prev.destLabel,
                 error = "Already saved")).also { put(it, false) })
         }
-        val record = db.insert(base)
+        val record = db.insert(base.copy(error = keptNote))
         put(record, false)
         return try {
-            Live(record, s)
+            Live(record, s, forceOriginal = keptNote != null)
         } catch (e: Exception) {
             put(record.copy(state = TransferState.FAILED, error = e.message))
             Discard(record, failed = true)
@@ -168,11 +184,15 @@ class TransferManager(
         override fun progress(bytes: Long, total: Long) {}
         override fun complete(bytesWritten: Long) { if (record.state.isActive) put(record.copy(state = TransferState.SKIPPED)) }
         override fun fail(reason: String) {}
-        init { if (failed) Log.w(TAG, "Discarding after failure: ${record.name}") }
+        init { if (failed) ScaiLog.w(TAG, "Discarding after failure: ${record.name}") }
     }
 
-    private inner class Live(private var record: TransferRecord, private val s: TransferSettings) : IncomingHandle {
-        private val previewMode = s.size == TransferSize.OPTIMIZED_PREVIEW && record.kind == MediaKind.PHOTO
+    private inner class Live(
+        private var record: TransferRecord,
+        private val s: TransferSettings,
+        forceOriginal: Boolean = false,
+    ) : IncomingHandle {
+        private val previewMode = !forceOriginal && s.size == TransferSize.OPTIMIZED_PREVIEW && record.kind == MediaKind.PHOTO
         private val temp: File? = if (previewMode) writer.tempFile(record.name) else null
         private val target: WriteTarget? = if (previewMode) null else writer.create(s, record.name, record.kind)
         private val verifying = VerifyingOutputStream(temp?.let { FileOutputStream(it).buffered(256 * 1024) } ?: target!!.output)
@@ -233,14 +253,19 @@ class TransferManager(
                 if (stored >= 0 && stored != v.count) throw IllegalStateException("Storage reports $stored bytes, expected ${v.count}")
                 Triple(target.publish().toString(), target.label, record.name)
             }
+            val notes = listOfNotNull(
+                if (record.reducedPostview) "Reduced postview: the camera did not provide the original over this connection" else null,
+                rec.error,
+            )
             record = record.copy(state = TransferState.SAVED, sha256 = hash, destUri = uri, destLabel = label,
-                savedName = name, preview = temp != null, error = if (record.reducedPostview) "Reduced postview: the camera did not provide the original over this connection" else null)
+                savedName = name, preview = temp != null, error = notes.joinToString(" ").ifEmpty { null })
             savedThisSession++
+            ScaiLog.i(TAG, "Saved ${record.name} (${v.count} B) → $label")
             put(record)
             _saved.tryEmit(record)
             return record
         } catch (e: Exception) {
-            Log.w(TAG, "Verification failed for ${record.name}", e)
+            ScaiLog.e(TAG, "Verification failed for ${record.name}", e)
             target?.abort(); temp?.delete()
             record = record.copy(state = TransferState.FAILED, error = e.message ?: "Verification failed")
             put(record)

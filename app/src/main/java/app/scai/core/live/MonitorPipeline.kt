@@ -5,7 +5,7 @@ import android.graphics.BitmapFactory
 import android.graphics.Canvas
 import android.graphics.Paint
 import android.graphics.Rect
-import android.util.Log
+import app.scai.core.log.ScaiLog
 import app.scai.core.analysis.FrameAnalyzer
 import app.scai.core.analysis.Lut
 import app.scai.core.analysis.ScopeData
@@ -73,7 +73,7 @@ class MonitorPipeline(
     /** Collects JPEG live view until cancelled. */
     suspend fun runJpeg(source: Flow<LiveFrame>) {
         source.buffer(1).conflate().collect { f ->
-            runCatching { processJpeg(f) }.onFailure { Log.w(TAG, "Frame dropped", it) }
+            runCatching { processJpeg(f) }.onFailure { ScaiLog.d(TAG, "Frame dropped", it) }
         }
     }
 
@@ -82,7 +82,7 @@ class MonitorPipeline(
     fun startArgbWorker(scope: CoroutineScope) = scope.launch(Dispatchers.Default) {
         while (isActive) {
             val f = argbInput.receive()
-            runCatching { processArgb(f) }.onFailure { Log.w(TAG, "UVC frame dropped", it) }
+            runCatching { processArgb(f) }.onFailure { ScaiLog.d(TAG, "UVC frame dropped", it) }
         }
     }
 

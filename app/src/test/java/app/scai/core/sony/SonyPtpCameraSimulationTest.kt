@@ -1,5 +1,6 @@
 package app.scai.core.sony
 
+import app.scai.core.camera.Capability
 import app.scai.core.camera.CaptureReceiver
 import app.scai.core.camera.ConnectionKind
 import app.scai.core.camera.IncomingFile
@@ -19,6 +20,7 @@ import kotlinx.coroutines.withTimeout
 import org.junit.After
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.ByteArrayOutputStream
@@ -143,6 +145,44 @@ class SonyPtpCameraSimulationTest {
         SimulatedSonyCamera(twoEnumLists = true).use { sim ->
             val cam = connect(sim, RecordingReceiver())
             assertEquals("400", cam.properties.value.first { it.id == PropId.ISO }.valueLabel)
+            runBlocking { cam.close() }
+        }
+    }
+
+    @Test fun capabilitiesComeFromWhatTheCameraReports() {
+        SimulatedSonyCamera().use { sim ->
+            val cam = connect(sim, RecordingReceiver())
+            val c = cam.capabilities.value
+            // Reported by the simulated body (vendor control list / property table / operations).
+            listOf(Capability.STILL_CAPTURE, Capability.HALF_PRESS, Capability.MOVIE_RECORD, Capability.LIVE_VIEW,
+                Capability.DIRECT_TRANSFER_ORIGINAL, Capability.PROPERTY_CONTROL, Capability.BATTERY_INFO).forEach {
+                assertTrue("$it expected", it in c)
+            }
+            // Not reported by the simulated body → not offered (previously hard-coded as available).
+            listOf(Capability.CONTINUOUS_SHOOTING, Capability.TOUCH_AF, Capability.MANUAL_FOCUS_DRIVE).forEach {
+                assertFalse("$it must not be assumed", it in c)
+            }
+            assertTrue(cam.capabilityEvidence.getValue(Capability.TOUCH_AF).contains("not reported"))
+            assertFalse("PTP recording state is never claimed as camera-confirmed", cam.status.value.recordingConfirmed)
+            runBlocking { cam.close() }
+        }
+    }
+
+    @Test fun capturesAreMarkedOnlyCopyWhenCameraSavesToPhoneOnly() {
+        SimulatedSonyCamera().use { sim ->
+            val rx = RecordingReceiver()
+            val cam = connect(sim, rx, dest = 0x0001)
+            assertEquals(0x0001L, sim.saveDest)
+            runBlocking { withTimeout(20_000) { cam.capture() } }
+            assertEquals(2, rx.files.size)
+            assertTrue(rx.files.all { it.req.onlyCopy })
+            runBlocking { cam.close() }
+        }
+        SimulatedSonyCamera().use { sim ->
+            val rx = RecordingReceiver()
+            val cam = connect(sim, rx, dest = 0x0011)
+            runBlocking { withTimeout(20_000) { cam.capture() } }
+            assertTrue(rx.files.none { it.req.onlyCopy })
             runBlocking { cam.close() }
         }
     }

@@ -15,7 +15,6 @@ import android.net.NetworkRequest
 import android.net.wifi.WifiManager
 import android.net.wifi.WifiNetworkSpecifier
 import android.os.Build
-import android.util.Log
 import androidx.core.content.ContextCompat
 import app.scai.core.ble.SonyBleRemote
 import app.scai.core.camera.CameraSession
@@ -23,6 +22,11 @@ import app.scai.core.camera.ConnectionKind
 import app.scai.core.camera.MediaKind
 import app.scai.core.camera.SessionEvent
 import app.scai.core.camera.TransferOrigin
+import app.scai.core.log.LogLevel
+import app.scai.core.log.ProtocolTrace
+import app.scai.core.log.ScaiLog
+import app.scai.core.log.TracingPtpTransport
+import app.scai.core.sony.SonyPtpCamera
 import app.scai.core.ptp.PtpIpTransport
 import app.scai.core.ptp.PtpOp
 import app.scai.core.ptp.PtpSession
@@ -32,7 +36,6 @@ import app.scai.core.remoteapi.RemoteApiCamera
 import app.scai.core.remoteapi.RemoteApiClient
 import app.scai.core.remoteapi.SsdpDiscovery
 import app.scai.core.sony.PtpCardSession
-import app.scai.core.sony.SonyPtpCamera
 import app.scai.core.transfer.TransferManager
 import app.scai.settings.SettingsRepository
 import kotlinx.coroutines.CoroutineScope
@@ -40,6 +43,9 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
@@ -109,8 +115,16 @@ class ConnectionManager(
     val discovered: StateFlow<List<DiscoveredCamera>> = _discovered
     private val _searching = MutableStateFlow(false)
     val searching: StateFlow<Boolean> = _searching
-    private val _diag = MutableStateFlow<List<DiagEntry>>(emptyList())
-    val diagnostics: StateFlow<List<DiagEntry>> = _diag
+    /** Diagnostics view of the central log (all modules, not only connection events). */
+    val diagnostics: StateFlow<List<DiagEntry>> = ScaiLog.entries
+        .map { list -> list.map { DiagEntry(it.timeMillis, it.level.letter, "${it.tag}: ${it.message}" + (it.error?.let { e -> " — $e" } ?: "")) } }
+        .stateIn(scope, SharingStarted.Eagerly, emptyList())
+
+    /** PTP traffic of the current/last session, exported with the diagnostics report. */
+    val trace = ProtocolTrace().apply {
+        summarise(PtpOp.GetObject, SonyPtpCamera.LIVE_VIEW_HANDLE)
+        summarise(PtpOp.SonyGetAllDevicePropData)
+    }
     private val _wifi = MutableStateFlow(WifiInfoSnapshot(false, null, null, null, null, null, null))
     val wifi: StateFlow<WifiInfoSnapshot> = _wifi
     private val _messages = MutableSharedFlow<String>(extraBufferCapacity = 16)
@@ -131,9 +145,11 @@ class ConnectionManager(
     }
 
     fun log(level: Char, msg: String) {
-        Log.println(if (level == 'E') Log.ERROR else if (level == 'W') Log.WARN else Log.INFO, "SCAI", msg)
-        _diag.update { (it + DiagEntry(System.currentTimeMillis(), level, msg)).takeLast(300) }
+        ScaiLog.log(when (level) { 'E' -> LogLevel.ERROR; 'W' -> LogLevel.WARN; 'D' -> LogLevel.DEBUG; else -> LogLevel.INFO }, TAG, msg)
     }
+
+    /** USB devices that were unplugged; the session for them must not try to reconnect. */
+    private val detachedUsb = java.util.Collections.synchronizedSet(HashSet<String>())
 
     // ------------------------------------------------------------------ USB
 
@@ -203,6 +219,7 @@ class ConnectionManager(
     private fun onUsbDetached(device: UsbDevice) {
         val t = lastTarget
         if (t is Target.Usb && t.deviceName == device.deviceName) {
+            detachedUsb += device.deviceName
             log('W', "Camera USB cable disconnected")
             scope.launch { closeSession("USB cable disconnected", reconnect = false) }
             _state.value = LinkState.Failed(ConnectionKind.USB_PTP_REMOTE, "Camera disconnected", "The USB cable was unplugged. Plug it back in to continue.")
@@ -218,6 +235,7 @@ class ConnectionManager(
     suspend fun connectUsb(device: UsbDevice) = connectMutex.withLock {
         userDisconnected = false
         if (!usbManager.hasPermission(device)) { requestUsbPermission(device); return@withLock }
+        detachedUsb -= device.deviceName
         closeSessionLocked()
         lastTarget = Target.Usb(device.deviceName)
         _state.value = LinkState.Connecting(ConnectionKind.USB_PTP_REMOTE, "Opening USB connection")
@@ -235,7 +253,10 @@ class ConnectionManager(
         if (UsbPtpTransport.hasVideoInterface(device)) {
             throw IllegalStateException("USB_STREAMING")
         }
-        val transport = UsbPtpTransport.open(usbManager, device)
+        trace.clear()
+        val transport = TracingPtpTransport(UsbPtpTransport.open(usbManager, device), trace)
+        log('I', "USB interfaces: " + (0 until device.interfaceCount).joinToString { i ->
+            device.getInterface(i).let { "#$i class=${it.interfaceClass}/${it.interfaceSubclass} eps=${it.endpointCount}" } })
         val ptp = PtpSession(transport)
         // Peek at the operations to choose PC Remote vs MTP card access.
         val info = runCatching { ptp.exclusive { refreshDeviceInfo() } }.getOrElse { ptp.close(); throw it }
@@ -262,22 +283,32 @@ class ConnectionManager(
     private fun registerWifiCallback() {
         val req = NetworkRequest.Builder().addTransportType(NetworkCapabilities.TRANSPORT_WIFI).build()
         runCatching {
-            connectivity.registerNetworkCallback(req, object : ConnectivityManager.NetworkCallback(FLAG_INCLUDE_LOCATION_INFO) {
-                override fun onAvailable(network: Network) { if (specifierCallback == null) wifiNetwork = network; updateWifi(network, null, null) }
-                override fun onLost(network: Network) {
-                    if (wifiNetwork == network) wifiNetwork = null
-                    _wifi.value = WifiInfoSnapshot(false, null, null, null, null, null, null)
-                }
-                override fun onCapabilitiesChanged(network: Network, caps: NetworkCapabilities) = updateWifi(network, caps, null)
-                override fun onLinkPropertiesChanged(network: Network, lp: LinkProperties) = updateWifi(network, null, lp)
-            })
+            // The flags constructor exists only on API 31+; on Android 10/11 it threw NoSuchMethodError.
+            val cb = if (Build.VERSION.SDK_INT >= 31) WifiMonitor(ConnectivityManager.NetworkCallback.FLAG_INCLUDE_LOCATION_INFO) else WifiMonitor()
+            connectivity.registerNetworkCallback(req, cb)
         }.onFailure { log('W', "Wi-Fi monitoring unavailable: ${it.message}") }
+    }
+
+    private inner class WifiMonitor : ConnectivityManager.NetworkCallback {
+        constructor() : super()
+        @androidx.annotation.RequiresApi(31) constructor(flags: Int) : super(flags)
+
+        override fun onAvailable(network: Network) { if (specifierCallback == null) wifiNetwork = network; updateWifi(network, null, null) }
+        override fun onLost(network: Network) {
+            if (wifiNetwork == network) wifiNetwork = null
+            _wifi.value = WifiInfoSnapshot(false, null, null, null, null, null, null)
+        }
+        override fun onCapabilitiesChanged(network: Network, caps: NetworkCapabilities) = updateWifi(network, caps, null)
+        override fun onLinkPropertiesChanged(network: Network, lp: LinkProperties) = updateWifi(network, null, lp)
     }
 
     private fun updateWifi(network: Network, capsIn: NetworkCapabilities?, lpIn: LinkProperties?) {
         val caps = capsIn ?: connectivity.getNetworkCapabilities(network)
         val lp = lpIn ?: connectivity.getLinkProperties(network)
-        val info = caps?.transportInfo as? android.net.wifi.WifiInfo
+        // WifiInfo is carried in NetworkCapabilities from API 31; older releases use WifiManager.
+        @Suppress("DEPRECATION")
+        val info = (caps?.transportInfo as? android.net.wifi.WifiInfo)
+            ?: if (Build.VERSION.SDK_INT < 31) wifiManager?.connectionInfo else null
         val gateway = lp?.routes?.firstOrNull { it.isDefaultRoute && it.gateway is Inet4Address }?.gateway?.hostAddress
         val ip = lp?.linkAddresses?.firstOrNull { it.address is Inet4Address }?.address?.hostAddress
         _wifi.value = WifiInfoSnapshot(
@@ -389,8 +420,9 @@ class ConnectionManager(
                 } else {
                     _state.value = LinkState.Connecting(ConnectionKind.WIFI_PTP_IP, "Pairing — confirm on the camera if asked")
                     log('I', "Connecting via PTP/IP to ${cam.host}")
-                    val transport = PtpIpTransport.connect(cam.host, settings.installationGuid, "SCAI ${Build.MODEL}",
-                        network?.socketFactory ?: javax.net.SocketFactory.getDefault())
+                    trace.clear()
+                    val transport = TracingPtpTransport(PtpIpTransport.connect(cam.host, settings.installationGuid, "SCAI ${Build.MODEL}",
+                        network?.socketFactory ?: javax.net.SocketFactory.getDefault()), trace)
                     val ptp = PtpSession(transport)
                     SonyPtpCamera(ptp, ConnectionKind.WIFI_PTP_IP, transfers, scope) { settings.current.transfer.cameraSaveTarget.ptpValue }
                         .also { c -> runCatching { c.start() }.onFailure { c.close(); throw it } }
@@ -399,7 +431,8 @@ class ConnectionManager(
             attach(session)
         } catch (e: Exception) {
             log('E', "Wi-Fi connection failed: ${e.message}")
-            _state.value = LinkState.Failed(ConnectionKind.WIFI_REMOTE_API, "Could not connect over Wi-Fi",
+            val kind = if (cam.remoteApiBase != null) ConnectionKind.WIFI_REMOTE_API else ConnectionKind.WIFI_PTP_IP
+            _state.value = LinkState.Failed(kind, "Could not connect over Wi-Fi",
                 (e.message ?: "Unknown error") + ". On the camera, start \"Ctrl w/ Smartphone\" or \"PC Remote\" (Wi-Fi) and keep the phone on its network.")
         }
     }
@@ -411,6 +444,7 @@ class ConnectionManager(
         transfers.session = session
         _state.value = LinkState.Connected(session)
         log('I', "Connected: ${session.identity.model} via ${session.kind} (fw ${session.identity.firmware})")
+        log('I', "Capabilities: ${session.capabilities.value.sorted().joinToString()}")
         CameraSessionServiceStarter.start(context)
         sessionJob = scope.launch {
             session.events.collect { ev ->
@@ -418,7 +452,10 @@ class ConnectionManager(
                     is SessionEvent.Disconnected -> {
                         log('W', "Session lost: ${ev.reason}")
                         // Separate coroutine: closing cancels this collector.
-                        scope.launch { closeSession(ev.reason, reconnect = !userDisconnected) }
+                        // An unplugged USB camera is not reconnected (the detach handler owns that state).
+                        val t = lastTarget
+                        val unplugged = t is Target.Usb && (t.deviceName in detachedUsb || usbDevice(t.deviceName) == null)
+                        scope.launch { closeSession(ev.reason, reconnect = !userDisconnected && !unplugged) }
                     }
                     is SessionEvent.Message -> { log('I', ev.text); _messages.tryEmit(ev.text) }
                     is SessionEvent.NewRemoteMedia -> {
@@ -453,9 +490,10 @@ class ConnectionManager(
     /** Graceful recovery with backoff; keeps transfers and UI state intact. */
     private suspend fun reconnectLoop(reason: String) {
         val target = lastTarget ?: run { _state.value = LinkState.Idle; return }
-        val kind = if (target is Target.Usb) ConnectionKind.USB_PTP_REMOTE else ConnectionKind.WIFI_REMOTE_API
+        val kind = if (target is Target.Usb) ConnectionKind.USB_PTP_REMOTE else if ((target as? Target.Wifi)?.camera?.remoteApiBase != null) ConnectionKind.WIFI_REMOTE_API else ConnectionKind.WIFI_PTP_IP
         for (attempt in 1..6) {
             if (userDisconnected) return
+            if (target is Target.Usb && target.deviceName in detachedUsb) return
             _state.value = LinkState.Reconnecting(kind, attempt, reason)
             delay(1000L * attempt)
             when (target) {
@@ -498,13 +536,24 @@ class ConnectionManager(
         appendLine("USB host: ${context.packageManager.hasSystemFeature("android.hardware.usb.host")}")
         appendLine("External camera: ${context.packageManager.hasSystemFeature("android.hardware.camera.external")}")
         appendLine("Link: ${_state.value}")
-        _session.value?.let { appendLine("Camera: ${it.identity} via ${it.kind}; caps=${it.capabilities.value}") }
+        _session.value?.let { s ->
+            appendLine("Camera: ${s.identity} via ${s.kind}")
+            appendLine("Capabilities: ${s.capabilities.value.sorted().joinToString()}")
+            s.capabilityEvidence.forEach { (c, why) -> appendLine("  ${if (c in s.capabilities.value) "+" else "-"} $c: $why") }
+            appendLine("Status: ${s.status.value}")
+            appendLine("Properties (${s.properties.value.size}):")
+            s.properties.value.forEach { p -> appendLine("  ${p.code} ${p.label} = ${p.valueLabel}${if (p.writable) "" else " (read-only)"}") }
+        }
         appendLine("Wi-Fi: ${_wifi.value}")
         appendLine("USB devices: ${_usb.value}")
         appendLine("BLE: ${ble.status.value.state}")
         appendLine("--- log ---")
-        _diag.value.forEach { appendLine(it.toString()) }
+        ScaiLog.snapshot().forEach { appendLine(it.toString()) }
+        appendLine("--- PTP trace ---")
+        append(trace.dump())
     }
+
+    private companion object { const val TAG = "Connection" }
 
     // Declared last: Kotlin runs initialisers in order, and these use the receiver/fields above.
     init {

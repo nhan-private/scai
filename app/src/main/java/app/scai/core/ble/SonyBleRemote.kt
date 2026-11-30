@@ -15,7 +15,7 @@ import android.bluetooth.le.ScanResult
 import android.bluetooth.le.ScanSettings
 import android.content.Context
 import android.os.Build
-import android.util.Log
+import app.scai.core.log.ScaiLog
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -225,7 +225,7 @@ class SonyBleRemote(private val context: Context) {
         val ssid = read(WIFI_SERVICE, WIFI_SSID)?.let { String(it, Charsets.US_ASCII).trim('\u0000', ' ') }?.takeIf { it.startsWith("DIRECT-") }
         val pass = if (ssid != null) read(WIFI_SERVICE, WIFI_PASS)?.let { String(it, Charsets.US_ASCII).trim('\u0000', ' ') } else null
         if (ssid != null) _status.value = _status.value.copy(wifiSsid = ssid, wifiPassphrase = pass?.takeIf { it.length >= 8 })
-        Log.i(TAG, "Wi-Fi handoff available: ${ssid != null}")
+        ScaiLog.i(TAG, "Wi-Fi handoff available: ${ssid != null}")
     }
 
     suspend fun halfPress(down: Boolean) = write(if (down) cmd(0x0107) else cmd(0x0106))

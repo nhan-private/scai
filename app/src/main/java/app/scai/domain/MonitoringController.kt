@@ -1,0 +1,77 @@
+package app.scai.domain
+
+import android.net.Uri
+import app.scai.core.analysis.LutErrorKind
+import app.scai.core.analysis.LutException
+import app.scai.core.analysis.LutStore
+import app.scai.core.error.ErrorCategory
+import app.scai.core.error.ErrorReporter
+import app.scai.core.error.ScaiError
+import app.scai.core.uvc.ExternalVideoSource
+import app.scai.core.uvc.UsbAudioMeter
+import app.scai.settings.SettingsRepository
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.SharedFlow
+import kotlinx.coroutines.flow.asSharedFlow
+import kotlinx.coroutines.launch
+
+/**
+ * Monitoring tools configuration: keeps the LUT, signal format and audio meters in line with
+ * the monitor settings, and imports LUTs. (Frame analysis itself lives in `MonitorPipeline` /
+ * `FrameAnalyzer`.)
+ */
+class MonitoringController(
+    private val settings: SettingsRepository,
+    private val luts: LutStore,
+    private val videoSource: ExternalVideoSource,
+    private val audio: UsbAudioMeter,
+    private val errors: ErrorReporter,
+    private val scope: CoroutineScope,
+) {
+    private val _notices = MutableSharedFlow<String>(extraBufferCapacity = 8)
+    val notices: SharedFlow<String> = _notices.asSharedFlow()
+
+    init {
+        scope.launch {
+            settings.settings.collect { s ->
+                luts.select(s.monitor.lutFile)
+                videoSource.signal = s.monitor.signal
+                if (s.monitor.audioMeters) audio.start(scope) else audio.stop()
+            }
+        }
+        scope.launch { luts.refresh() }
+    }
+
+    fun importLut(uri: Uri): Job = scope.launch {
+        luts.import(uri).onSuccess { info ->
+            _notices.tryEmit("Imported ${info.title}")
+            settings.updateMonitor { it.copy(lutFile = info.fileName) }
+        }.onFailure { e ->
+            errors.report(ScaiError(ErrorCategory.UNKNOWN, "LUT", lutMessage(e), "${e.javaClass.simpleName}: ${e.message}"))
+        }
+    }
+
+    companion object {
+        fun lutMessage(e: Throwable): String {
+            val le = e as? LutException ?: return "Could not read the LUT: ${e.message}"
+            return when (le.kind) {
+                LutErrorKind.Empty -> "This file has no LUT data. Choose another .cube file."
+                LutErrorKind.ReadFailed -> "Could not open the selected file. Try choosing it again."
+                LutErrorKind.TooLarge -> "The LUT is too large. Use a smaller LUT, e.g. 33 or 65 points."
+                LutErrorKind.LineTooLong -> "Line ${le.line} is too long. This does not look like a .cube LUT."
+                LutErrorKind.InvalidTitle -> "The LUT title on line ${le.line} must be in double quotes."
+                LutErrorKind.DuplicateKeyword -> "Line ${le.line} repeats a setting that was already declared."
+                LutErrorKind.InvalidSize -> "The size on line ${le.line} is invalid. SCAI supports 3D LUTs from 2 to 256 points."
+                LutErrorKind.InvalidDomain -> "DOMAIN_MIN must be lower than DOMAIN_MAX for every channel."
+                LutErrorKind.KeywordAfterData -> "Line ${le.line} has a keyword after the data, so the LUT cannot be read reliably."
+                LutErrorKind.UnsupportedKeyword -> "Line ${le.line} uses a setting SCAI does not support; the LUT was not applied to avoid wrong colours."
+                LutErrorKind.InvalidData -> "Line ${le.line} must contain exactly 3 numbers. Re-export the LUT."
+                LutErrorKind.MissingSize -> "The file does not declare LUT_1D_SIZE or LUT_3D_SIZE."
+                LutErrorKind.WrongEntryCount -> "The number of data lines does not match the declared LUT size."
+                LutErrorKind.CombinedUnsupported -> "The file contains both a 1D and a 3D LUT; only one per file is supported."
+            }
+        }
+    }
+}

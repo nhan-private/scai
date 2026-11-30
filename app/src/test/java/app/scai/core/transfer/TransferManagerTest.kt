@@ -10,6 +10,7 @@ import app.scai.core.sony.SimulatedSonyCamera
 import app.scai.settings.FormatFilter
 import app.scai.settings.SettingsRepository
 import app.scai.settings.StorageDestination
+import app.scai.settings.TransferSize
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -121,5 +122,45 @@ class TransferManagerTest {
         val r = send("DSC00040.ARW", arw)
         assertEquals(TransferState.SAVED, r.state)
         assertArrayEquals(arw, File(writer.privateDir, "DSC00040.ARW").readBytes())
+    }
+
+    // ---- B1: never discard the only copy of a capture -------------------------------------
+
+    private fun sendOnlyCopy(name: String, bytes: ByteArray, origin: TransferOrigin = TransferOrigin.REMOTE_CAPTURE): TransferRecord {
+        val h = tm.open(IncomingFile(name, bytes.size.toLong(), MediaKind.fromName(name), origin, cam, "ptp:$name", onlyCopy = true))
+        assertTrue("a file the camera did not keep must be kept", h.keep)
+        h.output.write(bytes)
+        h.complete(bytes.size.toLong())
+        return tm.items.value.first { it.name == name }
+    }
+
+    @Test fun onlyCopyRawIsKeptDespiteJpegOnlyFilter() {
+        settings.updateTransfer { it.copy(formatFilter = FormatFilter.JPEG_ONLY) }
+        val arw = SimulatedSonyCamera.fakeArw(90_000)
+        val r = sendOnlyCopy("DSC00050.ARW", arw)
+        assertEquals(r.error, TransferState.SAVED, r.state)
+        assertTrue(r.error!!.contains("kept no copy"))
+        assertArrayEquals(arw, File(writer.privateDir, "DSC00050.ARW").readBytes())
+    }
+
+    @Test fun onlyCopyIsKeptWhenAutoTransferIsOff() {
+        settings.updateTransfer { it.copy(autoTransfer = false) }
+        val r = sendOnlyCopy("DSC00051.JPG", SimulatedSonyCamera.fakeJpeg(40_000), TransferOrigin.AUTO_IMPORT)
+        assertEquals(TransferState.SAVED, r.state)
+    }
+
+    @Test fun onlyCopyRawIsKeptAsOriginalInOptimizedPreviewMode() {
+        settings.updateTransfer { it.copy(size = TransferSize.OPTIMIZED_PREVIEW) }
+        val arw = SimulatedSonyCamera.fakeArw(60_000)
+        val r = sendOnlyCopy("DSC00052.ARW", arw)
+        assertEquals(TransferState.SAVED, r.state)
+        assertFalse(r.preview)
+        assertArrayEquals(arw, File(writer.privateDir, "DSC00052.ARW").readBytes())
+    }
+
+    @Test fun filteredFileWithCardCopyIsStillSkipped() {
+        settings.updateTransfer { it.copy(formatFilter = FormatFilter.JPEG_ONLY) }
+        val h = tm.open(IncomingFile("DSC00053.ARW", 1000, MediaKind.RAW, TransferOrigin.REMOTE_CAPTURE, cam, "y", onlyCopy = false))
+        assertFalse(h.keep)
     }
 }

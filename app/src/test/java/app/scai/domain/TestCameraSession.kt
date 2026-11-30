@@ -1,0 +1,58 @@
+package app.scai.domain
+
+import app.scai.core.camera.CameraIdentity
+import app.scai.core.camera.CameraProp
+import app.scai.core.camera.CameraSession
+import app.scai.core.camera.CameraStatus
+import app.scai.core.camera.Capability
+import app.scai.core.camera.ConnectionKind
+import app.scai.core.camera.LiveFrame
+import app.scai.core.camera.PropId
+import app.scai.core.camera.SessionEvent
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.emptyFlow
+import kotlinx.coroutines.flow.update
+import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.atomic.AtomicInteger
+
+/**
+ * TEST DOUBLE ONLY (test sources, never shipped): a scriptable in-memory [CameraSession] used to
+ * test the feature modules' logic independently of any protocol.
+ */
+class TestCameraSession(
+    caps: Set<Capability>,
+    props: List<CameraProp> = emptyList(),
+    /** When false, setProperty "succeeds" on the wire but the camera keeps its old value. */
+    var applySets: Boolean = true,
+    var captureDelayMs: Long = 0,
+) : CameraSession {
+    override val kind = ConnectionKind.USB_PTP_REMOTE
+    override val identity = CameraIdentity("Sony", "TEST", serial = "T1")
+    override val capabilities = MutableStateFlow(caps)
+    override val status = MutableStateFlow(CameraStatus())
+    override val properties = MutableStateFlow(props)
+    override val events = MutableSharedFlow<SessionEvent>()
+    val captures = AtomicInteger()
+    val calls = CopyOnWriteArrayList<String>()
+
+    override fun liveView(): Flow<LiveFrame> = emptyFlow()
+
+    override suspend fun setProperty(id: PropId, code: String, key: String) {
+        calls += "set $code=$key"
+        if (applySets) {
+            delay(30) // the camera reports the change on its next property poll
+            properties.update { list -> list.map { if (it.code == code) it.copy(currentKey = key, valueLabel = it.options.first { o -> o.key == key }.label) else it } }
+        }
+    }
+    override suspend fun stepProperty(id: PropId, code: String, delta: Int) { calls += "step $code $delta" }
+    override suspend fun halfPress(pressed: Boolean) { calls += "half $pressed" }
+    override suspend fun capture() { calls += "capture"; delay(captureDelayMs); captures.incrementAndGet() }
+    override suspend fun startRecording() { calls += "rec start"; status.update { it.copy(recording = true) } }
+    override suspend fun stopRecording() { calls += "rec stop"; status.update { it.copy(recording = false) } }
+    override suspend fun touchFocus(x: Float, y: Float) { calls += "touch $x,$y" }
+    override suspend fun driveFocus(step: Int) { calls += "drive $step" }
+    override suspend fun close() {}
+}

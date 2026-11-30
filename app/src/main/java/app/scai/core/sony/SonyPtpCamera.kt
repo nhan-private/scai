@@ -1,6 +1,5 @@
 package app.scai.core.sony
 
-import android.util.Log
 import app.scai.core.camera.CameraIdentity
 import app.scai.core.camera.CameraProp
 import app.scai.core.camera.CameraSession
@@ -17,6 +16,7 @@ import app.scai.core.camera.PropOption
 import app.scai.core.camera.SessionEvent
 import app.scai.core.camera.TransferOrigin
 import app.scai.core.camera.UnsupportedByCameraException
+import app.scai.core.log.ScaiLog
 import app.scai.core.ptp.ByteArraySink
 import app.scai.core.ptp.JpegLocator
 import app.scai.core.ptp.PtpException
@@ -86,6 +86,9 @@ class SonyPtpCamera(
     override val events = _events.asSharedFlow()
 
     private var protocolVersion = 0
+    private var vendor = SonyVendorInfo.EMPTY
+    @Volatile private var report = CapabilityReport(emptySet(), emptyMap())
+    override val capabilityEvidence: Map<Capability, String> get() = report.evidence
     private var descs: Map<Int, PtpPropDesc> = emptyMap()
     private val refreshSignal = Channel<Unit>(Channel.CONFLATED)
     private val objectSignal = Channel<Unit>(Channel.CONFLATED)
@@ -103,7 +106,9 @@ class SonyPtpCamera(
         session.exclusive {
             sdio(1); sdio(2)
             val ext = txData(PtpOp.SonyGetSdioExtDeviceInfo, 0xC8L)
-            if (ext.size >= 2) protocolVersion = PtpReader(ext).u16()
+            vendor = SonyVendorInfo.parse(ext)
+            protocolVersion = vendor.protocolVersion
+            ScaiLog.i(TAG, "SDIO protocol ${protocolVersion / 100.0}, ${vendor.propertyCodes.size} property codes, ${vendor.controlCodes.size} control codes")
             var ok = false
             for (attempt in 0 until 10) {
                 val r = tx(PtpOp.SonySdioConnect, 3L, 0L, 0L, sink = ByteArraySink())
@@ -120,7 +125,8 @@ class SonyPtpCamera(
             delay(150)
         }
         applySaveDestination()
-        _capabilities.value = computeCapabilities()
+        updateCapabilities()
+        ScaiLog.i(TAG, "Capabilities: ${_capabilities.value.sorted().joinToString()}")
         jobs += scope.launch(Dispatchers.IO) { pollLoop() }
         jobs += scope.launch(Dispatchers.IO) { eventLoop() }
         jobs += scope.launch(Dispatchers.IO) { drainLoop() }
@@ -130,18 +136,15 @@ class SonyPtpCamera(
         tx(PtpOp.SonySdioConnect, phase, 0L, 0L, sink = ByteArraySink())
     }
 
-    private fun computeCapabilities(): Set<Capability> {
-        val caps = mutableSetOf(
-            Capability.LIVE_VIEW, Capability.STILL_CAPTURE, Capability.HALF_PRESS,
-            Capability.DIRECT_TRANSFER_ORIGINAL, Capability.PROPERTY_CONTROL,
-            Capability.CONTINUOUS_SHOOTING,
-        )
-        val all = descs.keys + session.deviceInfo.properties
-        if (SonyCode.MovieButton in all) caps += Capability.MOVIE_RECORD
-        if (SonyCode.AfAreaPosition in all) caps += Capability.TOUCH_AF
-        if (SonyCode.FocusNearFar in all) caps += Capability.MANUAL_FOCUS_DRIVE
-        if (SonyCode.BatteryLevel in descs) caps += Capability.BATTERY_INFO
-        return caps
+    private var reportedTable: Set<Int> = emptySet()
+
+    /** Recomputed whenever the camera's property table changes (e.g. still ↔ movie mode). */
+    private fun updateCapabilities() {
+        val table = descs.keys
+        if (table == reportedTable && report.capabilities.isNotEmpty()) return
+        reportedTable = table
+        report = SonyCapabilityDetector.detect(session.deviceInfo.operations, session.deviceInfo.properties, vendor, table)
+        _capabilities.value = report.capabilities
     }
 
     private suspend fun applySaveDestination() {
@@ -150,7 +153,7 @@ class SonyPtpCamera(
         if (d.current.asLong == want) return
         if (d.choices.isNotEmpty() && d.choices.none { it.asLong == want }) return
         runCatching { setRaw(SonyCode.StillImageSaveDestination, PtpValue.Num(want, d.dataType), d.dataType) }
-            .onFailure { Log.w(TAG, "Save destination not applied", it) }
+            .onFailure { ScaiLog.w(TAG, "Save destination not applied", it) }
         refreshProperties()
     }
 
@@ -168,6 +171,7 @@ class SonyPtpCamera(
             .map { d -> toCameraProp(d) }
             .sortedWith(compareBy({ it.id.group.ordinal }, { it.id.ordinal }, { it.code }))
         _properties.value = list
+        if (vendor !== SonyVendorInfo.EMPTY || reportedTable.isNotEmpty()) updateCapabilities()
 
         val battery = descs[SonyCode.BatteryLevel]?.current?.asLong?.toInt()?.toByte()?.toInt()
         val focus = when (descs[SonyCode.FocusFound]?.current?.asLong) {
@@ -327,8 +331,11 @@ class SonyPtpCamera(
         session.exclusive {
             val info = objectInfo(IN_MEMORY_HANDLE)
             val name = info.filename.ifBlank { "SCAI_%d.JPG".format(System.currentTimeMillis()) }
+            // With save destination "PC only" (0x0001) the camera keeps no copy on its card.
+            val onlyCopy = descs[SonyCode.StillImageSaveDestination]?.current?.asLong == SAVE_PHONE_ONLY
             val handle = receiver.open(
-                IncomingFile(name, info.compressedSize, MediaKind.fromName(name), origin, identity, "ptp:$IN_MEMORY_HANDLE:$name:${info.captureDate}")
+                IncomingFile(name, info.compressedSize, MediaKind.fromName(name), origin, identity,
+                    "ptp:$IN_MEMORY_HANDLE:$name:${info.captureDate}", onlyCopy = onlyCopy)
             )
             val out = if (handle.keep) handle.output else NullOutput
             val sink = StreamSink(out, onProgress = { w, t -> handle.progress(w, if (t > 0) t else info.compressedSize) })
@@ -436,7 +443,7 @@ class SonyPtpCamera(
                 errors = 0
             } catch (e: Exception) {
                 errors++
-                Log.w(TAG, "Property poll failed", e)
+                ScaiLog.w(TAG, "Property poll failed (${errors}/4)", e)
                 if (errors >= 4 || !session.transport.isOpen) {
                     fail("Lost connection: ${e.message}")
                     break
@@ -450,7 +457,7 @@ class SonyPtpCamera(
         while (scope.isActive && !closed) {
             objectSignal.receive()
             if (captureInProgress) continue
-            runCatching { drain(TransferOrigin.AUTO_IMPORT) }.onFailure { Log.w(TAG, "Auto drain failed", it) }
+            runCatching { drain(TransferOrigin.AUTO_IMPORT) }.onFailure { ScaiLog.w(TAG, "Auto drain failed", it) }
         }
     }
 
@@ -467,6 +474,7 @@ class SonyPtpCamera(
 
     private fun fail(reason: String) {
         if (closed) return
+        ScaiLog.w(TAG, "Session failed: $reason")
         _status.update { it.copy(lastError = reason) }
         _events.tryEmit(SessionEvent.Disconnected(reason))
     }
@@ -486,6 +494,7 @@ class SonyPtpCamera(
         private const val TAG = "SonyPtpCamera"
         const val IN_MEMORY_HANDLE = 0xFFFFC001L
         const val LIVE_VIEW_HANDLE = 0xFFFFC002L
+        const val SAVE_PHONE_ONLY = 0x0001L
         private const val CAPTURE_TIMEOUT_MS = 35_000L
         const val MOVIE_TRANSFER_NOTE =
             "Movie saved to the camera card. Sony PC Remote mode cannot transfer movies; switch the camera's USB mode to MTP (or use Wi-Fi contents transfer) and SCAI will import it with verification."

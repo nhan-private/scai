@@ -64,7 +64,19 @@ class TransferDatabase(context: Context) : SQLiteOpenHelper(context, "scai_libra
         db.execSQL("CREATE TABLE album_items(album_id INTEGER NOT NULL, uri TEXT NOT NULL, PRIMARY KEY(album_id, uri))")
     }
 
-    override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {}
+    /**
+     * Applies migrations one version at a time. Bump the version passed to the constructor and
+     * add a `from ->` branch for every schema change; a missing step fails loudly instead of
+     * silently running against an old schema.
+     */
+    override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
+        for (from in oldVersion until newVersion) {
+            when (from) {
+                // 1 -> db.execSQL("ALTER TABLE transfers ADD COLUMN …")
+                else -> throw IllegalStateException("No migration for scai_library.db v$from → v${from + 1}")
+            }
+        }
+    }
 
     private fun values(r: TransferRecord) = ContentValues().apply {
         put("name", r.name); put("saved_name", r.savedName); put("kind", r.kind.name); put("origin", r.origin.name)

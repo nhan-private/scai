@@ -69,10 +69,14 @@ app/src/main/java/app/scai/
   core/media/        Local library (MediaStore, favourites, albums, metadata)
   core/connection/   Connection manager (USB/Wi-Fi/BLE, reconnection, diagnostics)
   core/compat/       Sony camera compatibility database
+  core/log/          Central log (ScaiLog), PTP protocol trace
+  core/error/        Error model, mapping and reporting
+  domain/            Feature modules: camera state, live view, shooting, controls, media, monitoring
   settings/          Settings (0.3.0-compatible)
-  ui/                Liquid Glass design system, six screens, i18n (English/Vietnamese)
+  ui/                Liquid Glass design system, six screens, i18n (English/Vietnamese);
+                     AppViewModel is a thin facade over domain/
 ```
 
-Documentation: [audit](docs/AUDIT_0.3.0.md) · [architecture](docs/ARCHITECTURE.md) ·
+Documentation: [STEP 0 audit](docs/AUDIT_STEP0.md) · [STEP 1 foundation](docs/STEP1_FOUNDATION.md) · [0.3.0 audit](docs/AUDIT_0.3.0.md) · [architecture](docs/ARCHITECTURE.md) ·
 [compatibility](docs/COMPATIBILITY.md) · [testing](docs/TESTING.md) ·
 [known limitations](docs/KNOWN_LIMITATIONS.md) · [release notes](RELEASE_NOTES.md)

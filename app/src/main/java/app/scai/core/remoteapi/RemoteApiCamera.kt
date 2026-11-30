@@ -1,6 +1,5 @@
 package app.scai.core.remoteapi
 
-import android.util.Log
 import app.scai.core.camera.CameraIdentity
 import app.scai.core.camera.CameraProp
 import app.scai.core.camera.CameraSession
@@ -18,6 +17,7 @@ import app.scai.core.camera.RemoteMediaItem
 import app.scai.core.camera.SessionEvent
 import app.scai.core.camera.TransferOrigin
 import app.scai.core.camera.UnsupportedByCameraException
+import app.scai.core.log.ScaiLog
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -177,7 +177,11 @@ class RemoteApiCamera(
         }
     }
 
-    /** Event results are a heterogeneous array; index by each element's "type". */
+    /**
+     * Event results are a heterogeneous array; index by each element's "type".
+     * Synchronised: called from the long-poll event loop and from command callers.
+     */
+    @Synchronized
     private fun ingest(result: JSONArray) {
         for (i in 0 until result.length()) {
             when (val el = result.opt(i)) {
@@ -217,6 +221,8 @@ class RemoteApiCamera(
                 remainingShots = storage?.optLong("numberOfRecordableImages", -1)?.takeIf { n -> n >= 0 },
                 remainingRecordSeconds = storage?.optLong("recordableTime", -1)?.takeIf { n -> n >= 0 }?.times(60),
                 recording = recording,
+                // cameraStatus is reported by the camera itself, so the recording state is confirmed.
+                recordingConfirmed = camStatus != null,
                 recordingSinceMillis = if (recording) it.recordingSinceMillis ?: System.currentTimeMillis() else null,
                 focus = focus,
                 busy = camStatus == "StillCapturing" || camStatus == "SavingPicture",
@@ -307,7 +313,7 @@ class RemoteApiCamera(
     // ---------------------------------------------------------------- shooting
 
     private suspend fun ensureShootMode(mode: String) {
-        val cur = state["shootMode"]?.optString("currentShootMode")
+        val cur = synchronized(this) { state["shootMode"]?.optString("currentShootMode") }
         if (cur != null && cur != mode && "setShootMode" in apis) {
             client.camera("setShootMode", mode)
             delay(400)
@@ -534,6 +540,6 @@ class RemoteApiCamera(
         closed = true
         eventJob?.cancel()
         withContext(Dispatchers.IO) { runCatching { if ("stopRecMode" in apis) client.camera("stopRecMode", timeoutMs = 3000) } }
-        Log.i("RemoteApiCamera", "closed")
+        ScaiLog.i("RemoteApiCamera", "closed")
     }
 }

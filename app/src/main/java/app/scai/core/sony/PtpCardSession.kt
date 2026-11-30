@@ -1,6 +1,5 @@
 package app.scai.core.sony
 
-import android.util.Log
 import app.scai.core.camera.CameraIdentity
 import app.scai.core.camera.CameraProp
 import app.scai.core.camera.CameraSession
@@ -13,6 +12,7 @@ import app.scai.core.camera.PropId
 import app.scai.core.camera.RemoteMediaItem
 import app.scai.core.camera.SessionEvent
 import app.scai.core.camera.UnsupportedByCameraException
+import app.scai.core.log.ScaiLog
 import app.scai.core.ptp.PtpObjectInfo
 import app.scai.core.ptp.PtpSession
 import app.scai.core.ptp.StreamSink
@@ -102,6 +102,7 @@ class PtpCardSession(
                 if (added.isNotEmpty()) refreshStorage()
                 errors = 0
             } catch (e: Exception) {
+                ScaiLog.w("PtpCardSession", "Card watch failed (${errors + 1}/3)", e)
                 if (++errors >= 3) {
                     _events.tryEmit(SessionEvent.Disconnected("Lost connection: ${e.message}"))
                     break
@@ -173,7 +174,7 @@ class PtpCardSession(
             if (s.length < 15) return null
             return runCatching {
                 SimpleDateFormat("yyyyMMdd'T'HHmmss", Locale.US).parse(s.substring(0, 15))?.time
-            }.onFailure { Log.d("PtpCardSession", "Bad date $s") }.getOrNull()
+            }.onFailure { ScaiLog.d("PtpCardSession", "Bad date $s") }.getOrNull()
         }
     }
 }

@@ -1,6 +1,8 @@
 pluginManagement {
     repositories {
         google()
+        // Same Maven Central mirror as below: plugin resolution hit HTTP 429 from Maven Central.
+        maven("https://maven-central.storage-download.googleapis.com/maven2/")
         mavenCentral()
         gradlePluginPortal()
     }

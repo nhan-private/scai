@@ -60,7 +60,18 @@ enum class PropId {
             IMAGE_QUALITY, IMAGE_SIZE, ASPECT_RATIO, MOVIE_FORMAT, MOVIE_QUALITY, SAVE_DESTINATION, POSTVIEW_SIZE -> PropGroup.FILE
             ZOOM, OTHER -> PropGroup.ADVANCED
         }
+
+    /** Whether the setting belongs to stills, movies, or both (exposure, colour, focus…). */
+    val domain: ControlDomain
+        get() = when (this) {
+            IMAGE_QUALITY, IMAGE_SIZE, ASPECT_RATIO, DRIVE_MODE, SELF_TIMER, FLASH_MODE, DRO,
+            SAVE_DESTINATION, POSTVIEW_SIZE -> ControlDomain.PHOTO
+            MOVIE_FORMAT, MOVIE_QUALITY, PICTURE_PROFILE -> ControlDomain.VIDEO
+            else -> ControlDomain.SHARED
+        }
 }
+
+enum class ControlDomain { PHOTO, VIDEO, SHARED }
 
 enum class PropGroup { EXPOSURE, COLOR, FOCUS, SHOOTING, FILE, ADVANCED }
 
@@ -92,6 +103,11 @@ data class CameraStatus(
     val storageFreeBytes: Long? = null,
     val storageCapacityBytes: Long? = null,
     val recording: Boolean = false,
+    /**
+     * True only when [recording] was reported by the camera itself. False means SCAI inferred it
+     * from a command it sent (the camera did not report its recording state over this protocol).
+     */
+    val recordingConfirmed: Boolean = false,
     val recordingSinceMillis: Long? = null,
     val focus: FocusState = FocusState.IDLE,
     val busy: Boolean = false,
@@ -164,6 +180,11 @@ data class IncomingFile(
     val sourceId: String,
     /** True when the camera supplied a reduced postview instead of the original. */
     val reducedPostview: Boolean = false,
+    /**
+     * True when the camera keeps no copy of this file (e.g. Sony save destination "PC only").
+     * Such a file must never be discarded by transfer filters: it would be lost.
+     */
+    val onlyCopy: Boolean = false,
 )
 
 interface IncomingHandle {
@@ -183,6 +204,8 @@ interface CameraSession {
     val kind: ConnectionKind
     val identity: CameraIdentity
     val capabilities: StateFlow<Set<Capability>>
+    /** Why each capability was granted or withheld (Diagnostics). Empty if the backend gives none. */
+    val capabilityEvidence: Map<Capability, String> get() = emptyMap()
     val status: StateFlow<CameraStatus>
     val properties: StateFlow<List<CameraProp>>
     val events: SharedFlow<SessionEvent>

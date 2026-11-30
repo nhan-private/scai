@@ -1,7 +1,9 @@
 # Testing report — SCAI 0.4.0
 
 Environment: Linux build container (no Android device, no emulator: no KVM; no Sony camera).
-Run with `./gradlew testDebugUnitTest`. **46 tests, 46 passed** (2026-11-30).
+Run with `./gradlew testDebugUnitTest`. **80 tests, 80 passed** (2026-11-30, after STEP 1;
+see [STEP1_FOUNDATION.md](STEP1_FOUNDATION.md) for the new suites). The table below describes the
+original 0.4.0 suites.
 
 Status vocabulary: **Implemented** · **Built successfully** · **Tested successfully** (with the
 kind of test stated) · **Not yet tested** · **Hardware-dependent** · **Unsupported**.
@@ -53,4 +55,5 @@ camera behaves identically.
 5. Wi-Fi: older body "Ctrl w/ Smartphone" → Connect → Wi-Fi → Join/Search → Capture.
 6. USB Streaming / HDMI capture card: Monitor → Video source → External device; enable tools.
 7. Pull the cable mid-transfer; reconnect; check Transfer Center states and retries.
-8. Export the diagnostics report after each step.
+8. Export the diagnostics report after each step. Since STEP 1 it contains the camera's
+   capabilities with evidence, its full property table and a PTP protocol trace.
