@@ -38,6 +38,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
@@ -119,7 +120,7 @@ import kotlinx.coroutines.launch
 @Composable
 fun ConnectScreen(vm: AppViewModel, contentPadding: Modifier) {
     var section by rememberSaveable { mutableStateOf(0) }
-    LazyColumn(Modifier.fillMaxSize().then(contentPadding), contentPadding = PaddingValues(start = 14.dp, end = 14.dp, bottom = 40.dp)) {
+    LazyColumn(Modifier.fillMaxSize().then(contentPadding).wrapContentWidth().widthIn(max = 820.dp), contentPadding = PaddingValues(start = 14.dp, end = 14.dp, bottom = 40.dp)) {
         item {
             Column(Modifier.windowInsetsPadding(WindowInsets.statusBars)) {
                 Text(t("Connect"), style = ScaiType.display, color = ScaiColors.TextPrimary, modifier = Modifier.padding(start = 4.dp, top = 8.dp, bottom = 10.dp))

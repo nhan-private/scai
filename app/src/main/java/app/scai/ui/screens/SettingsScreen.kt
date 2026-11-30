@@ -18,6 +18,8 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -92,7 +94,7 @@ fun SettingsScreen(vm: AppViewModel, contentPadding: Modifier, onLanguageChanged
         }
     }
 
-    LazyColumn(Modifier.fillMaxSize().then(contentPadding), contentPadding = PaddingValues(start = 14.dp, end = 14.dp, bottom = 40.dp)) {
+    LazyColumn(Modifier.fillMaxSize().then(contentPadding).wrapContentWidth().widthIn(max = 820.dp), contentPadding = PaddingValues(start = 14.dp, end = 14.dp, bottom = 40.dp)) {
         item {
             Text(t("Settings"), style = ScaiType.display, color = ScaiColors.TextPrimary, modifier = Modifier.windowInsetsPadding(WindowInsets.statusBars).padding(start = 4.dp, top = 8.dp))
         }

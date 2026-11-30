@@ -130,12 +130,6 @@ class ConnectionManager(
         data class Wifi(val camera: DiscoveredCamera?, val host: String) : Target
     }
 
-    init {
-        registerUsbReceiver()
-        registerWifiCallback()
-        refreshUsb()
-    }
-
     fun log(level: Char, msg: String) {
         Log.println(if (level == 'E') Log.ERROR else if (level == 'W') Log.WARN else Log.INFO, "SCAI", msg)
         _diag.update { (it + DiagEntry(System.currentTimeMillis(), level, msg)).takeLast(300) }
@@ -510,5 +504,12 @@ class ConnectionManager(
         appendLine("BLE: ${ble.status.value.state}")
         appendLine("--- log ---")
         _diag.value.forEach { appendLine(it.toString()) }
+    }
+
+    // Declared last: Kotlin runs initialisers in order, and these use the receiver/fields above.
+    init {
+        registerUsbReceiver()
+        registerWifiCallback()
+        refreshUsb()
     }
 }

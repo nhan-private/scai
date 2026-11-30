@@ -135,5 +135,6 @@ tasks.withType<Test>().configureEach {
     dependsOn(copyRobolectricRuntime)
     systemProperty("robolectric.offline", "true")
     systemProperty("robolectric.dependency.dir", robolectricDir.get().asFile.absolutePath)
-    maxHeapSize = "2g"
+    maxHeapSize = "3g"
+    systemProperty("roborazzi.test.record", "true")
 }
