@@ -1,0 +1,70 @@
+package app.scai
+
+import android.content.Context
+import android.content.Intent
+import android.content.res.Configuration
+import android.hardware.usb.UsbDevice
+import android.hardware.usb.UsbManager
+import android.os.Build
+import android.os.Bundle
+import android.os.LocaleList
+import android.view.WindowManager
+import androidx.activity.ComponentActivity
+import androidx.activity.SystemBarStyle
+import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
+import androidx.lifecycle.lifecycleScope
+import app.scai.settings.SettingsRepository
+import app.scai.ui.ScaiRoot
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.launch
+import java.util.Locale
+
+class MainActivity : ComponentActivity() {
+
+    private val graph get() = (application as ScaiApplication).graph
+
+    override fun attachBaseContext(newBase: Context) {
+        // Language preference from 0.3.0 ("scai_language"); unset = follow the device.
+        val code = SettingsRepository.storedLanguage(newBase)
+        if (code == null) { super.attachBaseContext(newBase); return }
+        val locale = Locale.forLanguageTag(code)
+        Locale.setDefault(locale)
+        val cfg = Configuration(newBase.resources.configuration).apply { setLocales(LocaleList(locale)) }
+        super.attachBaseContext(newBase.createConfigurationContext(cfg))
+    }
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        enableEdgeToEdge(
+            statusBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT),
+            navigationBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT),
+        )
+        super.onCreate(savedInstanceState)
+        setContent { ScaiRoot(graph, onLanguageChanged = { recreate() }) }
+        handleUsbIntent(intent)
+        lifecycleScope.launch {
+            graph.settings.settings.collectLatest { s ->
+                if (s.ui.keepScreenOn) window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+                else window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+            }
+        }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        handleUsbIntent(intent)
+    }
+
+    private fun handleUsbIntent(intent: Intent?) {
+        if (intent?.action != UsbManager.ACTION_USB_DEVICE_ATTACHED) return
+        val device: UsbDevice? = if (Build.VERSION.SDK_INT >= 33) intent.getParcelableExtra(UsbManager.EXTRA_DEVICE, UsbDevice::class.java)
+        else @Suppress("DEPRECATION") intent.getParcelableExtra(UsbManager.EXTRA_DEVICE)
+        device?.let { graph.connection.onUsbAttached(it) }
+    }
+
+    override fun onStart() {
+        super.onStart()
+        graph.connection.refreshUsb()
+        graph.videoSource.refresh()
+    }
+}

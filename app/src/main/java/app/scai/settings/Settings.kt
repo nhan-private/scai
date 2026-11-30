@@ -1,0 +1,285 @@
+package app.scai.settings
+
+import android.content.Context
+import android.content.SharedPreferences
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.update
+import org.json.JSONObject
+import java.util.UUID
+
+enum class FormatFilter { ALL, JPEG_ONLY, RAW_ONLY }
+enum class TransferSize { ORIGINAL, OPTIMIZED_PREVIEW }
+enum class StorageDestination { GALLERY, SCAI_PRIVATE, FOLDER }
+enum class CameraSaveTarget(val ptpValue: Int) { PHONE_AND_CARD(0x0011), PHONE_ONLY(0x0001) }
+
+data class TransferSettings(
+    val autoTransfer: Boolean = true,
+    val formatFilter: FormatFilter = FormatFilter.ALL,
+    val size: TransferSize = TransferSize.ORIGINAL,
+    val destination: StorageDestination = StorageDestination.GALLERY,
+    val albumName: String = "SCAI",
+    val folderUri: String? = null,
+    val folderLabel: String? = null,
+    val cameraSaveTarget: CameraSaveTarget = CameraSaveTarget.PHONE_AND_CARD,
+    val overWifi: Boolean = true,
+    val overUsb: Boolean = true,
+    val autoImportNewCardFiles: Boolean = true,
+    val transferVideos: Boolean = true,
+    val maxRetries: Int = 3,
+    val paused: Boolean = false,
+)
+
+/** 0.3.0-compatible profile / signal / aspect identifiers. */
+enum class InputProfile { Rec709, SLog3, Hlg }
+enum class SignalFormat { Auto, Bt709Legal, Bt709Full, Bt601Full }
+enum class AspectGuide(val ratio: Float?, val label: String) {
+    None(null, "None"), Scope(2.39f, "2.39:1"), Flat(1.85f, "1.85:1"), Wide(2.0f, "2:1"),
+    FourThree(4f / 3f, "4:3"), Square(1f, "1:1"), FourFive(0.8f, "4:5"), Vertical(0.5625f, "9:16")
+}
+enum class GridType { Off, Thirds, Quarters, Crosshair }
+enum class ScopeMode { LUMA, RGB_OVERLAY, RGB_PARADE }
+
+data class MonitorSettings(
+    // --- fields stored by SCAI 0.3.0 (same JSON keys) ---
+    val lutFile: String? = null,
+    val lutIntensity: Float = 1f,
+    /** bit 1 zebra, 2 false colour, 4 peaking (0.3.0 layout) */
+    val tools: Int = 0,
+    /** bit 1 histogram, 2 waveform, 4 vectorscope (0.3.0 layout) */
+    val scopes: Int = 1,
+    val profile: InputProfile = InputProfile.Rec709,
+    val signal: SignalFormat = SignalFormat.Auto,
+    val grid: Boolean = false,
+    val safeAreas: Boolean = false,
+    val centerMark: Boolean = false,
+    val aspect: AspectGuide = AspectGuide.None,
+    val extraRotation: Int = 0,
+    val mirror: Boolean = false,
+    // --- new in 0.4.0 ---
+    val gridType: GridType = GridType.Thirds,
+    val zebraLevel: Int = 95,
+    val zebraLowLevel: Int = 0,
+    val peakingSensitivity: Float = 0.5f,
+    val peakingColor: Int = 0xFFFF2D55.toInt(),
+    val falseColorOpacity: Float = 1f,
+    val scopeMode: ScopeMode = ScopeMode.LUMA,
+    val scopeOpacity: Float = 0.85f,
+    val exposureMeter: Boolean = false,
+    val audioMeters: Boolean = false,
+    val anamorphic: Float = 1f,
+    val magnification: Float = 1f,
+    val lutEnabled: Boolean = true,
+    val showInfoBar: Boolean = true,
+) {
+    val zebra get() = tools and 1 != 0
+    val falseColor get() = tools and 2 != 0
+    val peaking get() = tools and 4 != 0
+    val histogram get() = scopes and 1 != 0
+    val waveform get() = scopes and 2 != 0
+    val vectorscope get() = scopes and 4 != 0
+
+    fun withTool(bit: Int, on: Boolean) = copy(tools = if (on) tools or bit else tools and bit.inv())
+    fun withScope(bit: Int, on: Boolean) = copy(scopes = if (on) scopes or bit else scopes and bit.inv())
+
+    fun toJson(): JSONObject = JSONObject()
+        .put("lutFile", lutFile ?: JSONObject.NULL).put("lutIntensity", lutIntensity.toDouble())
+        .put("tools", tools).put("scopes", scopes).put("profile", profile.name).put("signal", signal.name)
+        .put("grid", grid).put("safeAreas", safeAreas).put("centerMark", centerMark)
+        .put("aspect", aspect.name).put("extraRotation", extraRotation).put("mirror", mirror)
+        .put("gridType", gridType.name).put("zebraLevel", zebraLevel).put("zebraLowLevel", zebraLowLevel)
+        .put("peakingSensitivity", peakingSensitivity.toDouble()).put("peakingColor", peakingColor)
+        .put("falseColorOpacity", falseColorOpacity.toDouble()).put("scopeMode", scopeMode.name)
+        .put("scopeOpacity", scopeOpacity.toDouble()).put("exposureMeter", exposureMeter)
+        .put("audioMeters", audioMeters).put("anamorphic", anamorphic.toDouble())
+        .put("lutEnabled", lutEnabled).put("showInfoBar", showInfoBar)
+
+    companion object {
+        private inline fun <reified E : Enum<E>> enumOr(name: String?, def: E): E =
+            enumValues<E>().firstOrNull { it.name == name } ?: def
+
+        fun fromJson(o: JSONObject): MonitorSettings = MonitorSettings(
+            lutFile = if (o.isNull("lutFile")) null else o.optString("lutFile").ifEmpty { null },
+            lutIntensity = o.optDouble("lutIntensity", 1.0).toFloat().coerceIn(0f, 1f),
+            tools = o.optInt("tools", 0),
+            scopes = o.optInt("scopes", 1),
+            profile = enumOr(o.optString("profile"), InputProfile.Rec709),
+            signal = enumOr(o.optString("signal"), SignalFormat.Auto),
+            grid = o.optBoolean("grid"),
+            safeAreas = o.optBoolean("safeAreas"),
+            centerMark = o.optBoolean("centerMark"),
+            aspect = enumOr(o.optString("aspect"), AspectGuide.None),
+            extraRotation = Math.floorMod(o.optInt("extraRotation", 0), 4),
+            mirror = o.optBoolean("mirror"),
+            gridType = enumOr(o.optString("gridType"), GridType.Thirds),
+            zebraLevel = o.optInt("zebraLevel", 95).coerceIn(50, 109),
+            zebraLowLevel = o.optInt("zebraLowLevel", 0).coerceIn(0, 100),
+            peakingSensitivity = o.optDouble("peakingSensitivity", 0.5).toFloat().coerceIn(0f, 1f),
+            peakingColor = o.optInt("peakingColor", 0xFFFF2D55.toInt()),
+            falseColorOpacity = o.optDouble("falseColorOpacity", 1.0).toFloat().coerceIn(0.2f, 1f),
+            scopeMode = enumOr(o.optString("scopeMode"), ScopeMode.LUMA),
+            scopeOpacity = o.optDouble("scopeOpacity", 0.85).toFloat().coerceIn(0.3f, 1f),
+            exposureMeter = o.optBoolean("exposureMeter"),
+            audioMeters = o.optBoolean("audioMeters"),
+            anamorphic = o.optDouble("anamorphic", 1.0).toFloat().coerceIn(1f, 2f),
+            lutEnabled = o.optBoolean("lutEnabled", true),
+            showInfoBar = o.optBoolean("showInfoBar", true),
+        )
+    }
+}
+
+data class InterfaceSettings(
+    val reduceTransparency: Boolean = false,
+    val reduceMotion: Boolean = false,
+    val haptics: Boolean = true,
+    val keepScreenOn: Boolean = true,
+    val glassIntensity: Float = 1f,
+    val shutterSound: Boolean = false,
+    val halfPressBeforeCapture: Boolean = true,
+)
+
+data class AppSettings(
+    val language: String? = null,
+    val processingWidth: Int = 960,
+    val videoSource: String? = null,
+    val monitor: MonitorSettings = MonitorSettings(),
+    val transfer: TransferSettings = TransferSettings(),
+    val ui: InterfaceSettings = InterfaceSettings(),
+    val lastWifiHost: String? = null,
+    val lastBleAddress: String? = null,
+    val onboardingDone: Boolean = false,
+)
+
+/**
+ * Settings persistence. Uses the same SharedPreferences files and keys as SCAI 0.3.0
+ * ("scai_store": processing / source / monitor, "scai_language": language) so existing user
+ * settings carry over, and adds new keys alongside them.
+ */
+class SettingsRepository(context: Context) {
+    private val store: SharedPreferences = context.getSharedPreferences("scai_store", Context.MODE_PRIVATE)
+    private val lang: SharedPreferences = context.getSharedPreferences("scai_language", Context.MODE_PRIVATE)
+    private val _settings = MutableStateFlow(load())
+    val settings: StateFlow<AppSettings> = _settings
+    val current: AppSettings get() = _settings.value
+
+    /** Stable PTP/IP GUID so cameras remember this phone after first pairing. */
+    val installationGuid: UUID by lazy {
+        store.getString("ptpip_guid", null)?.let { runCatching { UUID.fromString(it) }.getOrNull() }
+            ?: UUID.randomUUID().also { store.edit().putString("ptpip_guid", it.toString()).apply() }
+    }
+
+    private fun load(): AppSettings {
+        val processingRaw = store.getInt("processing", 960)
+        val processing = when {
+            processingRaw in listOf(640, 960, 1280) -> processingRaw
+            processingRaw in 0..2 -> listOf(640, 960, 1280)[processingRaw]
+            else -> 960
+        }
+        val monitor = store.getString("monitor", null)?.let { runCatching { MonitorSettings.fromJson(JSONObject(it)) }.getOrNull() }
+            ?: MonitorSettings()
+        val t = store.getString("v4.transfer", null)?.let { runCatching { JSONObject(it) }.getOrNull() }
+        val transfer = if (t == null) TransferSettings() else TransferSettings(
+            autoTransfer = t.optBoolean("autoTransfer", true),
+            formatFilter = FormatFilter.entries.firstOrNull { it.name == t.optString("formatFilter") } ?: FormatFilter.ALL,
+            size = TransferSize.entries.firstOrNull { it.name == t.optString("size") } ?: TransferSize.ORIGINAL,
+            destination = StorageDestination.entries.firstOrNull { it.name == t.optString("destination") } ?: StorageDestination.GALLERY,
+            albumName = t.optString("albumName", "SCAI").ifBlank { "SCAI" },
+            folderUri = t.optString("folderUri").ifEmpty { null },
+            folderLabel = t.optString("folderLabel").ifEmpty { null },
+            cameraSaveTarget = CameraSaveTarget.entries.firstOrNull { it.name == t.optString("cameraSaveTarget") } ?: CameraSaveTarget.PHONE_AND_CARD,
+            overWifi = t.optBoolean("overWifi", true),
+            overUsb = t.optBoolean("overUsb", true),
+            autoImportNewCardFiles = t.optBoolean("autoImportNewCardFiles", true),
+            transferVideos = t.optBoolean("transferVideos", true),
+            maxRetries = t.optInt("maxRetries", 3).coerceIn(0, 10),
+            paused = t.optBoolean("paused", false),
+        )
+        val u = store.getString("v4.ui", null)?.let { runCatching { JSONObject(it) }.getOrNull() }
+        val ui = if (u == null) InterfaceSettings() else InterfaceSettings(
+            reduceTransparency = u.optBoolean("reduceTransparency"),
+            reduceMotion = u.optBoolean("reduceMotion"),
+            haptics = u.optBoolean("haptics", true),
+            keepScreenOn = u.optBoolean("keepScreenOn", true),
+            glassIntensity = u.optDouble("glassIntensity", 1.0).toFloat().coerceIn(0f, 1f),
+            shutterSound = u.optBoolean("shutterSound", false),
+            halfPressBeforeCapture = u.optBoolean("halfPressBeforeCapture", true),
+        )
+        return AppSettings(
+            language = lang.getString("language", null),
+            processingWidth = processing,
+            videoSource = store.getString("source", null),
+            monitor = monitor,
+            transfer = transfer,
+            ui = ui,
+            lastWifiHost = store.getString("v4.lastWifiHost", null),
+            lastBleAddress = store.getString("v4.lastBle", null),
+            onboardingDone = store.getBoolean("v4.onboarding", false),
+        )
+    }
+
+    fun updateMonitor(f: (MonitorSettings) -> MonitorSettings) {
+        _settings.update { it.copy(monitor = f(it.monitor)) }
+        store.edit().putString("monitor", current.monitor.toJson().toString()).apply()
+    }
+
+    fun updateTransfer(f: (TransferSettings) -> TransferSettings) {
+        _settings.update { it.copy(transfer = f(it.transfer)) }
+        val t = current.transfer
+        store.edit().putString("v4.transfer", JSONObject()
+            .put("autoTransfer", t.autoTransfer).put("formatFilter", t.formatFilter.name).put("size", t.size.name)
+            .put("destination", t.destination.name).put("albumName", t.albumName)
+            .put("folderUri", t.folderUri ?: "").put("folderLabel", t.folderLabel ?: "")
+            .put("cameraSaveTarget", t.cameraSaveTarget.name).put("overWifi", t.overWifi).put("overUsb", t.overUsb)
+            .put("autoImportNewCardFiles", t.autoImportNewCardFiles).put("transferVideos", t.transferVideos)
+            .put("maxRetries", t.maxRetries).put("paused", t.paused).toString()).apply()
+    }
+
+    fun updateUi(f: (InterfaceSettings) -> InterfaceSettings) {
+        _settings.update { it.copy(ui = f(it.ui)) }
+        val u = current.ui
+        store.edit().putString("v4.ui", JSONObject()
+            .put("reduceTransparency", u.reduceTransparency).put("reduceMotion", u.reduceMotion)
+            .put("haptics", u.haptics).put("keepScreenOn", u.keepScreenOn)
+            .put("glassIntensity", u.glassIntensity.toDouble()).put("shutterSound", u.shutterSound)
+            .put("halfPressBeforeCapture", u.halfPressBeforeCapture).toString()).apply()
+    }
+
+    fun setProcessingWidth(w: Int) {
+        _settings.update { it.copy(processingWidth = w) }
+        store.edit().putInt("processing", w).apply()
+    }
+
+    fun setVideoSource(id: String?) {
+        _settings.update { it.copy(videoSource = id) }
+        store.edit().putString("source", id).apply()
+    }
+
+    fun setLanguage(code: String?) {
+        _settings.update { it.copy(language = code) }
+        lang.edit().putString("language", code).commit()
+    }
+
+    fun setLastWifiHost(host: String?) {
+        _settings.update { it.copy(lastWifiHost = host) }
+        store.edit().putString("v4.lastWifiHost", host).apply()
+    }
+
+    fun setLastBle(address: String?) {
+        _settings.update { it.copy(lastBleAddress = address) }
+        store.edit().putString("v4.lastBle", address).apply()
+    }
+
+    fun setOnboardingDone() {
+        _settings.update { it.copy(onboardingDone = true) }
+        store.edit().putBoolean("v4.onboarding", true).apply()
+    }
+
+    fun restoreMonitorDefaults() = updateMonitor { MonitorSettings(lutFile = it.lutFile) }
+
+    companion object {
+        /** Language preference as stored by 0.3.0 ("vi" or "en"); null = follow the device. */
+        fun storedLanguage(context: Context): String? =
+            context.getSharedPreferences("scai_language", Context.MODE_PRIVATE).getString("language", null)
+                ?.takeIf { it == "vi" || it == "en" }
+    }
+}

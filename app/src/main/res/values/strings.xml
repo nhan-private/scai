@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">SCAI</string>
+    <string name="notif_channel">Camera connection &amp; transfers</string>
+    <string name="notif_connected">Connected to %1$s</string>
+    <string name="notif_connected_generic">SCAI camera session</string>
+    <string name="notif_reconnecting">Reconnecting to camera…</string>
+    <string name="notif_transfers">%1$d transfers remaining · %2$d saved</string>
+    <string name="notif_saved">%1$d photos/videos saved this session</string>
+</resources>

@@ -1,0 +1,220 @@
+package app.scai.core.transfer
+
+import android.content.ContentResolver
+import android.content.ContentValues
+import android.content.Context
+import android.net.Uri
+import android.os.Environment
+import android.provider.DocumentsContract
+import android.provider.MediaStore
+import androidx.core.content.FileProvider
+import androidx.documentfile.provider.DocumentFile
+import app.scai.core.camera.MediaKind
+import app.scai.settings.StorageDestination
+import app.scai.settings.TransferSettings
+import java.io.File
+import java.io.FileOutputStream
+import java.io.IOException
+import java.io.OutputStream
+import java.security.MessageDigest
+
+/** Counts, hashes and samples the head/tail of everything written, for verification. */
+class VerifyingOutputStream(
+    private val delegate: OutputStream,
+    private val cancelled: () -> Boolean = { false },
+) : OutputStream() {
+    private val digest = MessageDigest.getInstance("SHA-256")
+    val head = ByteArray(32)
+    private val tailRing = ByteArray(32)
+    var count = 0L; private set
+
+    override fun write(b: Int) = write(byteArrayOf(b.toByte()), 0, 1)
+
+    override fun write(b: ByteArray, off: Int, len: Int) {
+        if (cancelled()) throw IOException("Cancelled")
+        delegate.write(b, off, len)
+        digest.update(b, off, len)
+        for (i in 0 until len) {
+            val pos = count + i
+            if (pos < head.size) head[pos.toInt()] = b[off + i]
+            tailRing[(pos % tailRing.size).toInt()] = b[off + i]
+        }
+        count += len
+    }
+
+    /** Last up to 32 bytes in order. */
+    fun tail(): ByteArray {
+        val n = minOf(count, tailRing.size.toLong()).toInt()
+        return ByteArray(n) { i -> tailRing[((count - n + i) % tailRing.size).toInt()] }
+    }
+
+    fun sha256(): String = digest.digest().joinToString("") { "%02x".format(it) }
+
+    override fun flush() = delegate.flush()
+    override fun close() = delegate.close()
+}
+
+object FormatCheck {
+    /** Returns null if the content looks like a valid file of its extension, else a reason. */
+    fun check(name: String, head: ByteArray, tail: ByteArray, size: Long): String? {
+        if (size <= 0) return "Empty file"
+        val ext = name.substringAfterLast('.', "").lowercase()
+        fun headIs(vararg b: Int) = b.indices.all { head.size > it && (head[it].toInt() and 0xFF) == b[it] }
+        fun box() = String(head.copyOfRange(4, 8), Charsets.ISO_8859_1)
+        return when (ext) {
+            "jpg", "jpeg" -> when {
+                !headIs(0xFF, 0xD8) -> "Not a JPEG (missing start marker)"
+                !containsEoi(tail) -> "JPEG is truncated (missing end marker)"
+                else -> null
+            }
+            "arw", "srf", "sr2", "dng", "tif", "tiff" ->
+                if (headIs(0x49, 0x49, 0x2A, 0x00) || headIs(0x4D, 0x4D, 0x00, 0x2A)) null else "Not a TIFF-based RAW file"
+            "hif", "heif", "heic", "mp4", "m4v", "3gp" ->
+                if (size >= 8 && box() == "ftyp") null else "Container header missing (ftyp)"
+            "mov" -> if (size >= 8 && box() in setOf("ftyp", "wide", "mdat", "moov", "free", "skip", "pnot")) null else "QuickTime header missing"
+            "mts", "m2ts" -> if (size >= 5 && (head[4].toInt() and 0xFF) == 0x47) null else "MPEG-TS sync byte missing"
+            else -> null
+        }
+    }
+
+    private fun containsEoi(tail: ByteArray): Boolean {
+        for (i in tail.size - 2 downTo 0) {
+            if ((tail[i].toInt() and 0xFF) == 0xFF && (tail[i + 1].toInt() and 0xFF) == 0xD9) return true
+        }
+        return false
+    }
+
+    fun mime(name: String, kind: MediaKind): String = when (name.substringAfterLast('.', "").lowercase()) {
+        "jpg", "jpeg" -> "image/jpeg"
+        "hif", "heif" -> "image/heif"
+        "heic" -> "image/heic"
+        "arw", "srf", "sr2" -> "image/x-sony-arw"
+        "dng" -> "image/x-adobe-dng"
+        "tif", "tiff" -> "image/tiff"
+        "png" -> "image/png"
+        "mp4", "m4v" -> "video/mp4"
+        "mov" -> "video/quicktime"
+        "mts", "m2ts" -> "video/mp2t"
+        "avi" -> "video/x-msvideo"
+        "mxf" -> "application/mxf"
+        else -> when (kind) { MediaKind.VIDEO -> "video/mp4"; MediaKind.PHOTO -> "image/jpeg"; else -> "application/octet-stream" }
+    }
+}
+
+/** An open destination. Nothing becomes visible until [publish] is called. */
+class WriteTarget(
+    val output: OutputStream,
+    val label: String,
+    private val sizeOnDisk: () -> Long,
+    private val doPublish: () -> Uri,
+    private val doAbort: () -> Unit,
+) {
+    fun storedSize(): Long = runCatching { sizeOnDisk() }.getOrDefault(-1L)
+    fun publish(): Uri = doPublish()
+    fun abort() = runCatching { output.close() }.also { runCatching { doAbort() } }
+}
+
+/** Creates destinations in MediaStore (Gallery), SCAI's private library, or a user-selected folder. */
+class MediaWriter(private val context: Context) {
+    private val resolver: ContentResolver = context.contentResolver
+
+    val privateDir: File get() = File(context.getExternalFilesDir(null) ?: context.filesDir, "Library").apply { mkdirs() }
+
+    fun create(settings: TransferSettings, name: String, kind: MediaKind): WriteTarget = when (settings.destination) {
+        StorageDestination.GALLERY -> mediaStore(settings.albumName, name, kind)
+        StorageDestination.SCAI_PRIVATE -> private(name)
+        StorageDestination.FOLDER -> settings.folderUri?.let { folder(Uri.parse(it), name, kind, settings.folderLabel) }
+            ?: mediaStore(settings.albumName, name, kind)
+    }
+
+    private fun mediaStore(album: String, name: String, kind: MediaKind): WriteTarget {
+        val safeAlbum = album.replace(Regex("[^A-Za-z0-9 _.-]"), "_").ifBlank { "SCAI" }
+        val mime = FormatCheck.mime(name, kind)
+        val (collection, base) = when (kind) {
+            MediaKind.PHOTO, MediaKind.RAW -> MediaStore.Images.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY) to Environment.DIRECTORY_PICTURES
+            MediaKind.VIDEO -> MediaStore.Video.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY) to Environment.DIRECTORY_MOVIES
+            MediaKind.OTHER -> MediaStore.Downloads.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY) to Environment.DIRECTORY_DOWNLOADS
+        }
+        fun insert(col: Uri, dir: String, m: String): Uri? = runCatching {
+            resolver.insert(col, ContentValues().apply {
+                put(MediaStore.MediaColumns.DISPLAY_NAME, name)
+                put(MediaStore.MediaColumns.MIME_TYPE, m)
+                put(MediaStore.MediaColumns.RELATIVE_PATH, "$dir/$safeAlbum")
+                put(MediaStore.MediaColumns.IS_PENDING, 1)
+            })
+        }.getOrNull()
+        // Some OEM MediaProviders reject RAW mime types in Pictures; fall back to Downloads/<album>.
+        val uri = insert(collection, base, mime)
+            ?: insert(MediaStore.Downloads.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY), Environment.DIRECTORY_DOWNLOADS, mime)
+            ?: throw IOException("Android storage refused to create $name (storage full or unavailable)")
+        val out = resolver.openOutputStream(uri, "w") ?: run { resolver.delete(uri, null, null); throw IOException("Cannot open $name for writing") }
+        return WriteTarget(
+            output = out.buffered(256 * 1024),
+            label = "Gallery · $base/$safeAlbum",
+            sizeOnDisk = {
+                resolver.query(uri, arrayOf(MediaStore.MediaColumns.SIZE), null, null, null)?.use { c ->
+                    if (c.moveToFirst()) c.getLong(0) else -1L
+                } ?: -1L
+            },
+            doPublish = {
+                resolver.update(uri, ContentValues().apply { put(MediaStore.MediaColumns.IS_PENDING, 0) }, null, null)
+                uri
+            },
+            doAbort = { resolver.delete(uri, null, null) },
+        )
+    }
+
+    private fun uniqueFile(dir: File, name: String): File {
+        var f = File(dir, name)
+        var i = 1
+        val base = name.substringBeforeLast('.'); val ext = name.substringAfterLast('.', "")
+        while (f.exists()) { f = File(dir, if (ext.isEmpty()) "$base ($i)" else "$base ($i).$ext"); i++ }
+        return f
+    }
+
+    private fun private(name: String): WriteTarget {
+        val final = uniqueFile(privateDir, name)
+        val part = File(privateDir, ".${final.name}.part")
+        val out = FileOutputStream(part)
+        return WriteTarget(
+            output = out.buffered(256 * 1024),
+            label = "SCAI library (private)",
+            sizeOnDisk = { part.length().takeIf { part.exists() } ?: final.length() },
+            doPublish = {
+                if (!part.renameTo(final)) throw IOException("Could not finalise ${final.name}")
+                FileProvider.getUriForFile(context, "${context.packageName}.files", final)
+            },
+            doAbort = { part.delete() },
+        )
+    }
+
+    private fun folder(tree: Uri, name: String, kind: MediaKind, label: String?): WriteTarget {
+        val dir = DocumentFile.fromTreeUri(context, tree) ?: throw IOException("Selected folder is no longer available")
+        if (!dir.canWrite()) throw IOException("SCAI no longer has permission to write to the selected folder. Choose it again in Settings.")
+        val doc = dir.createFile("application/octet-stream", "$name.part") ?: throw IOException("Could not create $name in the selected folder")
+        val out = resolver.openOutputStream(doc.uri, "w") ?: throw IOException("Cannot write to the selected folder")
+        return WriteTarget(
+            output = out.buffered(256 * 1024),
+            label = "Folder · ${label ?: dir.name ?: "selected"}",
+            sizeOnDisk = { DocumentFile.fromSingleUri(context, doc.uri)?.length() ?: -1L },
+            doPublish = {
+                val existing = dir.findFile(name)
+                val finalName = if (existing == null) name else {
+                    val base = name.substringBeforeLast('.'); val ext = name.substringAfterLast('.', "")
+                    "$base (${System.currentTimeMillis() % 100000}).$ext"
+                }
+                DocumentsContract.renameDocument(resolver, doc.uri, finalName) ?: doc.uri
+            },
+            doAbort = { doc.delete() },
+        )
+    }
+
+    fun exists(uriString: String?): Boolean {
+        if (uriString == null) return false
+        return runCatching {
+            resolver.openFileDescriptor(Uri.parse(uriString), "r")?.use { true } ?: false
+        }.getOrDefault(false)
+    }
+
+    fun tempFile(name: String): File = File(context.cacheDir, "transfer").apply { mkdirs() }.let { File(it, "${System.nanoTime()}_$name") }
+}

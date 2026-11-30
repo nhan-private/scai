@@ -1,0 +1,216 @@
+package app.scai.core.camera
+
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.SharedFlow
+import kotlinx.coroutines.flow.StateFlow
+import java.io.OutputStream
+
+enum class ConnectionKind {
+    USB_PTP_REMOTE, USB_MTP, USB_STREAMING, WIFI_REMOTE_API, WIFI_PTP_IP, BLUETOOTH;
+
+    val isUsb get() = this == USB_PTP_REMOTE || this == USB_MTP || this == USB_STREAMING
+    val isWifi get() = this == WIFI_REMOTE_API || this == WIFI_PTP_IP
+}
+
+data class CameraIdentity(
+    val manufacturer: String,
+    val model: String,
+    val firmware: String = "",
+    val serial: String = "",
+) {
+    val displayName: String get() = model.ifBlank { "Sony camera" }
+}
+
+/** Functions a live session can actually perform (reported per session, never assumed). */
+enum class Capability {
+    LIVE_VIEW,
+    STILL_CAPTURE,
+    HALF_PRESS,
+    /** Captured originals are delivered straight to the phone. */
+    DIRECT_TRANSFER_ORIGINAL,
+    /** Only a reduced postview is delivered (Remote API without "Original" postview). */
+    DIRECT_TRANSFER_POSTVIEW,
+    MOVIE_RECORD,
+    /** Recorded movies can be pulled over this connection. */
+    MOVIE_TRANSFER,
+    PROPERTY_CONTROL,
+    TOUCH_AF,
+    MANUAL_FOCUS_DRIVE,
+    CONTENT_BROWSE,
+    CONTENT_TRANSFER,
+    ZOOM,
+    CONTINUOUS_SHOOTING,
+    BATTERY_INFO,
+    STORAGE_INFO,
+}
+
+/** Unified property identifiers so the UI can lay out common controls. */
+enum class PropId {
+    SHOOT_MODE, EXPOSURE_MODE, ISO, SHUTTER, APERTURE, EXPOSURE_COMP, WHITE_BALANCE, COLOR_TEMP,
+    METERING, FOCUS_MODE, FOCUS_AREA, DRIVE_MODE, SELF_TIMER, IMAGE_QUALITY, IMAGE_SIZE,
+    ASPECT_RATIO, MOVIE_FORMAT, MOVIE_QUALITY, PICTURE_PROFILE, CREATIVE_LOOK, SAVE_DESTINATION,
+    POSTVIEW_SIZE, DRO, FLASH_MODE, ZOOM, OTHER;
+
+    val group: PropGroup
+        get() = when (this) {
+            EXPOSURE_MODE, ISO, SHUTTER, APERTURE, EXPOSURE_COMP, METERING, DRO, FLASH_MODE -> PropGroup.EXPOSURE
+            WHITE_BALANCE, COLOR_TEMP, PICTURE_PROFILE, CREATIVE_LOOK -> PropGroup.COLOR
+            FOCUS_MODE, FOCUS_AREA -> PropGroup.FOCUS
+            SHOOT_MODE, DRIVE_MODE, SELF_TIMER -> PropGroup.SHOOTING
+            IMAGE_QUALITY, IMAGE_SIZE, ASPECT_RATIO, MOVIE_FORMAT, MOVIE_QUALITY, SAVE_DESTINATION, POSTVIEW_SIZE -> PropGroup.FILE
+            ZOOM, OTHER -> PropGroup.ADVANCED
+        }
+}
+
+enum class PropGroup { EXPOSURE, COLOR, FOCUS, SHOOTING, FILE, ADVANCED }
+
+data class PropOption(val key: String, val label: String)
+
+/**
+ * A camera setting as reported by the camera. [key]s are opaque, session-specific values.
+ * When [stepOnly] is true the camera only accepts relative +/- changes (older Sony bodies).
+ */
+data class CameraProp(
+    val id: PropId,
+    val code: String,
+    val label: String,
+    val valueLabel: String,
+    val currentKey: String,
+    val options: List<PropOption>,
+    val writable: Boolean,
+    val enabled: Boolean,
+    val stepOnly: Boolean = false,
+    val numericRange: IntRange? = null,
+)
+
+enum class FocusState { IDLE, FOCUSING, FOCUSED, FAILED }
+
+data class CameraStatus(
+    val batteryPercent: Int? = null,
+    val remainingShots: Long? = null,
+    val remainingRecordSeconds: Long? = null,
+    val storageFreeBytes: Long? = null,
+    val storageCapacityBytes: Long? = null,
+    val recording: Boolean = false,
+    val recordingSinceMillis: Long? = null,
+    val focus: FocusState = FocusState.IDLE,
+    val busy: Boolean = false,
+    val cameraState: String? = null,
+    /** Sony's remote protocols do not expose body temperature; kept for future protocols. */
+    val temperatureLabel: String? = null,
+    val liveViewWidth: Int = 0,
+    val liveViewHeight: Int = 0,
+    val liveViewFps: Float = 0f,
+    val lastError: String? = null,
+)
+
+enum class MediaKind { PHOTO, RAW, VIDEO, OTHER;
+    companion object {
+        private val raw = setOf("arw", "srf", "sr2", "dng")
+        private val photo = setOf("jpg", "jpeg", "hif", "heif", "heic", "png", "tif", "tiff")
+        private val video = setOf("mp4", "mov", "mts", "m2ts", "avi", "mxf", "3gp")
+        fun fromName(name: String): MediaKind {
+            val ext = name.substringAfterLast('.', "").lowercase()
+            return when (ext) {
+                in raw -> RAW
+                in photo -> PHOTO
+                in video -> VIDEO
+                else -> OTHER
+            }
+        }
+    }
+}
+
+/** A file stored on the camera (or produced by it) that can be transferred. */
+data class RemoteMediaItem(
+    val id: String,
+    val name: String,
+    val size: Long,
+    val dateMillis: Long?,
+    val kind: MediaKind,
+    val width: Int = 0,
+    val height: Int = 0,
+    val folder: String = "",
+    val thumbnailAvailable: Boolean = true,
+)
+
+sealed interface SessionEvent {
+    data class Disconnected(val reason: String) : SessionEvent
+    data class Message(val text: String) : SessionEvent
+    /** Shutter released; files (if any) will follow through the [CaptureReceiver]. */
+    data object ShutterReleased : SessionEvent
+    data class RecordingChanged(val recording: Boolean) : SessionEvent
+    /** A new file appeared on the camera's card (MTP polling, Remote API content list). */
+    data class NewRemoteMedia(val item: RemoteMediaItem) : SessionEvent
+}
+
+/** Origin of a captured/transferred file, recorded in transfer history. */
+enum class TransferOrigin { REMOTE_CAPTURE, CARD_IMPORT, AUTO_IMPORT, RECORDED_MOVIE }
+
+/**
+ * Destination for files produced by the camera. Implemented by the transfer manager, which
+ * decides (by Auto Transfer settings) whether to keep the file and where to store it.
+ */
+interface CaptureReceiver {
+    fun open(request: IncomingFile): IncomingHandle
+}
+
+data class IncomingFile(
+    val name: String,
+    val expectedSize: Long,
+    val kind: MediaKind,
+    val origin: TransferOrigin,
+    val camera: CameraIdentity,
+    val sourceId: String,
+    /** True when the camera supplied a reduced postview instead of the original. */
+    val reducedPostview: Boolean = false,
+)
+
+interface IncomingHandle {
+    /** False when Auto Transfer filters this file out; data must still be drained from the camera. */
+    val keep: Boolean
+    val output: OutputStream
+    fun progress(bytes: Long, total: Long)
+    /** Called after the last byte; the manager verifies and publishes the file. */
+    fun complete(bytesWritten: Long)
+    fun fail(reason: String)
+}
+
+/** One decoded-or-raw live view frame. JPEG bytes for PTP/Remote API backends. */
+class LiveFrame(val jpeg: ByteArray, val offset: Int, val length: Int, val timestampNanos: Long)
+
+interface CameraSession {
+    val kind: ConnectionKind
+    val identity: CameraIdentity
+    val capabilities: StateFlow<Set<Capability>>
+    val status: StateFlow<CameraStatus>
+    val properties: StateFlow<List<CameraProp>>
+    val events: SharedFlow<SessionEvent>
+
+    /** Cold flow; collecting starts live view, cancelling stops it. */
+    fun liveView(): Flow<LiveFrame>
+
+    suspend fun setProperty(id: PropId, code: String, key: String)
+    suspend fun stepProperty(id: PropId, code: String, delta: Int)
+    suspend fun halfPress(pressed: Boolean)
+    /** Releases the shutter. Files are delivered through the session's [CaptureReceiver]. */
+    suspend fun capture()
+    suspend fun startContinuous() {}
+    suspend fun stopContinuous() {}
+    suspend fun startRecording()
+    suspend fun stopRecording()
+    /** Touch AF at normalised coordinates (0..1) of the live view frame. */
+    suspend fun touchFocus(x: Float, y: Float)
+    /** Manual focus drive: negative = near, positive = far. Magnitude 1..7. */
+    suspend fun driveFocus(step: Int)
+
+    suspend fun listMedia(): List<RemoteMediaItem> = emptyList()
+    suspend fun thumbnail(item: RemoteMediaItem): ByteArray? = null
+    /** Streams a card file to [out]; returns bytes written. */
+    suspend fun download(item: RemoteMediaItem, out: OutputStream, onProgress: (Long, Long) -> Unit): Long =
+        throw UnsupportedOperationException("This connection cannot transfer files from the card")
+
+    suspend fun close()
+}
+
+class UnsupportedByCameraException(message: String) : Exception(message)

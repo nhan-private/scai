@@ -1,0 +1,539 @@
+package app.scai.core.remoteapi
+
+import android.util.Log
+import app.scai.core.camera.CameraIdentity
+import app.scai.core.camera.CameraProp
+import app.scai.core.camera.CameraSession
+import app.scai.core.camera.CameraStatus
+import app.scai.core.camera.Capability
+import app.scai.core.camera.CaptureReceiver
+import app.scai.core.camera.ConnectionKind
+import app.scai.core.camera.FocusState
+import app.scai.core.camera.IncomingFile
+import app.scai.core.camera.LiveFrame
+import app.scai.core.camera.MediaKind
+import app.scai.core.camera.PropId
+import app.scai.core.camera.PropOption
+import app.scai.core.camera.RemoteMediaItem
+import app.scai.core.camera.SessionEvent
+import app.scai.core.camera.TransferOrigin
+import app.scai.core.camera.UnsupportedByCameraException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asSharedFlow
+import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
+import org.json.JSONArray
+import org.json.JSONObject
+import java.io.OutputStream
+import java.net.SocketTimeoutException
+import java.text.SimpleDateFormat
+import java.util.Locale
+import kotlin.coroutines.coroutineContext
+
+/**
+ * Sony Camera Remote API (Wi-Fi, 2013–2018 bodies with "Smart Remote" / "Ctrl with Smartphone").
+ *
+ * Direct saving: actTakePicture returns a postview URL. When the camera supports the
+ * "Original" postview size SCAI selects it, so the URL serves the original JPEG. When it does
+ * not, the file is still saved but explicitly labelled as a reduced postview in history.
+ * RAW files cannot be transferred through this API (Sony limitation).
+ */
+class RemoteApiCamera(
+    private val client: RemoteApiClient,
+    private val discovered: DiscoveredCamera?,
+    private val receiver: CaptureReceiver,
+    private val scope: CoroutineScope,
+) : CameraSession {
+    override val kind = ConnectionKind.WIFI_REMOTE_API
+    override var identity = CameraIdentity("Sony", discovered?.let { d -> d.modelName.ifBlank { d.friendlyName } } ?: "Sony camera")
+        private set
+
+    private val _caps = MutableStateFlow<Set<Capability>>(emptySet())
+    override val capabilities: StateFlow<Set<Capability>> = _caps
+    private val _status = MutableStateFlow(CameraStatus())
+    override val status: StateFlow<CameraStatus> = _status
+    private val _props = MutableStateFlow<List<CameraProp>>(emptyList())
+    override val properties: StateFlow<List<CameraProp>> = _props
+    private val _events = MutableSharedFlow<SessionEvent>(extraBufferCapacity = 32)
+    override val events = _events.asSharedFlow()
+
+    @Volatile private var apis: Set<String> = emptySet()
+    private val state = LinkedHashMap<String, JSONObject>()
+    private val wbCandidates = mutableListOf<String>()
+    private var eventVersion = "1.0"
+    private var eventJob: Job? = null
+    @Volatile private var closed = false
+    private val functionMutex = Mutex()
+    private var postviewOriginal = false
+
+    suspend fun start() = withContext(Dispatchers.IO) {
+        apis = availableApis()
+        if ("startRecMode" in apis) {
+            runCatching { client.camera("startRecMode", timeoutMs = 15_000) }
+            for (i in 0 until 20) {
+                delay(300)
+                apis = availableApis()
+                if ("actTakePicture" in apis || "startMovieRec" in apis) break
+            }
+        }
+        runCatching {
+            val info = client.camera("getApplicationInfo")
+            identity = identity.copy(firmware = "${info.optString(0)} ${info.optString(1)}".trim())
+        }
+        selectOriginalPostview()
+        refreshWhiteBalanceCandidates()
+        firstEvent()
+        recomputeCapabilities()
+        eventJob = scope.launch(Dispatchers.IO) { eventLoop() }
+    }
+
+    private fun availableApis(): Set<String> =
+        runCatching { client.camera("getAvailableApiList").optJSONArray(0) }.getOrNull()
+            ?.let { arr -> (0 until arr.length()).map { arr.getString(it) }.toSet() } ?: apis
+
+    private fun recomputeCapabilities() {
+        val c = mutableSetOf<Capability>()
+        if ("startLiveview" in apis || "startLiveviewWithSize" in apis) c += Capability.LIVE_VIEW
+        if ("actTakePicture" in apis || "setShootMode" in apis) {
+            c += Capability.STILL_CAPTURE
+            c += if (postviewOriginal) Capability.DIRECT_TRANSFER_ORIGINAL else Capability.DIRECT_TRANSFER_POSTVIEW
+        }
+        if ("actHalfPressShutter" in apis) c += Capability.HALF_PRESS
+        if ("startMovieRec" in apis || shootModes().contains("movie")) c += Capability.MOVIE_RECORD
+        if ("setTouchAFPosition" in apis) c += Capability.TOUCH_AF
+        if ("actZoom" in apis) c += Capability.ZOOM
+        if ("startContShooting" in apis) c += Capability.CONTINUOUS_SHOOTING
+        if ("setCameraFunction" in apis || "getContentList" in apis) {
+            c += Capability.CONTENT_BROWSE; c += Capability.CONTENT_TRANSFER; c += Capability.MOVIE_TRANSFER
+        }
+        c += Capability.PROPERTY_CONTROL
+        if (state.containsKey("batteryInfo")) c += Capability.BATTERY_INFO
+        if (state.containsKey("storageInformation")) c += Capability.STORAGE_INFO
+        _caps.value = c
+    }
+
+    private fun selectOriginalPostview() {
+        if ("setPostviewImageSize" !in apis) return
+        val candidates = runCatching { client.camera("getAvailablePostviewImageSize") }.getOrNull()
+        val list = candidates?.optJSONArray(1)?.let { a -> (0 until a.length()).map { a.getString(it) } } ?: emptyList()
+        if ("Original" in list) {
+            postviewOriginal = runCatching { client.camera("setPostviewImageSize", "Original") }.isSuccess
+        }
+        val cur = candidates?.optString(0)
+        if (cur == "Original") postviewOriginal = true
+    }
+
+    private fun refreshWhiteBalanceCandidates() {
+        if ("getAvailableWhiteBalance" !in apis) return
+        runCatching {
+            val r = client.camera("getAvailableWhiteBalance")
+            val arr = r.optJSONArray(1) ?: return
+            wbCandidates.clear()
+            for (i in 0 until arr.length()) wbCandidates += arr.getJSONObject(i).optString("whiteBalanceMode")
+        }
+    }
+
+    // ---------------------------------------------------------------- events / state
+
+    private fun firstEvent() {
+        for (v in listOf("1.2", "1.1", "1.0")) {
+            val r = runCatching { client.camera("getEvent", false, version = v) }
+            if (r.isSuccess) { eventVersion = v; ingest(r.getOrThrow()); return }
+        }
+    }
+
+    private suspend fun eventLoop() {
+        var errors = 0
+        while (scope.isActive && !closed) {
+            try {
+                val r = client.camera("getEvent", true, version = eventVersion, timeoutMs = 70_000)
+                ingest(r)
+                errors = 0
+            } catch (_: SocketTimeoutException) {
+            } catch (e: RemoteApiException) {
+                // 40402 = "already polling"; 1 = not available now. Back off briefly.
+                delay(500)
+            } catch (e: Exception) {
+                if (closed) break
+                if (++errors >= 3) {
+                    _events.tryEmit(SessionEvent.Disconnected("Lost Wi-Fi connection: ${e.message}"))
+                    break
+                }
+                delay(800)
+            }
+        }
+    }
+
+    /** Event results are a heterogeneous array; index by each element's "type". */
+    private fun ingest(result: JSONArray) {
+        for (i in 0 until result.length()) {
+            when (val el = result.opt(i)) {
+                is JSONObject -> el.optString("type").takeIf { it.isNotEmpty() }?.let { state[it] = el }
+                is JSONArray -> {
+                    val first = el.optJSONObject(0) ?: continue
+                    val type = first.optString("type")
+                    if (type.isNotEmpty()) state[type] = JSONObject().put("type", type).put("items", el)
+                }
+            }
+        }
+        state["availableApiList"]?.optJSONArray("names")?.let { a -> apis = (0 until a.length()).map { a.getString(it) }.toSet() }
+        updateStatus()
+        publishProps()
+        recomputeCapabilities()
+        handleContShooting()
+    }
+
+    private fun updateStatus() {
+        val camStatus = state["cameraStatus"]?.optString("cameraStatus")
+        val battery = state["batteryInfo"]?.optJSONArray("items")?.optJSONObject(0)?.let { b ->
+            val num = b.optInt("levelNumer", -1); val den = b.optInt("levelDenom", -1)
+            if (num >= 0 && den > 0) num * 100 / den else null
+        }
+        val storage = state["storageInformation"]?.optJSONArray("items")?.optJSONObject(0)
+        val focus = when (state["focusStatus"]?.optString("focusStatus")) {
+            "Focused" -> FocusState.FOCUSED
+            "Focusing" -> FocusState.FOCUSING
+            "Failed" -> FocusState.FAILED
+            else -> FocusState.IDLE
+        }
+        val recording = camStatus == "MovieRecording"
+        _status.update {
+            it.copy(
+                cameraState = camStatus,
+                batteryPercent = battery ?: it.batteryPercent,
+                remainingShots = storage?.optLong("numberOfRecordableImages", -1)?.takeIf { n -> n >= 0 },
+                remainingRecordSeconds = storage?.optLong("recordableTime", -1)?.takeIf { n -> n >= 0 }?.times(60),
+                recording = recording,
+                recordingSinceMillis = if (recording) it.recordingSinceMillis ?: System.currentTimeMillis() else null,
+                focus = focus,
+                busy = camStatus == "StillCapturing" || camStatus == "SavingPicture",
+            )
+        }
+    }
+
+    private fun shootModes(): List<String> =
+        state["shootMode"]?.optJSONArray("shootModeCandidates")?.let { a -> (0 until a.length()).map { a.getString(it) } } ?: emptyList()
+
+    private fun strings(arr: JSONArray?): List<String> = arr?.let { a -> (0 until a.length()).map { a.get(it).toString() } } ?: emptyList()
+
+    private fun publishProps() {
+        val props = mutableListOf<CameraProp>()
+        fun add(id: PropId, type: String, label: String, current: String?, candidates: List<String>, setter: String) {
+            if (current == null) return
+            props += CameraProp(
+                id = id, code = "$type|$setter", label = label, valueLabel = current, currentKey = current,
+                options = candidates.map { PropOption(it, it) }, writable = setter in apis && candidates.isNotEmpty(), enabled = true,
+            )
+        }
+        state["shootMode"]?.let { add(PropId.SHOOT_MODE, "shootMode", "Shooting mode", it.optString("currentShootMode"), strings(it.optJSONArray("shootModeCandidates")), "setShootMode") }
+        state["exposureMode"]?.let { add(PropId.EXPOSURE_MODE, "exposureMode", "Exposure mode", it.optString("currentExposureMode"), strings(it.optJSONArray("exposureModeCandidates")), "setExposureMode") }
+        state["isoSpeedRate"]?.let { add(PropId.ISO, "isoSpeedRate", "ISO", it.optString("currentIsoSpeedRate"), strings(it.optJSONArray("isoSpeedRateCandidates")), "setIsoSpeedRate") }
+        state["shutterSpeed"]?.let { add(PropId.SHUTTER, "shutterSpeed", "Shutter speed", it.optString("currentShutterSpeed"), strings(it.optJSONArray("shutterSpeedCandidates")), "setShutterSpeed") }
+        state["fNumber"]?.let { add(PropId.APERTURE, "fNumber", "Aperture", it.optString("currentFNumber").let { f -> "F$f" }, strings(it.optJSONArray("fNumberCandidates")).map { f -> "F$f" }, "setFNumber") }
+        state["exposureCompensation"]?.let { ec ->
+            val min = ec.optInt("minExposureCompensation"); val max = ec.optInt("maxExposureCompensation")
+            val step = ec.optInt("stepIndexOfExposureCompensation", 1)
+            val div = if (step == 2) 2.0 else 3.0
+            val cur = ec.optInt("currentExposureCompensation")
+            if (max > min) {
+                props += CameraProp(PropId.EXPOSURE_COMP, "exposureCompensation|setExposureCompensation", "Exposure compensation",
+                    evLabel(cur / div), cur.toString(), (min..max).map { PropOption(it.toString(), evLabel(it / div)) },
+                    "setExposureCompensation" in apis, true)
+            }
+        }
+        state["whiteBalance"]?.let { add(PropId.WHITE_BALANCE, "whiteBalance", "White balance", it.optString("currentWhiteBalanceMode"), wbCandidates, "setWhiteBalance") }
+        state["whiteBalance"]?.optInt("currentColorTemperature", -1)?.takeIf { it > 0 }?.let { k ->
+            props += CameraProp(PropId.COLOR_TEMP, "colorTemperature|setWhiteBalance", "Colour temperature", "${k}K", k.toString(),
+                (2500..9900 step 100).map { PropOption(it.toString(), "${it}K") }, "setWhiteBalance" in apis, true, numericRange = 2500..9900)
+        }
+        state["focusMode"]?.let { add(PropId.FOCUS_MODE, "focusMode", "Focus mode", it.optString("currentFocusMode"), strings(it.optJSONArray("focusModeCandidates")), "setFocusMode") }
+        state["selfTimer"]?.let { add(PropId.SELF_TIMER, "selfTimer", "Self-timer", it.optInt("currentSelfTimer").toString(), strings(it.optJSONArray("selfTimerCandidates")), "setSelfTimer") }
+        state["contShootingMode"]?.let { add(PropId.DRIVE_MODE, "contShootingMode", "Drive mode", it.optString("contShootingMode"), strings(it.optJSONArray("candidate")), "setContShootingMode") }
+        state["stillQuality"]?.let { add(PropId.IMAGE_QUALITY, "stillQuality", "File format / quality", it.optString("stillQuality"), strings(it.optJSONArray("candidate")), "setStillQuality") }
+        state["postviewImageSize"]?.let { add(PropId.POSTVIEW_SIZE, "postviewImageSize", "Transfer size", it.optString("currentPostviewImageSize"), strings(it.optJSONArray("postviewImageSizeCandidates")), "setPostviewImageSize") }
+        state["movieQuality"]?.let { add(PropId.MOVIE_QUALITY, "movieQuality", "Movie quality", it.optString("currentMovieQuality"), strings(it.optJSONArray("movieQualityCandidates")), "setMovieQuality") }
+        state["movieFileFormat"]?.let { add(PropId.MOVIE_FORMAT, "movieFileFormat", "Movie file format", it.optString("movieFileFormat"), strings(it.optJSONArray("candidate")), "setMovieFileFormat") }
+        state["flashMode"]?.let { add(PropId.FLASH_MODE, "flashMode", "Flash mode", it.optString("currentFlashMode"), strings(it.optJSONArray("flashModeCandidates")), "setFlashMode") }
+        state["sceneSelection"]?.let { add(PropId.CREATIVE_LOOK, "sceneSelection", "Scene", it.optString("scene"), strings(it.optJSONArray("candidate")), "setSceneSelection") }
+        _props.value = props
+        postviewOriginal = state["postviewImageSize"]?.optString("currentPostviewImageSize")?.let { it == "Original" } ?: postviewOriginal
+    }
+
+    private fun evLabel(ev: Double) = when {
+        ev == 0.0 -> "±0.0"
+        ev > 0 -> "+%.1f".format(Locale.US, ev)
+        else -> "%.1f".format(Locale.US, ev)
+    }
+
+    override suspend fun setProperty(id: PropId, code: String, key: String) = withContext(Dispatchers.IO) {
+        val (type, setter) = code.split('|').let { it[0] to it.getOrElse(1) { "" } }
+        if (setter !in apis) throw UnsupportedByCameraException("The camera does not accept $type changes now")
+        when (type) {
+            "fNumber" -> client.camera(setter, key.removePrefix("F"))
+            "exposureCompensation", "selfTimer" -> client.camera(setter, key.toInt())
+            "whiteBalance" -> client.camera(setter, key, false, -1)
+            "colorTemperature" -> client.camera(setter, "Color Temperature", true, key.toInt())
+            "contShootingMode" -> client.camera(setter, JSONObject().put("contShootingMode", key))
+            "stillQuality" -> client.camera(setter, JSONObject().put("stillQuality", key))
+            "movieFileFormat" -> client.camera(setter, JSONObject().put("movieFileFormat", key))
+            "sceneSelection" -> client.camera(setter, JSONObject().put("scene", key))
+            else -> client.camera(setter, key)
+        }
+        runCatching { ingest(client.camera("getEvent", false, version = eventVersion)) }
+        Unit
+    }
+
+    override suspend fun stepProperty(id: PropId, code: String, delta: Int) {
+        val prop = _props.value.firstOrNull { it.code == code } ?: return
+        val idx = prop.options.indexOfFirst { it.key == prop.currentKey }
+        if (idx < 0) return
+        val target = prop.options.getOrNull((idx + delta).coerceIn(0, prop.options.lastIndex)) ?: return
+        setProperty(id, code, target.key)
+    }
+
+    // ---------------------------------------------------------------- shooting
+
+    private suspend fun ensureShootMode(mode: String) {
+        val cur = state["shootMode"]?.optString("currentShootMode")
+        if (cur != null && cur != mode && "setShootMode" in apis) {
+            client.camera("setShootMode", mode)
+            delay(400)
+        }
+    }
+
+    override suspend fun halfPress(pressed: Boolean) = withContext(Dispatchers.IO) {
+        if (pressed) client.camera("actHalfPressShutter") else client.camera("cancelHalfPressShutter")
+        Unit
+    }
+
+    override suspend fun capture() = withContext(Dispatchers.IO) {
+        ensureShootMode("still")
+        _events.tryEmit(SessionEvent.ShutterReleased)
+        var urls = runCatching { client.camera("actTakePicture", timeoutMs = 40_000) }
+        while (urls.exceptionOrNull() is RemoteApiException && (urls.exceptionOrNull() as RemoteApiException).code == RemoteApiClient.ERR_LONG_SHOOTING) {
+            urls = runCatching { client.camera("awaitTakePicture", timeoutMs = 40_000) }
+        }
+        val arr = urls.getOrThrow().optJSONArray(0) ?: JSONArray()
+        for (i in 0 until arr.length()) downloadPostview(arr.getString(i), TransferOrigin.REMOTE_CAPTURE)
+    }
+
+    private fun downloadPostview(url: String, origin: TransferOrigin) {
+        val c = client.open(url)
+        c.connectTimeout = 5000; c.readTimeout = 30_000
+        try {
+            val len = c.contentLengthLong
+            val name = url.substringAfterLast('/').substringBefore('?').let {
+                if (it.contains('.')) it else "SCAI_${System.currentTimeMillis()}.JPG"
+            }
+            val reduced = !postviewOriginal
+            val handle = receiver.open(IncomingFile(name, len, MediaKind.fromName(name), origin, identity, "http:$url", reducedPostview = reduced))
+            try {
+                var written = 0L
+                c.inputStream.use { input ->
+                    val buf = ByteArray(128 * 1024)
+                    while (true) {
+                        val n = input.read(buf); if (n < 0) break
+                        if (handle.keep) handle.output.write(buf, 0, n)
+                        written += n
+                        handle.progress(written, len)
+                    }
+                }
+                handle.complete(written)
+            } catch (e: Exception) {
+                handle.fail(e.message ?: "Download failed"); throw e
+            }
+        } finally {
+            c.disconnect()
+        }
+    }
+
+    override suspend fun startContinuous() = withContext(Dispatchers.IO) {
+        ensureShootMode("still")
+        client.camera("startContShooting"); Unit
+    }
+
+    override suspend fun stopContinuous() = withContext(Dispatchers.IO) { client.camera("stopContShooting"); Unit }
+
+    private val seenContUrls = HashSet<String>()
+    private fun handleContShooting() {
+        val items = state["contShooting"]?.optJSONArray("contShootingUrl") ?: state["contShooting"]?.optJSONArray("items") ?: return
+        for (i in 0 until items.length()) {
+            val url = items.optJSONObject(i)?.optString("postviewUrl")?.takeIf { it.isNotEmpty() } ?: continue
+            if (seenContUrls.add(url)) scope.launch(Dispatchers.IO) {
+                runCatching { downloadPostview(url, TransferOrigin.REMOTE_CAPTURE) }
+            }
+        }
+    }
+
+    override suspend fun startRecording() = withContext(Dispatchers.IO) {
+        ensureShootMode("movie")
+        client.camera("startMovieRec")
+        _status.update { it.copy(recording = true, recordingSinceMillis = System.currentTimeMillis()) }
+        _events.tryEmit(SessionEvent.RecordingChanged(true))
+        Unit
+    }
+
+    override suspend fun stopRecording() = withContext(Dispatchers.IO) {
+        client.camera("stopMovieRec")
+        _status.update { it.copy(recording = false, recordingSinceMillis = null) }
+        _events.tryEmit(SessionEvent.RecordingChanged(false))
+        if ("setCameraFunction" in apis) {
+            scope.launch(Dispatchers.IO) { runCatching { importLatestMovie() }.onFailure {
+                _events.tryEmit(SessionEvent.Message("Movie stays on the camera card: ${it.message}"))
+            } }
+        } else {
+            _events.tryEmit(SessionEvent.Message("Movie saved to the camera card. This camera cannot transfer movies over Wi-Fi remote control."))
+        }
+        Unit
+    }
+
+    /** Switches to Contents Transfer, finds the newest movie and offers it for import. */
+    private suspend fun importLatestMovie() {
+        delay(1500)
+        val items = listMedia()
+        val movie = items.filter { it.kind == MediaKind.VIDEO }.maxByOrNull { it.dateMillis ?: 0 }
+        if (movie == null) {
+            _events.tryEmit(SessionEvent.Message("Recorded movie is not transferable over Wi-Fi (format not offered by the camera)."))
+        } else {
+            _events.tryEmit(SessionEvent.NewRemoteMedia(movie))
+        }
+    }
+
+    override suspend fun touchFocus(x: Float, y: Float) = withContext(Dispatchers.IO) {
+        _status.update { it.copy(focus = FocusState.FOCUSING) }
+        val r = client.camera("setTouchAFPosition", (x * 100.0), (y * 100.0))
+        val ok = r.optJSONObject(1)?.optBoolean("AFResult") ?: r.optJSONObject(0)?.optBoolean("AFResult") ?: false
+        _status.update { it.copy(focus = if (ok) FocusState.FOCUSED else FocusState.FAILED) }
+    }
+
+    override suspend fun driveFocus(step: Int) {
+        throw UnsupportedByCameraException("Manual focus drive is not available through the Wi-Fi Remote API")
+    }
+
+    suspend fun zoom(direction: String) = withContext(Dispatchers.IO) { client.camera("actZoom", direction, "1shot"); Unit }
+
+    // ---------------------------------------------------------------- live view
+
+    override fun liveView(): Flow<LiveFrame> = flow {
+        val url = runCatching { client.camera("startLiveviewWithSize", "L").getString(0) }
+            .recoverCatching { client.camera("startLiveview").getString(0) }.getOrThrow()
+        val c = client.open(url)
+        c.connectTimeout = 5000; c.readTimeout = 8000
+        try {
+            val parser = LiveviewStreamParser(c.inputStream.buffered(256 * 1024))
+            var frames = 0; var t0 = System.nanoTime()
+            while (coroutineContext.isActive && !closed) {
+                val p = parser.next() ?: break
+                if (p.type != 0x01) continue
+                emit(LiveFrame(p.data, 0, p.size, System.nanoTime()))
+                frames++
+                val now = System.nanoTime()
+                if (now - t0 > 1_000_000_000L) {
+                    val fps = frames * 1e9f / (now - t0)
+                    _status.update { it.copy(liveViewFps = fps) }
+                    frames = 0; t0 = now
+                }
+            }
+        } finally {
+            c.disconnect()
+            runCatching { client.camera("stopLiveview") }
+        }
+    }.flowOn(Dispatchers.IO)
+
+    // ---------------------------------------------------------------- contents transfer
+
+    private suspend fun <T> inContentsTransfer(block: suspend () -> T): T = functionMutex.withLock {
+        val switch = "setCameraFunction" in apis
+        if (switch) {
+            client.camera("setCameraFunction", "Contents Transfer")
+            delay(2500)
+        }
+        try { block() } finally {
+            if (switch) runCatching { client.camera("setCameraFunction", "Remote Shooting") }
+        }
+    }
+
+    override suspend fun listMedia(): List<RemoteMediaItem> = withContext(Dispatchers.IO) {
+        inContentsTransfer {
+            val src = runCatching {
+                client.avContent("getSourceList", JSONObject().put("scheme", "storage")).optJSONArray(0)?.optJSONObject(0)?.optString("source")
+            }.getOrNull() ?: "storage:memoryCard1"
+            val out = mutableListOf<RemoteMediaItem>()
+            var idx = 0
+            while (out.size < 2000) {
+                val r = client.avContent("getContentList",
+                    JSONObject().put("uri", src).put("stIdx", idx).put("cnt", 100).put("view", "flat").put("sort", "descending"),
+                    version = "1.3").optJSONArray(0) ?: break
+                if (r.length() == 0) break
+                for (i in 0 until r.length()) parseContent(r.getJSONObject(i))?.let { out += it }
+                idx += r.length()
+                if (r.length() < 100) break
+            }
+            contentCache.clear(); out.forEach { contentCache[it.id] = it }
+            out
+        }
+    }
+
+    private val contentCache = HashMap<String, RemoteMediaItem>()
+    private val contentUrls = HashMap<String, Pair<String, String?>>() // id -> (originalUrl, thumbUrl)
+
+    private fun parseContent(o: JSONObject): RemoteMediaItem? {
+        val content = o.optJSONObject("content") ?: return null
+        val original = content.optJSONArray("original")?.optJSONObject(0) ?: return null
+        val url = original.optString("url").takeIf { it.isNotEmpty() } ?: return null
+        val name = original.optString("fileName").ifEmpty { url.substringAfterLast('/') }
+        val id = o.optString("uri").ifEmpty { url }
+        contentUrls[id] = url to content.optString("thumbnailUrl").takeIf { it.isNotEmpty() }
+        val created = runCatching {
+            SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ssXXX", Locale.US).parse(o.optString("createdTime"))?.time
+        }.getOrNull()
+        return RemoteMediaItem(id, name, -1, created, MediaKind.fromName(name))
+    }
+
+    override suspend fun thumbnail(item: RemoteMediaItem): ByteArray? = withContext(Dispatchers.IO) {
+        val url = contentUrls[item.id]?.second ?: return@withContext null
+        runCatching { client.open(url).run { connectTimeout = 3000; readTimeout = 8000; inputStream.use { it.readBytes() } } }.getOrNull()
+    }
+
+    override suspend fun download(item: RemoteMediaItem, out: OutputStream, onProgress: (Long, Long) -> Unit): Long =
+        withContext(Dispatchers.IO) {
+            inContentsTransfer {
+                val url = contentUrls[item.id]?.first ?: throw UnsupportedByCameraException("Original file is not offered by the camera")
+                val c = client.open(url)
+                c.connectTimeout = 5000; c.readTimeout = 60_000
+                try {
+                    val total = c.contentLengthLong
+                    var written = 0L
+                    c.inputStream.use { input ->
+                        val buf = ByteArray(256 * 1024)
+                        while (true) {
+                            val n = input.read(buf); if (n < 0) break
+                            out.write(buf, 0, n); written += n; onProgress(written, total)
+                        }
+                    }
+                    if (total > 0 && written != total) throw java.io.IOException("Incomplete download: $written of $total bytes")
+                    written
+                } finally { c.disconnect() }
+            }
+        }
+
+    override suspend fun close() {
+        closed = true
+        eventJob?.cancel()
+        withContext(Dispatchers.IO) { runCatching { if ("stopRecMode" in apis) client.camera("stopRecMode", timeoutMs = 3000) } }
+        Log.i("RemoteApiCamera", "closed")
+    }
+}

@@ -1,0 +1,190 @@
+package app.scai.core.transfer
+
+import android.content.ContentValues
+import android.content.Context
+import android.database.Cursor
+import android.database.sqlite.SQLiteDatabase
+import android.database.sqlite.SQLiteOpenHelper
+import app.scai.core.camera.MediaKind
+import app.scai.core.camera.TransferOrigin
+
+enum class TransferState {
+    QUEUED, RECEIVING, VERIFYING, SAVED, DUPLICATE, SKIPPED, FAILED, CANCELLED;
+
+    val isActive get() = this == QUEUED || this == RECEIVING || this == VERIFYING
+    val isFinal get() = !isActive
+}
+
+data class TransferRecord(
+    val id: Long = 0,
+    val name: String,
+    val savedName: String? = null,
+    val kind: MediaKind,
+    val origin: TransferOrigin,
+    val cameraModel: String,
+    val cameraSerial: String,
+    val sourceId: String,
+    val expectedSize: Long,
+    val bytes: Long = 0,
+    val state: TransferState = TransferState.QUEUED,
+    val error: String? = null,
+    val destUri: String? = null,
+    val destLabel: String? = null,
+    val sha256: String? = null,
+    val reducedPostview: Boolean = false,
+    val preview: Boolean = false,
+    val attempts: Int = 0,
+    val createdAt: Long = System.currentTimeMillis(),
+    val updatedAt: Long = System.currentTimeMillis(),
+    /** Bytes per second while receiving (in-memory only). */
+    val speed: Long = 0,
+    /** True if this job can be retried from the camera card (card import / Remote API content). */
+    val retryable: Boolean = false,
+) {
+    val progress: Float get() = if (expectedSize > 0) (bytes.toFloat() / expectedSize).coerceIn(0f, 1f) else 0f
+}
+
+/** Transfer history, favourites and albums. */
+class TransferDatabase(context: Context) : SQLiteOpenHelper(context, "scai_library.db", null, 1) {
+
+    override fun onCreate(db: SQLiteDatabase) {
+        db.execSQL(
+            """CREATE TABLE transfers(
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                name TEXT NOT NULL, saved_name TEXT, kind TEXT NOT NULL, origin TEXT NOT NULL,
+                camera_model TEXT, camera_serial TEXT, source_id TEXT,
+                expected_size INTEGER, bytes INTEGER, state TEXT NOT NULL, error TEXT,
+                dest_uri TEXT, dest_label TEXT, sha256 TEXT, reduced INTEGER, preview INTEGER,
+                attempts INTEGER, retryable INTEGER, created_at INTEGER, updated_at INTEGER)"""
+        )
+        db.execSQL("CREATE INDEX idx_transfers_hash ON transfers(sha256)")
+        db.execSQL("CREATE INDEX idx_transfers_source ON transfers(camera_serial, name, expected_size)")
+        db.execSQL("CREATE TABLE favorites(uri TEXT PRIMARY KEY, added_at INTEGER)")
+        db.execSQL("CREATE TABLE albums(id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL UNIQUE, created_at INTEGER)")
+        db.execSQL("CREATE TABLE album_items(album_id INTEGER NOT NULL, uri TEXT NOT NULL, PRIMARY KEY(album_id, uri))")
+    }
+
+    override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {}
+
+    private fun values(r: TransferRecord) = ContentValues().apply {
+        put("name", r.name); put("saved_name", r.savedName); put("kind", r.kind.name); put("origin", r.origin.name)
+        put("camera_model", r.cameraModel); put("camera_serial", r.cameraSerial); put("source_id", r.sourceId)
+        put("expected_size", r.expectedSize); put("bytes", r.bytes); put("state", r.state.name); put("error", r.error)
+        put("dest_uri", r.destUri); put("dest_label", r.destLabel); put("sha256", r.sha256)
+        put("reduced", if (r.reducedPostview) 1 else 0); put("preview", if (r.preview) 1 else 0)
+        put("attempts", r.attempts); put("retryable", if (r.retryable) 1 else 0)
+        put("created_at", r.createdAt); put("updated_at", r.updatedAt)
+    }
+
+    @Synchronized fun insert(r: TransferRecord): TransferRecord = r.copy(id = writableDatabase.insert("transfers", null, values(r)))
+
+    @Synchronized fun update(r: TransferRecord) {
+        writableDatabase.update("transfers", values(r), "id=?", arrayOf(r.id.toString()))
+    }
+
+    @Synchronized fun delete(id: Long) { writableDatabase.delete("transfers", "id=?", arrayOf(id.toString())) }
+
+    @Synchronized fun clearFinished() {
+        writableDatabase.delete("transfers", "state IN ('SAVED','DUPLICATE','SKIPPED','CANCELLED')", null)
+    }
+
+    private fun read(c: Cursor) = TransferRecord(
+        id = c.getLong(c.getColumnIndexOrThrow("id")),
+        name = c.getString(c.getColumnIndexOrThrow("name")),
+        savedName = c.getString(c.getColumnIndexOrThrow("saved_name")),
+        kind = runCatching { MediaKind.valueOf(c.getString(c.getColumnIndexOrThrow("kind"))) }.getOrDefault(MediaKind.OTHER),
+        origin = runCatching { TransferOrigin.valueOf(c.getString(c.getColumnIndexOrThrow("origin"))) }.getOrDefault(TransferOrigin.CARD_IMPORT),
+        cameraModel = c.getString(c.getColumnIndexOrThrow("camera_model")) ?: "",
+        cameraSerial = c.getString(c.getColumnIndexOrThrow("camera_serial")) ?: "",
+        sourceId = c.getString(c.getColumnIndexOrThrow("source_id")) ?: "",
+        expectedSize = c.getLong(c.getColumnIndexOrThrow("expected_size")),
+        bytes = c.getLong(c.getColumnIndexOrThrow("bytes")),
+        state = runCatching { TransferState.valueOf(c.getString(c.getColumnIndexOrThrow("state"))) }.getOrDefault(TransferState.FAILED),
+        error = c.getString(c.getColumnIndexOrThrow("error")),
+        destUri = c.getString(c.getColumnIndexOrThrow("dest_uri")),
+        destLabel = c.getString(c.getColumnIndexOrThrow("dest_label")),
+        sha256 = c.getString(c.getColumnIndexOrThrow("sha256")),
+        reducedPostview = c.getInt(c.getColumnIndexOrThrow("reduced")) == 1,
+        preview = c.getInt(c.getColumnIndexOrThrow("preview")) == 1,
+        attempts = c.getInt(c.getColumnIndexOrThrow("attempts")),
+        retryable = c.getInt(c.getColumnIndexOrThrow("retryable")) == 1,
+        createdAt = c.getLong(c.getColumnIndexOrThrow("created_at")),
+        updatedAt = c.getLong(c.getColumnIndexOrThrow("updated_at")),
+    )
+
+    @Synchronized fun recent(limit: Int = 500): List<TransferRecord> =
+        readableDatabase.query("transfers", null, null, null, null, null, "id DESC", limit.toString()).use { c ->
+            buildList { while (c.moveToNext()) add(read(c)) }
+        }
+
+    /** Finds a previously saved copy of the same camera file. */
+    @Synchronized fun findSaved(serial: String, name: String, size: Long, sourceId: String): TransferRecord? =
+        readableDatabase.query("transfers", null,
+            "state='SAVED' AND camera_serial=? AND name=? AND expected_size=? AND source_id=?",
+            arrayOf(serial, name, size.toString(), sourceId), null, null, "id DESC", "1").use { c ->
+            if (c.moveToFirst()) read(c) else null
+        }
+
+    @Synchronized fun findByHash(hash: String, excludeId: Long): TransferRecord? =
+        readableDatabase.query("transfers", null, "state='SAVED' AND sha256=? AND id<>?",
+            arrayOf(hash, excludeId.toString()), null, null, "id DESC", "1").use { c ->
+            if (c.moveToFirst()) read(c) else null
+        }
+
+    /** Marks transfers interrupted by a crash or process death as failed on startup. */
+    @Synchronized fun failInterrupted() {
+        val cv = ContentValues().apply { put("state", TransferState.FAILED.name); put("error", "Interrupted (app was closed during transfer)") }
+        writableDatabase.update("transfers", cv, "state IN ('QUEUED','RECEIVING','VERIFYING')", null)
+    }
+
+    // ---- favourites & albums ----
+
+    @Synchronized fun favorites(): Set<String> =
+        readableDatabase.rawQuery("SELECT uri FROM favorites", null).use { c -> buildSet { while (c.moveToNext()) add(c.getString(0)) } }
+
+    @Synchronized fun setFavorite(uri: String, fav: Boolean) {
+        if (fav) writableDatabase.insertWithOnConflict("favorites", null,
+            ContentValues().apply { put("uri", uri); put("added_at", System.currentTimeMillis()) }, SQLiteDatabase.CONFLICT_REPLACE)
+        else writableDatabase.delete("favorites", "uri=?", arrayOf(uri))
+    }
+
+    data class Album(val id: Long, val name: String, val uris: Set<String>)
+
+    @Synchronized fun albums(): List<Album> {
+        val items = HashMap<Long, MutableSet<String>>()
+        readableDatabase.rawQuery("SELECT album_id, uri FROM album_items", null).use { c ->
+            while (c.moveToNext()) items.getOrPut(c.getLong(0)) { mutableSetOf() } += c.getString(1)
+        }
+        return readableDatabase.rawQuery("SELECT id, name FROM albums ORDER BY name", null).use { c ->
+            buildList { while (c.moveToNext()) add(Album(c.getLong(0), c.getString(1), items[c.getLong(0)].orEmpty())) }
+        }
+    }
+
+    @Synchronized fun createAlbum(name: String): Long = writableDatabase.insertWithOnConflict("albums", null,
+        ContentValues().apply { put("name", name.trim()); put("created_at", System.currentTimeMillis()) }, SQLiteDatabase.CONFLICT_IGNORE)
+
+    @Synchronized fun deleteAlbum(id: Long) {
+        writableDatabase.delete("album_items", "album_id=?", arrayOf(id.toString()))
+        writableDatabase.delete("albums", "id=?", arrayOf(id.toString()))
+    }
+
+    @Synchronized fun addToAlbum(albumId: Long, uris: Collection<String>) {
+        val db = writableDatabase
+        db.beginTransaction()
+        try {
+            uris.forEach { db.insertWithOnConflict("album_items", null, ContentValues().apply { put("album_id", albumId); put("uri", it) }, SQLiteDatabase.CONFLICT_IGNORE) }
+            db.setTransactionSuccessful()
+        } finally { db.endTransaction() }
+    }
+
+    @Synchronized fun removeFromAlbum(albumId: Long, uris: Collection<String>) {
+        uris.forEach { writableDatabase.delete("album_items", "album_id=? AND uri=?", arrayOf(albumId.toString(), it)) }
+    }
+
+    @Synchronized fun forgetUris(uris: Collection<String>) {
+        uris.forEach {
+            writableDatabase.delete("favorites", "uri=?", arrayOf(it))
+            writableDatabase.delete("album_items", "uri=?", arrayOf(it))
+        }
+    }
+}
