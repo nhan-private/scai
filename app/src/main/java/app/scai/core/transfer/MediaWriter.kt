@@ -118,7 +118,7 @@ class WriteTarget(
 class MediaWriter(private val context: Context) {
     private val resolver: ContentResolver = context.contentResolver
 
-    val privateDir: File get() = File(context.getExternalFilesDir(null) ?: context.filesDir, "Library").apply { mkdirs() }
+    val privateDir: File get() = privateDir(context)
 
     fun create(settings: TransferSettings, name: String, kind: MediaKind): WriteTarget = when (settings.destination) {
         StorageDestination.GALLERY -> mediaStore(settings.albumName, name, kind)
@@ -181,8 +181,10 @@ class MediaWriter(private val context: Context) {
             label = "SCAI library (private)",
             sizeOnDisk = { part.length().takeIf { part.exists() } ?: final.length() },
             doPublish = {
+                // Resolve the URI before renaming so a failure can never orphan a published file.
+                val uri = FileProvider.getUriForFile(context, "${context.packageName}.files", final)
                 if (!part.renameTo(final)) throw IOException("Could not finalise ${final.name}")
-                FileProvider.getUriForFile(context, "${context.packageName}.files", final)
+                uri
             },
             doAbort = { part.delete() },
         )
@@ -214,6 +216,11 @@ class MediaWriter(private val context: Context) {
         return runCatching {
             resolver.openFileDescriptor(Uri.parse(uriString), "r")?.use { true } ?: false
         }.getOrDefault(false)
+    }
+
+    companion object {
+        /** SCAI's private library (internal app storage; hidden from gallery apps). */
+        fun privateDir(context: Context): File = File(context.filesDir, "Library").apply { mkdirs() }
     }
 
     fun tempFile(name: String): File = File(context.cacheDir, "transfer").apply { mkdirs() }.let { File(it, "${System.nanoTime()}_$name") }

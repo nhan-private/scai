@@ -144,7 +144,7 @@ class LocalMediaRepository(
     }.getOrNull().orEmpty()
 
     private fun privateFiles(): List<LocalMedia> {
-        val dir = File(context.getExternalFilesDir(null) ?: context.filesDir, "Library")
+        val dir = app.scai.core.transfer.MediaWriter.privateDir(context)
         return dir.listFiles().orEmpty().filter { it.isFile && !it.name.startsWith(".") }.mapNotNull { f ->
             val kind = MediaKind.fromName(f.name)
             if (kind == MediaKind.OTHER) return@mapNotNull null
@@ -263,7 +263,7 @@ class LocalMediaRepository(
         val gallery = items.filter { it.location == MediaLocation.GALLERY }
         items.filter { it.location != MediaLocation.GALLERY }.forEach { m ->
             when (m.location) {
-                MediaLocation.PRIVATE -> File(File(context.getExternalFilesDir(null) ?: context.filesDir, "Library"), m.name).delete()
+                MediaLocation.PRIVATE -> File(app.scai.core.transfer.MediaWriter.privateDir(context), m.name).delete()
                 MediaLocation.FOLDER -> runCatching { DocumentFile.fromSingleUri(context, m.uri)?.delete() }
                 else -> {}
             }

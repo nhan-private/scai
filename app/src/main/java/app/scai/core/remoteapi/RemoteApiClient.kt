@@ -69,25 +69,30 @@ class RemoteApiClient(val base: String, private val network: Network?) {
  * then [data size] bytes of JPEG (type 0x01) or frame information (type 0x02) and padding.
  */
 class LiveviewStreamParser(input: InputStream) {
-    private val din = DataInputStream(input)
+    private val pin = java.io.PushbackInputStream(input, 256)
+    private val din = DataInputStream(pin)
     private val common = ByteArray(8)
     private val payloadHeader = ByteArray(128)
-    private var headerPending = false
 
     data class Packet(val type: Int, val sequence: Int, val data: ByteArray, val size: Int)
 
-    /** Returns the next packet, or null at end of stream. Re-synchronises on corrupt data. */
+    /**
+     * Returns the next packet, or null at end of stream. On corrupt data the parser pushes the
+     * bytes back and advances one byte at a time, so a valid header is never skipped.
+     */
     fun next(buffer: ByteArray? = null): Packet? {
         try {
             while (true) {
-                if (headerPending) headerPending = false else din.readFully(common)
-                if (common[0] != 0xFF.toByte()) { resync(); continue }
+                din.readFully(common)
                 val type = common[1].toInt() and 0xFF
-                val seq = ((common[2].toInt() and 0xFF) shl 8) or (common[3].toInt() and 0xFF)
+                if (common[0] != 0xFF.toByte() || (type != 0x01 && type != 0x02)) { pin.unread(common, 1, 7); continue }
                 din.readFully(payloadHeader)
                 if (payloadHeader[0] != 0x24.toByte() || payloadHeader[1] != 0x35.toByte() ||
                     payloadHeader[2] != 0x68.toByte() || payloadHeader[3] != 0x79.toByte()
-                ) { resync(); continue }
+                ) {
+                    pin.unread(payloadHeader); pin.unread(common, 1, 7); continue
+                }
+                val seq = ((common[2].toInt() and 0xFF) shl 8) or (common[3].toInt() and 0xFF)
                 val size = ((payloadHeader[4].toInt() and 0xFF) shl 16) or
                     ((payloadHeader[5].toInt() and 0xFF) shl 8) or (payloadHeader[6].toInt() and 0xFF)
                 val padding = payloadHeader[7].toInt() and 0xFF
@@ -98,24 +103,6 @@ class LiveviewStreamParser(input: InputStream) {
             }
         } catch (_: EOFException) {
             return null
-        }
-    }
-
-    /** Scans forward for the next common header start byte. */
-    private fun resync() {
-        var guard = 0
-        while (guard++ < 4_000_000) {
-            val b = din.read()
-            if (b < 0) throw EOFException()
-            if (b == 0xFF) {
-                common[0] = 0xFF.toByte()
-                din.readFully(common, 1, 7)
-                if (common[1].toInt() == 0x01 || common[1].toInt() == 0x02) {
-                    // The payload start code that follows is validated by the caller loop.
-                    headerPending = true
-                    return
-                }
-            }
         }
     }
 }

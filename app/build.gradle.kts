@@ -119,3 +119,21 @@ dependencies {
     testImplementation("io.github.takahirom.roborazzi:roborazzi-compose:1.50.0")
     debugImplementation("androidx.compose.ui:ui-test-manifest")
 }
+
+// Robolectric's Android runtime is resolved by Gradle (proxy-aware, cached) and used offline,
+// instead of Robolectric downloading it itself at test time.
+val robolectricRuntime: Configuration by configurations.creating
+dependencies {
+    robolectricRuntime("org.robolectric:android-all-instrumented:15-robolectric-13954326-i7")
+}
+val robolectricDir = layout.buildDirectory.dir("robolectric-deps")
+val copyRobolectricRuntime = tasks.register<Copy>("copyRobolectricRuntime") {
+    from(robolectricRuntime)
+    into(robolectricDir)
+}
+tasks.withType<Test>().configureEach {
+    dependsOn(copyRobolectricRuntime)
+    systemProperty("robolectric.offline", "true")
+    systemProperty("robolectric.dependency.dir", robolectricDir.get().asFile.absolutePath)
+    maxHeapSize = "2g"
+}

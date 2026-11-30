@@ -1,0 +1,125 @@
+package app.scai.core.transfer
+
+import android.app.Application
+import androidx.test.core.app.ApplicationProvider
+import app.scai.core.camera.CameraIdentity
+import app.scai.core.camera.IncomingFile
+import app.scai.core.camera.MediaKind
+import app.scai.core.camera.TransferOrigin
+import app.scai.core.sony.SimulatedSonyCamera
+import app.scai.settings.FormatFilter
+import app.scai.settings.SettingsRepository
+import app.scai.settings.StorageDestination
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import org.junit.After
+import org.junit.Assert.assertArrayEquals
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+import java.io.File
+
+/**
+ * Runs the real transfer pipeline (TransferManager → MediaWriter → SQLite history) under
+ * Robolectric, saving to SCAI's private library so files can be inspected byte-for-byte.
+ */
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [35], application = Application::class)
+class TransferManagerTest {
+    private lateinit var scope: CoroutineScope
+    private lateinit var tm: TransferManager
+    private lateinit var writer: MediaWriter
+    private lateinit var settings: SettingsRepository
+    private val cam = CameraIdentity("Sony", "ILCE-7M4", "3.00", "SER1")
+
+    @Before fun setUp() {
+        // FileProvider caches path roots statically per authority; Robolectric gives every test a new
+        // data directory, so reset the cache (on a device there is only one data directory).
+        runCatching {
+            val f = androidx.core.content.FileProvider::class.java.getDeclaredField("sCache").apply { isAccessible = true }
+            (f.get(null) as MutableMap<*, *>).clear()
+        }
+        val ctx = ApplicationProvider.getApplicationContext<Application>()
+        scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+        settings = SettingsRepository(ctx)
+        settings.updateTransfer { it.copy(destination = StorageDestination.SCAI_PRIVATE, formatFilter = FormatFilter.ALL) }
+        writer = MediaWriter(ctx)
+        writer.privateDir.listFiles()?.forEach { it.delete() }
+        tm = TransferManager(settings, TransferDatabase(ctx), writer, scope)
+    }
+
+    @After fun tearDown() = scope.cancel()
+
+    private fun send(name: String, bytes: ByteArray, expected: Long = bytes.size.toLong(), source: String = "ptp:$name", kind: MediaKind = MediaKind.fromName(name)): TransferRecord {
+        val h = tm.open(IncomingFile(name, expected, kind, TransferOrigin.REMOTE_CAPTURE, cam, source))
+        if (h.keep) h.output.write(bytes)
+        h.complete(bytes.size.toLong())
+        return tm.items.value.first { it.name == name && it.sourceId == source }
+    }
+
+    private fun waitFor(cond: () -> Boolean) { val end = System.currentTimeMillis() + 5000; while (!cond() && System.currentTimeMillis() < end) Thread.sleep(20) }
+
+    @Test fun verifiedCaptureIsSavedByteForByte() {
+        val jpeg = SimulatedSonyCamera.fakeJpeg(200_000)
+        val r = send("DSC00001.JPG", jpeg)
+        assertEquals(r.error, TransferState.SAVED, r.state)
+        assertNotNull(r.sha256)
+        val f = File(writer.privateDir, "DSC00001.JPG")
+        assertTrue(f.exists())
+        assertArrayEquals(jpeg, f.readBytes())
+        assertFalse("no partial files left", writer.privateDir.listFiles()!!.any { it.name.endsWith(".part") })
+    }
+
+    @Test fun incompleteTransferIsNeverMarkedSaved() {
+        val jpeg = SimulatedSonyCamera.fakeJpeg(100_000)
+        val r = send("DSC00002.JPG", jpeg.copyOf(60_000), expected = 100_000)
+        assertEquals(TransferState.FAILED, r.state)
+        assertTrue(r.error!!.contains("Incomplete"))
+        waitFor { writer.privateDir.listFiles()!!.isEmpty() }
+        assertTrue(writer.privateDir.listFiles()!!.isEmpty())
+    }
+
+    @Test fun truncatedJpegFailsFormatCheck() {
+        val jpeg = SimulatedSonyCamera.fakeJpeg(50_000).copyOf(40_000)
+        val r = send("DSC00003.JPG", jpeg) // size "matches" what the camera claimed, but EOI is missing
+        assertEquals(TransferState.FAILED, r.state)
+    }
+
+    @Test fun identicalContentIsDetectedAsDuplicate() {
+        val jpeg = SimulatedSonyCamera.fakeJpeg(80_000)
+        assertEquals(TransferState.SAVED, send("DSC00010.JPG", jpeg).state)
+        val dup = send("DSC00010_copy.JPG", jpeg, source = "other")
+        assertEquals(TransferState.DUPLICATE, dup.state)
+        assertEquals(1, writer.privateDir.listFiles()!!.size)
+    }
+
+    @Test fun sameCameraFileIsNotTransferredTwice() {
+        val jpeg = SimulatedSonyCamera.fakeJpeg(80_000)
+        assertEquals(TransferState.SAVED, send("DSC00020.JPG", jpeg, source = "card:DSC00020.JPG:1").state)
+        val h = tm.open(IncomingFile("DSC00020.JPG", jpeg.size.toLong(), MediaKind.PHOTO, TransferOrigin.CARD_IMPORT, cam, "card:DSC00020.JPG:1"))
+        assertFalse(h.keep)
+    }
+
+    @Test fun jpegOnlyFilterSkipsRawButStillAcceptsJpeg() {
+        settings.updateTransfer { it.copy(formatFilter = FormatFilter.JPEG_ONLY) }
+        val raw = tm.open(IncomingFile("DSC00030.ARW", 1000, MediaKind.RAW, TransferOrigin.REMOTE_CAPTURE, cam, "x"))
+        assertFalse(raw.keep)
+        assertEquals(TransferState.SAVED, send("DSC00030.JPG", SimulatedSonyCamera.fakeJpeg(30_000)).state)
+        assertEquals(TransferState.SKIPPED, tm.items.value.first { it.name == "DSC00030.ARW" }.state)
+    }
+
+    @Test fun rawFilesAreSavedWithTiffSignature() {
+        val arw = SimulatedSonyCamera.fakeArw(120_000)
+        val r = send("DSC00040.ARW", arw)
+        assertEquals(TransferState.SAVED, r.state)
+        assertArrayEquals(arw, File(writer.privateDir, "DSC00040.ARW").readBytes())
+    }
+}

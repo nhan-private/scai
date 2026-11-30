@@ -1,0 +1,151 @@
+package app.scai.core.remoteapi
+
+import app.scai.core.camera.PropId
+import app.scai.core.sony.SimulatedSonyCamera
+import app.scai.core.sony.SonyPtpCameraSimulationTest.RecordingReceiver
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
+import org.json.JSONArray
+import org.json.JSONObject
+import org.junit.After
+import org.junit.Assert.assertArrayEquals
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import java.io.ByteArrayInputStream
+import java.io.ByteArrayOutputStream
+
+class RemoteApiSimulationTest {
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    @After fun tearDown() = scope.cancel()
+
+    /** Minimal Camera Remote API responder (camera service + postview + liveview). */
+    private class Sim(val originalPostview: Boolean) : AutoCloseable {
+        val jpeg = SimulatedSonyCamera.fakeJpeg(150_000)
+        val liveFrame = SimulatedSonyCamera.fakeJpeg(4000)
+        val calls = mutableListOf<String>()
+        var postviewSize = "2M"
+        val server = MiniHttpServer { path, body, out -> route(path, body, out) }
+        val base get() = "http://127.0.0.1:${server.port}"
+
+        private fun route(path: String, body: ByteArray, out: MiniHttpServer.Response) {
+            when {
+                path.startsWith("/sony/camera") -> {
+                    val req = JSONObject(body.decodeToString())
+                    val m = req.getString("method")
+                    synchronized(calls) { calls += m }
+                    val result: Any = when (m) {
+                        "getAvailableApiList" -> JSONArray().put(JSONArray(listOf("getEvent", "actTakePicture", "startLiveview", "stopLiveview", "setIsoSpeedRate",
+                            "setPostviewImageSize", "getAvailablePostviewImageSize", "startMovieRec", "stopMovieRec", "setShootMode", "getApplicationInfo")))
+                        "getApplicationInfo" -> JSONArray().put("Smart Remote Control").put("4.30")
+                        "getAvailablePostviewImageSize" -> JSONArray().put(postviewSize).put(JSONArray(if (originalPostview) listOf("2M", "Original") else listOf("2M")))
+                        "setPostviewImageSize" -> { postviewSize = req.getJSONArray("params").getString(0); JSONArray().put(0) }
+                        "getEvent" -> {
+                            if (req.getJSONArray("params").getBoolean(0)) Thread.sleep(300)
+                            JSONArray().put(JSONObject().put("type", "availableApiList").put("names", JSONArray(listOf("actTakePicture", "setIsoSpeedRate", "startLiveview", "setShootMode", "startMovieRec", "stopMovieRec"))))
+                                .put(JSONObject().put("type", "cameraStatus").put("cameraStatus", "IDLE"))
+                                .put(JSONObject().put("type", "isoSpeedRate").put("currentIsoSpeedRate", "200").put("isoSpeedRateCandidates", JSONArray(listOf("AUTO", "100", "200", "400"))))
+                                .put(JSONObject().put("type", "shootMode").put("currentShootMode", "still").put("shootModeCandidates", JSONArray(listOf("still", "movie"))))
+                                .put(JSONObject().put("type", "postviewImageSize").put("currentPostviewImageSize", postviewSize).put("postviewImageSizeCandidates", JSONArray()))
+                                .put(JSONArray().put(JSONObject().put("type", "batteryInfo").put("levelNumer", 3).put("levelDenom", 4)))
+                                .put(JSONArray().put(JSONObject().put("type", "storageInformation").put("numberOfRecordableImages", 812).put("recordableTime", 95)))
+                        }
+                        "actTakePicture" -> JSONArray().put(JSONArray().put("$base/postview/pict20261130_120000_0.JPG"))
+                        "startLiveview" -> JSONArray().put("$base/liveview/liveviewstream")
+                        else -> JSONArray().put(0)
+                    }
+                    out.send(JSONObject().put("result", result).put("id", req.getInt("id")).toString().toByteArray())
+                }
+                path.startsWith("/postview") -> out.send(jpeg, "image/jpeg")
+                path.startsWith("/liveview") -> out.stream { o -> repeat(5) { s -> o.write(packet(s, liveFrame)); o.flush() } }
+            }
+        }
+
+        override fun close() = server.close()
+    }
+
+    @Test fun captureDownloadsOriginalWhenCameraOffersIt() {
+        Sim(originalPostview = true).use { sim ->
+            val rx = RecordingReceiver()
+            val cam = RemoteApiCamera(RemoteApiClient("${sim.base}/sony", null), DiscoveredCamera("127.0.0.1", "DSC-RX100M5", "DSC-RX100M5", "${sim.base}/sony", false, ""), rx, scope)
+            runBlocking { cam.start() }
+            assertEquals("Original", sim.postviewSize)
+            assertEquals("200", cam.properties.value.first { it.id == PropId.ISO }.valueLabel)
+            assertEquals(75, cam.status.value.batteryPercent)
+            assertEquals(812L, cam.status.value.remainingShots)
+            runBlocking { cam.capture() }
+            assertEquals(1, rx.files.size)
+            val g = rx.files[0]
+            assertEquals("pict20261130_120000_0.JPG", g.req.name)
+            assertFalse(g.req.reducedPostview)
+            assertArrayEquals(sim.jpeg, g.bytes)
+            assertEquals(sim.jpeg.size.toLong(), g.req.expectedSize)
+            runBlocking { cam.close() }
+        }
+    }
+
+    @Test fun reducedPostviewIsLabelledNeverSilentlyDowngraded() {
+        Sim(originalPostview = false).use { sim ->
+            val rx = RecordingReceiver()
+            val cam = RemoteApiCamera(RemoteApiClient("${sim.base}/sony", null), null, rx, scope)
+            runBlocking { cam.start(); cam.capture() }
+            assertTrue(rx.files.single().req.reducedPostview)
+            runBlocking { cam.close() }
+        }
+    }
+
+    @Test fun liveViewStreamYieldsFrames() {
+        Sim(originalPostview = true).use { sim ->
+            val cam = RemoteApiCamera(RemoteApiClient("${sim.base}/sony", null), null, RecordingReceiver(), scope)
+            runBlocking { cam.start() }
+            val f = runBlocking { withTimeout(10_000) { cam.liveView().first() } }
+            assertArrayEquals(sim.liveFrame, f.jpeg.copyOfRange(f.offset, f.offset + f.length))
+            runBlocking { cam.close() }
+        }
+    }
+
+    @Test fun parserResynchronisesAfterGarbage() {
+        val frame = SimulatedSonyCamera.fakeJpeg(1000)
+        val stream = ByteArrayOutputStream().apply {
+            write(byteArrayOf(1, 2, 3, 0x24, 0x35))
+            write(packet(1, frame)); write(packet(2, frame, type = 2)); write(packet(3, frame))
+        }.toByteArray()
+        val p = LiveviewStreamParser(ByteArrayInputStream(stream))
+        val a = p.next()!!; val b = p.next()!!; val c = p.next()!!
+        assertEquals(1, a.type); assertEquals(2, b.type); assertEquals(1, c.type)
+        assertArrayEquals(frame, c.data.copyOf(c.size))
+        assertEquals(null, p.next())
+    }
+
+    @Test fun parsesDeviceDescription() {
+        val xml = """<?xml version="1.0"?><root><device><manufacturer>Sony Corporation</manufacturer><friendlyName>ILCE-6000</friendlyName>
+            <modelName>SonyImagingDevice</modelName><av:X_ScalarWebAPI_DeviceInfo xmlns:av="urn:schemas-sony-com:av"><av:X_ScalarWebAPI_ServiceList>
+            <av:X_ScalarWebAPI_Service><av:X_ScalarWebAPI_ServiceType>guide</av:X_ScalarWebAPI_ServiceType><av:X_ScalarWebAPI_ActionList_URL>http://192.168.122.1:8080/sony</av:X_ScalarWebAPI_ActionList_URL></av:X_ScalarWebAPI_Service>
+            <av:X_ScalarWebAPI_Service><av:X_ScalarWebAPI_ServiceType>camera</av:X_ScalarWebAPI_ServiceType><av:X_ScalarWebAPI_ActionList_URL>http://192.168.122.1:8080/sony</av:X_ScalarWebAPI_ActionList_URL></av:X_ScalarWebAPI_Service>
+            </av:X_ScalarWebAPI_ServiceList></av:X_ScalarWebAPI_DeviceInfo></device></root>"""
+        val d = SsdpDiscovery.parseDescription("http://192.168.122.1:64321/dd.xml", xml, setOf(SsdpDiscovery.ST_SCALAR_WEB_API))
+        assertNotNull(d)
+        assertEquals("192.168.122.1", d!!.host)
+        assertEquals("http://192.168.122.1:8080/sony", d.remoteApiBase)
+        assertEquals("ILCE-6000", d.friendlyName)
+    }
+
+    companion object {
+        fun packet(seq: Int, data: ByteArray, type: Int = 1): ByteArray {
+            val out = ByteArrayOutputStream()
+            out.write(byteArrayOf(0xFF.toByte(), type.toByte(), (seq shr 8).toByte(), seq.toByte(), 0, 0, 0, 0))
+            val ph = ByteArray(128)
+            ph[0] = 0x24; ph[1] = 0x35; ph[2] = 0x68; ph[3] = 0x79
+            ph[4] = (data.size shr 16).toByte(); ph[5] = (data.size shr 8).toByte(); ph[6] = data.size.toByte(); ph[7] = 4
+            out.write(ph); out.write(data); out.write(ByteArray(4))
+            return out.toByteArray()
+        }
+    }
+}
