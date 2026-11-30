@@ -74,7 +74,8 @@ class LiveviewStreamParser(input: InputStream) {
     private val common = ByteArray(8)
     private val payloadHeader = ByteArray(128)
 
-    data class Packet(val type: Int, val sequence: Int, val data: ByteArray, val size: Int)
+    /** [header] is the 128-byte payload header (needed for frame-information packets). */
+    data class Packet(val type: Int, val sequence: Int, val data: ByteArray, val size: Int, val header: ByteArray? = null)
 
     /**
      * Returns the next packet, or null at end of stream. On corrupt data the parser pushes the
@@ -99,10 +100,44 @@ class LiveviewStreamParser(input: InputStream) {
                 val buf = if (buffer != null && buffer.size >= size) buffer else ByteArray(size)
                 din.readFully(buf, 0, size)
                 if (padding > 0) din.skipBytes(padding)
-                return Packet(type, seq, buf, size)
+                return Packet(type, seq, buf, size, if (type == 0x02) payloadHeader.copyOf() else null)
             }
         } catch (_: EOFException) {
             return null
         }
+    }
+}
+
+/**
+ * Frame-information packets of the Remote API live view stream (payload type 0x02), enabled with
+ * `setLiveviewFrameInfo`. Layout per Sony's Camera Remote API reference: payload header bytes
+ * 8–9 data version, 10–11 frame count, 12–13 single frame size (big-endian); each frame is
+ * top-left x/y and bottom-right x/y (u16, 0–10000), category, status, additional status.
+ */
+object LiveviewFrameInfo {
+    fun parse(header: ByteArray, data: ByteArray, size: Int): List<app.scai.core.camera.FocusFrame> {
+        if (header.size < 14) return emptyList()
+        fun u16(b: ByteArray, o: Int) = ((b[o].toInt() and 0xFF) shl 8) or (b[o + 1].toInt() and 0xFF)
+        val count = u16(header, 10)
+        val frameSize = u16(header, 12)
+        if (frameSize < 11 || count <= 0 || count * frameSize > size) return emptyList()
+        val out = ArrayList<app.scai.core.camera.FocusFrame>(count)
+        for (i in 0 until count) {
+            val o = i * frameSize
+            val l = u16(data, o) / 10000f; val t = u16(data, o + 2) / 10000f
+            val r = u16(data, o + 4) / 10000f; val b = u16(data, o + 6) / 10000f
+            val category = data[o + 8].toInt() and 0xFF
+            val status = data[o + 9].toInt() and 0xFF
+            if (category == 0 || status == 0 || r <= l || b <= t || r > 1.0001f || b > 1.0001f) continue
+            val kind = when (category) {
+                0x01 -> app.scai.core.camera.FocusFrameKind.CONTRAST_AF
+                0x04 -> app.scai.core.camera.FocusFrameKind.PHASE_AF
+                0x05 -> app.scai.core.camera.FocusFrameKind.FACE
+                0x06 -> app.scai.core.camera.FocusFrameKind.TRACKING
+                else -> app.scai.core.camera.FocusFrameKind.OTHER
+            }
+            out += app.scai.core.camera.FocusFrame(l, t, r, b, kind, focused = status == 0x04, main = status == 0x02 || status == 0x04)
+        }
+        return out
     }
 }

@@ -37,7 +37,11 @@ enum class AspectGuide(val ratio: Float?, val label: String) {
     None(null, "None"), Scope(2.39f, "2.39:1"), Flat(1.85f, "1.85:1"), Wide(2.0f, "2:1"),
     FourThree(4f / 3f, "4:3"), Square(1f, "1:1"), FourFive(0.8f, "4:5"), Vertical(0.5625f, "9:16")
 }
-enum class GridType { Off, Thirds, Quarters, Crosshair }
+enum class GridType { Off, Thirds, Quarters, Crosshair, Square, Custom }
+/** Safe-area frames: Classic = 90 % action / 80 % title; Modern = 93 % / 90 % (SMPTE ST 2046-1). */
+enum class SafeAreaPreset { Classic, Modern }
+/** Live view layout: whole frame letterboxed (Fit) or cropped to fill the screen (Fill). */
+enum class PreviewLayout { Fit, Fill }
 enum class ScopeMode { LUMA, RGB_OVERLAY, RGB_PARADE }
 
 data class MonitorSettings(
@@ -71,6 +75,18 @@ data class MonitorSettings(
     val magnification: Float = 1f,
     val lutEnabled: Boolean = true,
     val showInfoBar: Boolean = true,
+    // --- new in STEP 3 ---
+    /** Master switch: hides every composition guide at once without losing the configuration. */
+    val overlaysVisible: Boolean = true,
+    val diagonals: Boolean = false,
+    /** Columns/rows for the Custom grid; rows for the Square grid. */
+    val gridCols: Int = 4,
+    val gridRows: Int = 4,
+    val guideOpacity: Float = 0.45f,
+    val safeAreaPreset: SafeAreaPreset = SafeAreaPreset.Classic,
+    val previewLayout: PreviewLayout = PreviewLayout.Fit,
+    /** Touch-AF marker and camera-reported focus frames. */
+    val focusIndicators: Boolean = true,
 ) {
     val zebra get() = tools and 1 != 0
     val falseColor get() = tools and 2 != 0
@@ -93,6 +109,9 @@ data class MonitorSettings(
         .put("scopeOpacity", scopeOpacity.toDouble()).put("exposureMeter", exposureMeter)
         .put("audioMeters", audioMeters).put("anamorphic", anamorphic.toDouble())
         .put("lutEnabled", lutEnabled).put("showInfoBar", showInfoBar)
+        .put("overlaysVisible", overlaysVisible).put("diagonals", diagonals).put("gridCols", gridCols).put("gridRows", gridRows)
+        .put("guideOpacity", guideOpacity.toDouble()).put("safeAreaPreset", safeAreaPreset.name)
+        .put("previewLayout", previewLayout.name).put("focusIndicators", focusIndicators)
 
     companion object {
         private inline fun <reified E : Enum<E>> enumOr(name: String?, def: E): E =
@@ -124,6 +143,14 @@ data class MonitorSettings(
             anamorphic = o.optDouble("anamorphic", 1.0).toFloat().coerceIn(1f, 2f),
             lutEnabled = o.optBoolean("lutEnabled", true),
             showInfoBar = o.optBoolean("showInfoBar", true),
+            overlaysVisible = o.optBoolean("overlaysVisible", true),
+            diagonals = o.optBoolean("diagonals", false),
+            gridCols = o.optInt("gridCols", 4).coerceIn(2, 12),
+            gridRows = o.optInt("gridRows", 4).coerceIn(2, 12),
+            guideOpacity = o.optDouble("guideOpacity", 0.45).toFloat().coerceIn(0.15f, 1f),
+            safeAreaPreset = enumOr(o.optString("safeAreaPreset"), SafeAreaPreset.Classic),
+            previewLayout = enumOr(o.optString("previewLayout"), PreviewLayout.Fit),
+            focusIndicators = o.optBoolean("focusIndicators", true),
         )
     }
 }

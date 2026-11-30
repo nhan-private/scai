@@ -6,7 +6,8 @@
    ▼
  domain/        Feature modules (application-scoped, independently testable)
    CameraStateStore        one synchronized snapshot: link + session + capabilities + status + properties
-   LiveViewController      live-view demand, source selection, runs the pipeline off the main thread
+   LiveViewController      live-view demand, source selection, runs the pipeline off the main thread,
+                           health phases (LIVE/STALLED/RECOVERING/FAILED) and stats — see LIVE_VIEW.md
    ShootingController      shutter / self-timer / burst / record / AF / zoom (capability-checked)
    CameraControlsController photo & video settings with read-back verification
    MediaController         camera-card browse/import, phone library
@@ -21,7 +22,8 @@
    remoteapi/   RemoteApiCamera (legacy Wi-Fi Camera Remote API), SSDP
    ptp/         PTP containers/datasets, UsbPtpTransport (on the testable UsbPipes interface;
                 AndroidUsbPipes is the Android implementation), PtpIpTransport, PtpSession
-   live/ analysis/  MonitorPipeline, FrameAnalyzer, LUTs, tone curves
+   live/ analysis/  MonitorPipeline, LiveViewGeometry (layout, tap mapping), GuideGeometry
+                (composition guides), FrameAnalyzer, LUTs, tone curves
    transfer/    TransferManager → VerifyingOutputStream → MediaWriter; TransferDatabase; FG service
    media/       LocalMediaRepository (Library)
    uvc/ ble/    ExternalVideoSource (UVC via Camera2), UsbAudioMeter, SonyBleRemote

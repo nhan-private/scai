@@ -25,6 +25,7 @@ import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.conflate
+import kotlinx.coroutines.flow.onEach
 
 /** One frame ready for display. [image] null = the source renders itself (UVC TextureView). */
 class MonitorFrame(
@@ -37,6 +38,26 @@ class MonitorFrame(
     val sequence: Long,
     val decodeMillis: Float,
     val analysisMillis: Float,
+    /** Focus/face frames the camera reported with this frame (normalised coordinates). */
+    val focusFrames: List<app.scai.core.camera.FocusFrame> = emptyList(),
+    /** System.nanoTime() when the frame arrived from the camera. */
+    val receivedNanos: Long = 0,
+)
+
+/** Monotonic pipeline counters, sampled by the live view controller for health and statistics. */
+data class PipelineCounters(
+    /** Frames received from the camera link. */
+    val received: Long,
+    /** Frames decoded and published for display. */
+    val displayed: Long,
+    /** Frames that failed to decode. */
+    val corrupt: Long,
+    /** System.nanoTime() of the last published frame (0 = none yet). */
+    val lastDisplayedNanos: Long,
+    /** Bitmaps allocated so far (a bounded number means buffers are reused, not leaked). */
+    val bitmapAllocations: Long,
+    /** Frames processed on the Android main thread (must stay 0). */
+    val mainThreadFrames: Long,
 )
 
 /** Raw ARGB frame from a UVC / HDMI capture source, already at processing resolution. */
@@ -55,10 +76,21 @@ class MonitorPipeline(
     val frames: StateFlow<MonitorFrame?> = _frames
 
     private val analyzer = FrameAnalyzer()
-    private val displayPool = BitmapRing(4)
-    private val smallPool = BitmapRing(4)
-    private val overlayPool = BitmapRing(4)
-    private val falsePool = BitmapRing(4)
+    private val allocations = java.util.concurrent.atomic.AtomicLong()
+    // Three buffers per stage: one on screen, one being written, one spare for a late draw.
+    private val displayPool = BitmapRing(RING, allocations)
+    private val smallPool = BitmapRing(RING, allocations)
+    private val overlayPool = BitmapRing(RING, allocations)
+    private val falsePool = BitmapRing(RING, allocations)
+    private val received = java.util.concurrent.atomic.AtomicLong()
+    private val displayed = java.util.concurrent.atomic.AtomicLong()
+    private val corrupt = java.util.concurrent.atomic.AtomicLong()
+    private val mainThread = java.util.concurrent.atomic.AtomicLong()
+    @Volatile private var lastDisplayedNanos = 0L
+    @Volatile private var currentFocus: List<app.scai.core.camera.FocusFrame> = emptyList()
+    @Volatile private var currentReceived = 0L
+
+    fun counters() = PipelineCounters(received.get(), displayed.get(), corrupt.get(), lastDisplayedNanos, allocations.get(), mainThread.get())
     private var px = IntArray(0)
     private var overlayPx = IntArray(0)
     private var falsePx = IntArray(0)
@@ -70,12 +102,25 @@ class MonitorPipeline(
 
     fun clear() { _frames.value = null }
 
-    /** Collects JPEG live view until cancelled. */
+    /** Clears the display and frees the bitmap pools (live view stopped). */
+    fun release() {
+        clear()
+        listOf(displayPool, smallPool, overlayPool, falsePool).forEach { it.clear() }
+    }
+
+    /**
+     * Collects JPEG live view until cancelled. Frames are counted on arrival; the conflated buffer
+     * drops frames the decoder cannot keep up with (always showing the newest), so latency never
+     * accumulates.
+     */
     suspend fun runJpeg(source: Flow<LiveFrame>) {
-        source.buffer(1).conflate().collect { f ->
-            runCatching { processJpeg(f) }.onFailure { ScaiLog.d(TAG, "Frame dropped", it) }
+        source.onEach { received.incrementAndGet() }.buffer(1).conflate().collect { f ->
+            if (isMainThread()) mainThread.incrementAndGet()
+            runCatching { processJpeg(f) }.onFailure { corrupt.incrementAndGet(); ScaiLog.d(TAG, "Frame dropped", it) }
         }
     }
+
+    private fun isMainThread(): Boolean = runCatching { android.os.Looper.getMainLooper()?.isCurrentThread == true }.getOrDefault(false)
 
     fun submitArgb(frame: ArgbFrame) { argbInput.trySend(frame) }
 
@@ -91,20 +136,22 @@ class MonitorPipeline(
 
     private fun processJpeg(f: LiveFrame) {
         val t0 = System.nanoTime()
+        currentFocus = f.focusFrames
+        currentReceived = f.timestampNanos
         val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
         BitmapFactory.decodeByteArray(f.jpeg, f.offset, f.length, bounds)
-        if (bounds.outWidth <= 0) return
+        if (bounds.outWidth <= 0) { corrupt.incrementAndGet(); return }
         val target = displayPool.next(bounds.outWidth, bounds.outHeight)
         val opts = BitmapFactory.Options().apply {
             inMutable = true; inBitmap = target; inPreferredConfig = Bitmap.Config.ARGB_8888
         }
         val full = runCatching { BitmapFactory.decodeByteArray(f.jpeg, f.offset, f.length, opts) }.getOrNull()
-            ?: BitmapFactory.decodeByteArray(f.jpeg, f.offset, f.length) ?: return
+            ?: BitmapFactory.decodeByteArray(f.jpeg, f.offset, f.length) ?: run { corrupt.incrementAndGet(); return }
         val t1 = System.nanoTime()
         val s = settings.current.monitor
         val lut = lutProvider()
         if (!needsAnalysis(s, lut)) {
-            _frames.value = MonitorFrame(full, null, null, null, full.width, full.height, ++seq, (t1 - t0) / 1e6f, 0f)
+            publish(MonitorFrame(full, null, null, null, full.width, full.height, ++seq, (t1 - t0) / 1e6f, 0f, currentFocus, currentReceived))
             return
         }
         val pw = minOf(settings.current.processingWidth, full.width)
@@ -119,7 +166,10 @@ class MonitorPipeline(
     }
 
     private fun processArgb(f: ArgbFrame) {
+        received.incrementAndGet()
+        currentFocus = emptyList()
         val t0 = System.nanoTime()
+        currentReceived = t0
         val s = settings.current.monitor
         val lut = lutProvider()
         val n = f.width * f.height
@@ -149,7 +199,13 @@ class MonitorPipeline(
         val overlayBmp = if (wantOverlay) overlayPool.next(w, h).also { it.setPixels(overlayPx, 0, w, 0, 0, w, h) } else null
         val falseBmp = if (fc != null) falsePool.next(w, h).also { it.setPixels(falsePx, 0, w, 0, 0, w, h) } else null
         val t2 = System.nanoTime()
-        _frames.value = MonitorFrame(image, falseBmp, overlayBmp, scopes, srcW, srcH, ++seq, (t1 - t0) / 1e6f, (t2 - t1) / 1e6f)
+        publish(MonitorFrame(image, falseBmp, overlayBmp, scopes, srcW, srcH, ++seq, (t1 - t0) / 1e6f, (t2 - t1) / 1e6f, currentFocus, currentReceived))
+    }
+
+    private fun publish(f: MonitorFrame) {
+        _frames.value = f
+        displayed.incrementAndGet()
+        lastDisplayedNanos = System.nanoTime()
     }
 
     private fun ensure(n: Int) {
@@ -157,16 +213,22 @@ class MonitorPipeline(
     }
 
     /** Small ring of reusable bitmaps so the UI can draw one while the next is being written. */
-    private class BitmapRing(private val size: Int) {
+    private class BitmapRing(private val size: Int, private val allocations: java.util.concurrent.atomic.AtomicLong) {
         private val ring = arrayOfNulls<Bitmap>(size)
         private var i = 0
-        fun next(w: Int, h: Int): Bitmap {
+        @Synchronized fun next(w: Int, h: Int): Bitmap {
             i = (i + 1) % size
             val b = ring[i]
             if (b != null && b.width == w && b.height == h) return b
+            allocations.incrementAndGet()
             return Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888).also { ring[i] = it }
         }
+        /** Drops references so the GC can reclaim the buffers (bitmaps may still be on screen, so no recycle()). */
+        @Synchronized fun clear() { ring.fill(null) }
     }
 
-    companion object { private const val TAG = "MonitorPipeline" }
+    companion object {
+        private const val TAG = "MonitorPipeline"
+        private const val RING = 3
+    }
 }

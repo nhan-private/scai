@@ -28,6 +28,8 @@ class TestCameraSession(
     /** When false, setProperty "succeeds" on the wire but the camera keeps its old value. */
     var applySets: Boolean = true,
     var captureDelayMs: Long = 0,
+    /** Live view stream returned by [liveView] (a new flow per call). */
+    var liveFrames: () -> Flow<LiveFrame> = { emptyFlow() },
 ) : CameraSession {
     override val kind = ConnectionKind.USB_PTP_REMOTE
     override val identity = CameraIdentity("Sony", "TEST", serial = "T1")
@@ -38,7 +40,7 @@ class TestCameraSession(
     val captures = AtomicInteger()
     val calls = CopyOnWriteArrayList<String>()
 
-    override fun liveView(): Flow<LiveFrame> = emptyFlow()
+    override fun liveView(): Flow<LiveFrame> = liveFrames()
 
     override suspend fun setProperty(id: PropId, code: String, key: String) {
         calls += "set $code=$key"

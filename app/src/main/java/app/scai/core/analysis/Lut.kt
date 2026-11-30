@@ -90,7 +90,7 @@ class Lut(
         fun parse(bytes: ByteArray): Lut {
             if (bytes.isEmpty()) throw LutException(LutErrorKind.Empty)
             if (bytes.size > MAX_BYTES) throw LutException(LutErrorKind.TooLarge)
-            val text = String(bytes, Charsets.UTF_8).removePrefix("﻿")
+            val text = String(bytes, Charsets.UTF_8).removePrefix("\uFEFF") // UTF-8 byte-order mark
             var title = ""
             var titleSeen = false
             var size1 = 0; var size3 = 0

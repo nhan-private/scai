@@ -73,6 +73,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     fun setMonitorSource(kind: MonitorSourceKind) = liveView.setSource(kind)
     fun openVideoDevice(id: String, surface: SurfaceTexture?) = liveView.openVideoDevice(id, surface)
     fun closeVideoDevice() = liveView.closeVideoDevice()
+    val liveViewStatus = liveView.status
+    fun retryLiveView() = liveView.retry()
 
     // ------------------------------------------------------------ shooting
     fun capture(timerSeconds: Int = 0) { shooting.capture(timerSeconds) }

@@ -197,8 +197,27 @@ interface IncomingHandle {
     fun fail(reason: String)
 }
 
-/** One decoded-or-raw live view frame. JPEG bytes for PTP/Remote API backends. */
-class LiveFrame(val jpeg: ByteArray, val offset: Int, val length: Int, val timestampNanos: Long)
+enum class FocusFrameKind { CONTRAST_AF, PHASE_AF, FACE, TRACKING, OTHER }
+
+/** A focus/face/tracking frame reported by the camera, in normalised (0..1) frame coordinates. */
+data class FocusFrame(
+    val left: Float, val top: Float, val right: Float, val bottom: Float,
+    val kind: FocusFrameKind,
+    val focused: Boolean,
+    val main: Boolean,
+)
+
+/**
+ * One live view frame: JPEG bytes for PTP/Remote API backends, plus any focus frames the camera
+ * reported with it (empty when the protocol provides none).
+ */
+class LiveFrame(
+    val jpeg: ByteArray,
+    val offset: Int,
+    val length: Int,
+    val timestampNanos: Long,
+    val focusFrames: List<FocusFrame> = emptyList(),
+)
 
 interface CameraSession {
     val kind: ConnectionKind

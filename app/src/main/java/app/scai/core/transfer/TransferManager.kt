@@ -80,10 +80,14 @@ class TransferManager(
 
     private val settings: TransferSettings get() = settingsRepo.current.transfer
 
+    private val startedAt = System.currentTimeMillis()
+
     init {
         scope.launch(Dispatchers.IO) {
-            db.failInterrupted()
-            db.recent(400).forEach { records[it.id] = it }
+            db.failInterrupted(before = startedAt)
+            // In-memory records are always newer than the stored history: a transfer that started
+            // while the history was loading must not be overwritten by its older database row.
+            db.recent(400).forEach { records.putIfAbsent(it.id, it) }
             emit(force = true)
             worker()
         }

@@ -436,15 +436,26 @@ class RemoteApiCamera(
     override fun liveView(): Flow<LiveFrame> = flow {
         val url = runCatching { client.camera("startLiveviewWithSize", "L").getString(0) }
             .recoverCatching { client.camera("startLiveview").getString(0) }.getOrThrow()
+        // Focus/face frames are optional; cameras without the method simply send none.
+        if ("setLiveviewFrameInfo" in apis) runCatching { client.camera("setLiveviewFrameInfo", JSONObject().put("frameInfo", true)) }
         val c = client.open(url)
         c.connectTimeout = 5000; c.readTimeout = 8000
         try {
             val parser = LiveviewStreamParser(c.inputStream.buffered(256 * 1024))
             var frames = 0; var t0 = System.nanoTime()
+            var focusFrames = emptyList<app.scai.core.camera.FocusFrame>()
+            var focusAt = 0L
             while (coroutineContext.isActive && !closed) {
                 val p = parser.next() ?: break
+                if (p.type == 0x02) {
+                    focusFrames = LiveviewFrameInfo.parse(p.header ?: ByteArray(0), p.data, p.size)
+                    focusAt = System.nanoTime()
+                    continue
+                }
                 if (p.type != 0x01) continue
-                emit(LiveFrame(p.data, 0, p.size, System.nanoTime()))
+                // Frame info older than 1 s is stale (the camera stopped sending it).
+                val ff = if (System.nanoTime() - focusAt < 1_000_000_000L) focusFrames else emptyList()
+                emit(LiveFrame(p.data, 0, p.size, System.nanoTime(), ff))
                 frames++
                 val now = System.nanoTime()
                 if (now - t0 > 1_000_000_000L) {

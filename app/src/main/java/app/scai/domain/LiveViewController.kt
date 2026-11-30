@@ -4,6 +4,7 @@ import android.graphics.SurfaceTexture
 import app.scai.core.camera.Capability
 import app.scai.core.error.ErrorReporter
 import app.scai.core.live.MonitorPipeline
+import app.scai.core.live.PipelineCounters
 import app.scai.core.log.ScaiLog
 import app.scai.core.uvc.ExternalVideoSource
 import app.scai.settings.SettingsRepository
@@ -16,15 +17,82 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 
 enum class MonitorSourceKind { CAMERA, VIDEO_DEVICE }
+
+/** Where live view is in its lifecycle. A frozen image is never presented as live. */
+enum class LiveViewPhase {
+    /** No screen needs live view. */
+    OFF,
+    /** No camera session. */
+    NO_CAMERA,
+    /** The camera does not report live view on this connection. */
+    UNSUPPORTED,
+    /** Requested; waiting for the first frame. */
+    STARTING,
+    /** Frames are arriving. */
+    LIVE,
+    /** Frames stopped arriving (camera busy, menu open, link trouble); last image is not live. */
+    STALLED,
+    /** The live view stream failed and is being restarted. */
+    RECOVERING,
+    /** Gave up after repeated failures. */
+    FAILED,
+    /** An external video device (UVC/HDMI) is the source; it renders itself. */
+    EXTERNAL,
+}
+
+data class LiveViewStatus(
+    val phase: LiveViewPhase = LiveViewPhase.OFF,
+    /** Frames displayed per second (last second). */
+    val fps: Float = 0f,
+    /** Frames received from the camera per second. */
+    val receivedFps: Float = 0f,
+    /** Share of received frames skipped because a newer one arrived first (0..1). */
+    val dropRatio: Float = 0f,
+    val decodeMillis: Float = 0f,
+    val analysisMillis: Float = 0f,
+    /** Arrival-to-display time of the last frame. */
+    val pipelineLatencyMillis: Float = 0f,
+    val frameWidth: Int = 0,
+    val frameHeight: Int = 0,
+    /** Age of the newest displayed frame. */
+    val frameAgeMillis: Long = 0,
+    val recoveryAttempt: Int = 0,
+    val message: String? = null,
+)
+
+/** Pure phase rules (unit-tested). */
+object LiveViewHealth {
+    /** No new frame for this long → STALLED. Sony PTP live view typically runs ≥ 10 fps. */
+    const val STALL_MS = 2000L
+    /** No first frame this long after start → STALLED (instead of STARTING forever). */
+    const val FIRST_FRAME_MS = 6000L
+
+    fun phase(
+        wanted: Boolean, connected: Boolean, supported: Boolean, external: Boolean,
+        nowMs: Long, startedAtMs: Long, lastFrameAtMs: Long?, recovering: Boolean, failed: Boolean,
+    ): LiveViewPhase = when {
+        !wanted -> LiveViewPhase.OFF
+        external -> LiveViewPhase.EXTERNAL
+        !connected -> LiveViewPhase.NO_CAMERA
+        !supported -> LiveViewPhase.UNSUPPORTED
+        failed -> LiveViewPhase.FAILED
+        recovering -> LiveViewPhase.RECOVERING
+        lastFrameAtMs == null || lastFrameAtMs < startedAtMs ->
+            if (nowMs - startedAtMs > FIRST_FRAME_MS) LiveViewPhase.STALLED else LiveViewPhase.STARTING
+        nowMs - lastFrameAtMs > STALL_MS -> LiveViewPhase.STALLED
+        else -> LiveViewPhase.LIVE
+    }
+}
 
 /**
  * Live view lifecycle. Screens that show live view call [acquire]/[release]; live view runs while
  * at least one holder exists, the camera reports [Capability.LIVE_VIEW] and the source is the
  * camera. Decoding and analysis run on [Dispatchers.Default], never on the main thread.
+ * A health monitor publishes [status] (phase, fps, drops, latency) twice a second.
  */
 class LiveViewController(
     private val store: CameraStateStore,
@@ -37,11 +105,18 @@ class LiveViewController(
     private val _source = MutableStateFlow(MonitorSourceKind.CAMERA)
     val source: StateFlow<MonitorSourceKind> = _source
     val frames = pipeline.frames
+    private val _status = MutableStateFlow(LiveViewStatus())
+    val status: StateFlow<LiveViewStatus> = _status
 
     private val lock = Any()
     private var demand = 0
     private var liveJob: Job? = null
     private var uvcJob: Job? = null
+    private var monitorJob: Job? = null
+    @Volatile private var startedAtMs = 0L
+    @Volatile private var attempt = 0
+    @Volatile private var recovering = false
+    @Volatile private var failedMessage: String? = null
 
     init {
         scope.launch {
@@ -51,11 +126,11 @@ class LiveViewController(
 
     val holders: Int get() = synchronized(lock) { demand }
 
-    fun acquire() { synchronized(lock) { demand++ }; restart() }
+    fun acquire() { synchronized(lock) { demand++ }; restart(); ensureMonitor() }
 
     fun release() {
         val stop = synchronized(lock) { demand = (demand - 1).coerceAtLeast(0); demand == 0 }
-        if (stop) stopCamera()
+        if (stop) { stopCamera(); pipeline.release(); sample() }
     }
 
     private fun stopCamera() = synchronized(lock) { liveJob?.cancel(); liveJob = null }
@@ -66,25 +141,83 @@ class LiveViewController(
             val st = store.state.value
             (demand > 0 && _source.value == MonitorSourceKind.CAMERA && st.has(Capability.LIVE_VIEW)) to st.session
         }
+        // No session: never keep showing the last camera image as if it were live.
         if (s == null) { pipeline.clear(); return }
         if (!want) return
+        startedAtMs = System.currentTimeMillis()
+        attempt = 0; recovering = false; failedMessage = null
         val job = scope.launch(Dispatchers.Default) {
-            var attempt = 0
-            while (attempt < MAX_ATTEMPTS) {
+            while (isActive) {
                 try {
-                    withContext(Dispatchers.Default) { pipeline.runJpeg(s.liveView()) }
-                    break // stream ended normally (session closed)
+                    pipeline.runJpeg(s.liveView())
+                    if (store.state.value.session !== s) break // session closed: nothing to recover
+                    throw IllegalStateException("The camera ended the live view stream")
                 } catch (e: CancellationException) {
                     throw e
                 } catch (e: Exception) {
                     attempt++
                     ScaiLog.w(TAG, "Live view interrupted (attempt $attempt/$MAX_ATTEMPTS)", e)
-                    if (attempt >= MAX_ATTEMPTS) errors.report(e, "Live view", TAG) else delay(800L * attempt)
+                    if (attempt >= MAX_ATTEMPTS) {
+                        recovering = false
+                        failedMessage = e.message ?: e.javaClass.simpleName
+                        errors.report(e, "Live view", TAG)
+                        break
+                    }
+                    recovering = true
+                    delay(800L * attempt)
+                    recovering = false
                 }
             }
         }
         synchronized(lock) { liveJob = job }
     }
+
+    /** Manually restarts a failed live view. */
+    fun retry() = restart()
+
+    private fun ensureMonitor() {
+        if (monitorJob?.isActive == true) return
+        monitorJob = scope.launch {
+            var prev = pipeline.counters(); var prevAt = System.nanoTime()
+            while (isActive) {
+                delay(SAMPLE_MS)
+                val now = pipeline.counters(); val at = System.nanoTime()
+                sample(prev, now, (at - prevAt) / 1e9f)
+                prev = now; prevAt = at
+                if (holders == 0 && _source.value == MonitorSourceKind.CAMERA) break
+            }
+        }
+    }
+
+    private fun sample(prev: PipelineCounters? = null, now: PipelineCounters = pipeline.counters(), seconds: Float = 1f) {
+        val st = store.state.value
+        val nowMs = System.currentTimeMillis()
+        val lastFrameMs = now.lastDisplayedNanos.takeIf { it > 0 }?.let { nowMs - (System.nanoTime() - it) / 1_000_000 }
+        val phase = LiveViewHealth.phase(
+            wanted = holders > 0, connected = st.session != null, supported = st.has(Capability.LIVE_VIEW),
+            external = _source.value == MonitorSourceKind.VIDEO_DEVICE, nowMs = nowMs, startedAtMs = startedAtMs,
+            lastFrameAtMs = lastFrameMs, recovering = recovering, failed = failedMessage != null,
+        )
+        val dRecv = if (prev != null) (now.received - prev.received).coerceAtLeast(0) else 0
+        val dShown = if (prev != null) (now.displayed - prev.displayed).coerceAtLeast(0) else 0
+        val f = pipeline.frames.value
+        _status.value = LiveViewStatus(
+            phase = phase,
+            fps = if (seconds > 0) dShown / seconds else 0f,
+            receivedFps = if (seconds > 0) dRecv / seconds else 0f,
+            dropRatio = if (dRecv > 0) (1f - dShown.toFloat() / dRecv).coerceIn(0f, 1f) else 0f,
+            decodeMillis = f?.decodeMillis ?: 0f,
+            analysisMillis = f?.analysisMillis ?: 0f,
+            pipelineLatencyMillis = if (f != null && f.receivedNanos > 0 && now.lastDisplayedNanos >= f.receivedNanos)
+                (now.lastDisplayedNanos - f.receivedNanos) / 1e6f else 0f,
+            frameWidth = f?.sourceWidth ?: 0, frameHeight = f?.sourceHeight ?: 0,
+            frameAgeMillis = lastFrameMs?.let { nowMs - it } ?: 0,
+            recoveryAttempt = attempt,
+            message = failedMessage,
+        )
+        if (phase != lastPhase) { ScaiLog.i(TAG, "Live view ${lastPhase ?: "-"} → $phase"); lastPhase = phase }
+    }
+    @Volatile private var lastPhase: LiveViewPhase? = null
 
     fun setSource(kind: MonitorSourceKind) {
         _source.value = kind
@@ -109,10 +242,12 @@ class LiveViewController(
         synchronized(lock) { demand = 0 }
         stopCamera()
         closeVideoDevice()
+        pipeline.release()
     }
 
-    private companion object {
-        const val TAG = "LiveView"
+    companion object {
+        private const val TAG = "LiveView"
         const val MAX_ATTEMPTS = 5
+        const val SAMPLE_MS = 500L
     }
 }

@@ -163,4 +163,31 @@ class TransferManagerTest {
         val h = tm.open(IncomingFile("DSC00053.ARW", 1000, MediaKind.RAW, TransferOrigin.REMOTE_CAPTURE, cam, "y", onlyCopy = false))
         assertFalse(h.keep)
     }
+
+    // ---- startup races (history load vs. a transfer that starts immediately) -----------------
+
+    @Test fun startupCleanupOnlyFailsTransfersFromPreviousRuns() {
+        val db = TransferDatabase(ApplicationProvider.getApplicationContext<Application>())
+        fun rec(name: String, created: Long) = db.insert(TransferRecord(name = name, kind = MediaKind.PHOTO, origin = TransferOrigin.REMOTE_CAPTURE,
+            cameraModel = "m", cameraSerial = "s", sourceId = name, expectedSize = 1, state = TransferState.RECEIVING, createdAt = created))
+        val old = rec("OLD.JPG", 1_000)
+        val current = rec("NOW.JPG", System.currentTimeMillis() + 60_000)
+        db.failInterrupted(before = System.currentTimeMillis())
+        val rows = db.recent(400).associateBy { it.id }
+        assertEquals(TransferState.FAILED, rows.getValue(old.id).state)
+        assertEquals(TransferState.RECEIVING, rows.getValue(current.id).state)
+    }
+
+    @Test fun transferStartedDuringStartupIsNotOverwrittenByHistory() {
+        val ctx = ApplicationProvider.getApplicationContext<Application>()
+        repeat(15) { i ->
+            val manager = TransferManager(settings, TransferDatabase(ctx), writer, scope)
+            val name = "RACE%03d.JPG".format(i)
+            val size = 20_000 + i // unique content: identical bytes would (correctly) be a duplicate
+            val h = manager.open(IncomingFile(name, size.toLong(), MediaKind.PHOTO, TransferOrigin.REMOTE_CAPTURE, cam, "ptp:$name"))
+            h.output.write(SimulatedSonyCamera.fakeJpeg(size)); h.complete(size.toLong())
+            Thread.sleep(150) // let the history load finish
+            assertEquals("iteration $i", TransferState.SAVED, manager.items.value.first { it.name == name }.state)
+        }
+    }
 }

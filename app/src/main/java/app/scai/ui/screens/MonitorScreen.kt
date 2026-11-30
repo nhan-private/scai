@@ -107,6 +107,28 @@ import app.scai.core.camera.ConnectionKind
 import app.scai.core.camera.FocusState
 import app.scai.core.connection.LinkState
 import app.scai.core.live.MonitorFrame
+import app.scai.core.camera.FocusFrame
+import app.scai.core.camera.FocusFrameKind
+import app.scai.core.live.GuideGeometry
+import app.scai.core.live.Guides
+import app.scai.core.live.LiveViewGeometry
+import app.scai.core.live.PreviewFit
+import app.scai.core.live.Segment
+import app.scai.core.live.ViewTransform
+import app.scai.domain.LiveViewController
+import app.scai.domain.LiveViewPhase
+import app.scai.domain.LiveViewStatus
+import app.scai.settings.PreviewLayout
+import app.scai.settings.SafeAreaPreset
+import androidx.compose.runtime.State
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.material.icons.rounded.FitScreen
+import androidx.compose.material.icons.rounded.Layers
+import androidx.compose.material.icons.rounded.LayersClear
+import androidx.compose.material.icons.rounded.ZoomOut
+import androidx.compose.material.icons.rounded.Refresh
+import kotlin.math.roundToInt
 import app.scai.settings.AspectGuide
 import app.scai.settings.GridType
 import app.scai.settings.InputProfile
@@ -135,7 +157,9 @@ import java.util.Locale
 @Composable
 fun MonitorScreen(vm: AppViewModel, immersive: Boolean, onImmersive: (Boolean) -> Unit, contentPadding: Modifier) {
     DisposableEffect(Unit) { vm.acquireLiveView(); onDispose { vm.releaseLiveView() } }
-    val frame by vm.frames.collectAsState()
+    // Frames are read only where they are drawn (draw phase / scopes), so a new frame does not
+    // recompose the whole screen.
+    val frameState = vm.frames.collectAsState()
     val settings by vm.settings.collectAsState()
     val m = settings.monitor
     val session by vm.session.collectAsState()
@@ -143,45 +167,55 @@ fun MonitorScreen(vm: AppViewModel, immersive: Boolean, onImmersive: (Boolean) -
     val caps by vm.caps.collectAsState()
     val link by vm.link.collectAsState()
     val source by vm.monitorSource.collectAsState()
+    val live by vm.liveViewStatus.collectAsState()
     val videoState by vm.graph.videoSource.state.collectAsState()
     var toolsOpen by remember { mutableStateOf(false) }
     var sourceOpen by remember { mutableStateOf(false) }
     var zoom by remember { mutableFloatStateOf(1f) }
     var pan by remember { mutableStateOf(Offset.Zero) }
-    var afPoint by remember { mutableStateOf<Offset?>(null) }
-    val lum = ((frame?.scopes?.meanLuma ?: 60.0) / 255.0).toFloat()
+    /** Touch-AF target in normalised frame coordinates (stays on the subject while zooming). */
+    var afTarget by remember { mutableStateOf<Pair<Float, Float>?>(null) }
+    val hasImage by remember { derivedStateOf { frameState.value?.image != null } }
+    val lum by remember { derivedStateOf { ((((frameState.value?.scopes?.meanLuma ?: 60.0) / 255.0) * 20).roundToInt() / 20f) } }
+    val stale = source == MonitorSourceKind.CAMERA && live.phase in setOf(LiveViewPhase.STALLED, LiveViewPhase.RECOVERING, LiveViewPhase.FAILED)
+
+    ImmersiveSystemBars(immersive)
+    LaunchedEffect(m.extraRotation, m.previewLayout, m.anamorphic, source) { zoom = 1f; pan = Offset.Zero }
 
     GlassBackdropHost(
         Modifier.fillMaxSize().background(Color.Black),
         luminance = lum,
         backdrop = {
-            LiveViewLayer(vm, frame, m, source, zoom, pan, afPoint, status.focus,
-                onTap = { nx, ny, local ->
-                    if (Capability.TOUCH_AF in caps && source == MonitorSourceKind.CAMERA) { afPoint = local; vm.touchFocus(nx, ny) }
+            LiveViewLayer(vm, frameState, m, source, zoom, pan, afTarget, status.focus, stale,
+                onTap = { u, v ->
+                    if (Capability.TOUCH_AF in caps && source == MonitorSourceKind.CAMERA) { afTarget = u to v; vm.touchFocus(u, v) }
                     else toolsOpen = false
                 },
                 onDoubleTap = { if (zoom > 1.05f) { zoom = 1f; pan = Offset.Zero } else zoom = 3f },
-                onTransform = { z, p -> zoom = (zoom * z).coerceIn(1f, 8f); pan = if (zoom <= 1f) Offset.Zero else pan + p },
+                onZoomPan = { z, p -> zoom = z; pan = p },
             )
         },
     ) {
-        val showEmpty = source == MonitorSourceKind.CAMERA && (frame == null || frame?.image == null)
-        if (showEmpty) {
+        if (source == MonitorSourceKind.CAMERA && !hasImage) {
             Box(Modifier.fillMaxSize().then(contentPadding), contentAlignment = Alignment.Center) {
-                MonitorEmpty(vm, link, caps.contains(Capability.LIVE_VIEW), session?.kind) { sourceOpen = true }
+                MonitorEmpty(vm, link, live, session?.kind) { sourceOpen = true }
             }
         }
         Column(Modifier.fillMaxSize().then(contentPadding).windowInsetsPadding(WindowInsets.safeDrawing).padding(10.dp)) {
             // ---- top info bar
             Row(verticalAlignment = Alignment.CenterVertically) {
-                if (m.showInfoBar) InfoBar(vm, frame, status, session?.identity?.displayName, session?.kind, source, videoState.fps, Modifier.weight(1f))
+                if (m.showInfoBar) InfoBar(vm, frameState, live, status, session?.identity?.displayName, session?.kind, source, videoState.fps, Modifier.weight(1f))
                 else Spacer(Modifier.weight(1f))
                 Spacer(Modifier.width(8.dp))
                 GlassIconButton(if (immersive) Icons.Rounded.FullscreenExit else Icons.Rounded.Fullscreen, t("Full screen"), { onImmersive(!immersive) })
             }
+            if (stale && hasImage) {
+                Spacer(Modifier.height(8.dp))
+                LiveViewBanner(live, onRetry = { vm.retryLiveView() })
+            }
             Spacer(Modifier.weight(1f))
             // ---- scopes dock
-            ScopesDock(frame?.scopes, m, vm)
+            ScopesDock(frameState, m, vm)
             Spacer(Modifier.height(8.dp))
             // ---- tool strip
             Row(verticalAlignment = Alignment.Bottom) {
@@ -193,12 +227,21 @@ fun MonitorScreen(vm: AppViewModel, immersive: Boolean, onImmersive: (Boolean) -
                     Spacer(Modifier.height(8.dp))
                     Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         GlassIconButton(Icons.Rounded.Tune, t("Monitoring tools"), { toolsOpen = !toolsOpen }, active = toolsOpen)
+                        GlassIconButton(if (m.overlaysVisible) Icons.Rounded.Layers else Icons.Rounded.LayersClear, t("Show overlays"),
+                            { vm.graph.settings.updateMonitor { it.copy(overlaysVisible = !it.overlaysVisible) } }, active = m.overlaysVisible)
                         GlassIconButton(Icons.Rounded.CropFree, t("Focus Peaking"), { vm.graph.settings.updateMonitor { it.withTool(4, !it.peaking) } }, active = m.peaking, activeColor = Color(m.peakingColor))
                         GlassIconButton(Icons.Rounded.Contrast, t("Zebra"), { vm.graph.settings.updateMonitor { it.withTool(1, !it.zebra) } }, active = m.zebra)
                         GlassIconButton(Icons.Rounded.Palette, t("False Color"), { vm.graph.settings.updateMonitor { it.withTool(2, !it.falseColor) } }, active = m.falseColor)
                         GlassIconButton(Icons.Rounded.GraphicEq, t("Waveform"), { vm.graph.settings.updateMonitor { it.withScope(2, !it.waveform) } }, active = m.waveform)
                         GlassIconButton(Icons.Rounded.GridOn, t("Grid"), { vm.graph.settings.updateMonitor { it.copy(grid = !it.grid) } }, active = m.grid)
+                        GlassIconButton(Icons.Rounded.FitScreen, t(if (m.previewLayout == PreviewLayout.Fit) "Fill screen" else "Fit whole frame"),
+                            { vm.graph.settings.updateMonitor { it.copy(previewLayout = if (it.previewLayout == PreviewLayout.Fit) PreviewLayout.Fill else PreviewLayout.Fit) } },
+                            active = m.previewLayout == PreviewLayout.Fill)
                         GlassIconButton(Icons.Rounded.ZoomIn, t("Focus assist"), { if (zoom > 1.05f) { zoom = 1f; pan = Offset.Zero } else zoom = 4f }, active = zoom > 1.05f)
+                        if (Capability.ZOOM in caps) {
+                            GlassIconButton(Icons.Rounded.ZoomOut, t("Lens zoom out"), { vm.zoom(false) })
+                            GlassIconButton(Icons.Rounded.ZoomIn, t("Lens zoom in"), { vm.zoom(true) })
+                        }
                         GlassIconButton(Icons.Rounded.Input, t("Video source"), { sourceOpen = true }, active = source == MonitorSourceKind.VIDEO_DEVICE)
                     }
                 }
@@ -206,69 +249,129 @@ fun MonitorScreen(vm: AppViewModel, immersive: Boolean, onImmersive: (Boolean) -
         }
         if (zoom > 1.05f) {
             Box(Modifier.align(Alignment.TopCenter).windowInsetsPadding(WindowInsets.safeDrawing).padding(top = 70.dp)) {
-                StatusPill(t("Magnified %s×", String.format(Locale.US, "%.1f", zoom)) + " · " + t("live view resolution limits detail"), ScaiColors.Accent)
+                StatusPill(t("Digital magnification %s×", String.format(Locale.US, "%.1f", zoom)) + " · " + t("live view resolution limits detail"), ScaiColors.Accent)
             }
         }
     }
     if (sourceOpen) SourcePicker(vm, onDismiss = { sourceOpen = false })
-    LaunchedEffect(afPoint) { if (afPoint != null) { delay(2500); afPoint = null } }
+    LaunchedEffect(afTarget) { if (afTarget != null) { delay(2500); afTarget = null } }
+}
+
+/** Hides the status and navigation bars while full-screen monitoring (swipe shows them briefly). */
+@Composable
+private fun ImmersiveSystemBars(on: Boolean) {
+    val view = androidx.compose.ui.platform.LocalView.current
+    DisposableEffect(on) {
+        var ctx = view.context
+        while (ctx is android.content.ContextWrapper && ctx !is android.app.Activity) ctx = ctx.baseContext
+        val window = (ctx as? android.app.Activity)?.window
+        val controller = window?.let { androidx.core.view.WindowCompat.getInsetsController(it, view) }
+        if (controller != null) {
+            if (on) {
+                controller.systemBarsBehavior = androidx.core.view.WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+                controller.hide(androidx.core.view.WindowInsetsCompat.Type.systemBars())
+            } else controller.show(androidx.core.view.WindowInsetsCompat.Type.systemBars())
+        }
+        onDispose { controller?.show(androidx.core.view.WindowInsetsCompat.Type.systemBars()) }
+    }
+}
+
+@Composable
+private fun LiveViewBanner(live: LiveViewStatus, onRetry: () -> Unit) {
+    GlassSurface(Modifier.fillMaxWidth().widthIn(max = 520.dp), shape = RoundedCornerShape(18.dp), tone = GlassTone.Regular, elevation = 8.dp) {
+        Row(Modifier.padding(horizontal = 14.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+            Icon(Icons.Rounded.VideocamOff, null, Modifier.size(18.dp), tint = ScaiColors.Warn)
+            Spacer(Modifier.width(10.dp))
+            Text(when (live.phase) {
+                LiveViewPhase.RECOVERING -> t("Live view interrupted — restarting (attempt %d of %d). The image shown is not live.", live.recoveryAttempt, LiveViewController.MAX_ATTEMPTS)
+                LiveViewPhase.FAILED -> t("Live view stopped: %s", live.message ?: "")
+                else -> t("Live view paused — no new frame for %s s. The image shown is not live.", String.format(Locale.US, "%.1f", live.frameAgeMillis / 1000f))
+            }, style = ScaiType.caption, color = ScaiColors.TextPrimary, modifier = Modifier.weight(1f))
+            if (live.phase == LiveViewPhase.FAILED || live.phase == LiveViewPhase.STALLED) {
+                Spacer(Modifier.width(8.dp))
+                GlassButton(t("Restart"), onRetry)
+            }
+        }
+    }
 }
 
 // ---------------------------------------------------------------------------------- live view
 
 @Composable
 private fun LiveViewLayer(
-    vm: AppViewModel, frame: MonitorFrame?, m: MonitorSettings, source: MonitorSourceKind, zoom: Float, pan: Offset,
-    afPoint: Offset?, focus: FocusState,
-    onTap: (Float, Float, Offset) -> Unit, onDoubleTap: () -> Unit, onTransform: (Float, Offset) -> Unit,
+    vm: AppViewModel, frameState: State<MonitorFrame?>, m: MonitorSettings, source: MonitorSourceKind, zoom: Float, pan: Offset,
+    afTarget: Pair<Float, Float>?, focus: FocusState, stale: Boolean,
+    onTap: (Float, Float) -> Unit, onDoubleTap: () -> Unit, onZoomPan: (Float, Offset) -> Unit,
 ) {
-    val selectedVideo = vm.settings.collectAsState().value.videoSource
+    val settingsState = vm.settings.collectAsState()
+    val selectedVideo by remember { derivedStateOf { settingsState.value.videoSource } }
+    // Only the frame size triggers layout; pixels are read in the draw phase.
+    val frameSize by remember { derivedStateOf { frameState.value?.let { it.sourceWidth to it.sourceHeight } ?: (16 to 9) } }
     BoxWithConstraints(Modifier.fillMaxSize().background(Color.Black)) {
-        val boxW = constraints.maxWidth.toFloat(); val boxH = constraints.maxHeight.toFloat()
-        val srcW = (frame?.sourceWidth ?: 16).toFloat() * m.anamorphic
-        val srcH = (frame?.sourceHeight ?: 9).toFloat()
-        val rotated = m.extraRotation % 2 == 1
-        val aspect = if (rotated) srcH / srcW else srcW / srcH
-        val fitW: Float; val fitH: Float
-        if (boxW / boxH > aspect) { fitH = boxH; fitW = boxH * aspect } else { fitW = boxW; fitH = boxW / aspect }
-        val left = (boxW - fitW) / 2; val top = (boxH - fitH) / 2
-        val imageRect = Rect(left, top, left + fitW, top + fitH)
+        val viewW = constraints.maxWidth.toFloat(); val viewH = constraints.maxHeight.toFloat()
+        val aspect = LiveViewGeometry.displayAspect(frameSize.first, frameSize.second, m.anamorphic, m.extraRotation)
+        val fit = if (m.previewLayout == PreviewLayout.Fill) PreviewFit.FILL else PreviewFit.FIT
+        val box = LiveViewGeometry.imageRect(viewW, viewH, aspect, fit)
+        val imageRect = Rect(box.left, box.top, box.right, box.bottom)
+        val transform = ViewTransform(zoom, pan.x, pan.y, m.extraRotation, m.mirror)
+        val currentTransform by rememberUpdatedState(transform)
+        val currentBox by rememberUpdatedState(box)
 
         val gestures = Modifier
-            .pointerInput(imageRect) {
+            .pointerInput(viewW, viewH) {
                 detectTapGestures(
                     onTap = { p ->
-                        if (imageRect.contains(p)) onTap(((p.x - imageRect.left) / imageRect.width), ((p.y - imageRect.top) / imageRect.height), p)
+                        LiveViewGeometry.viewToFrame(p.x, p.y, currentBox, currentTransform, viewW, viewH)?.let { (u, v) -> onTap(u, v) }
                     },
                     onDoubleTap = { onDoubleTap() },
                 )
             }
-            .pointerInput(Unit) { detectTransformGestures { _, p, z, _ -> onTransform(z, p) } }
-
-        val transform = Modifier.graphicsLayer {
-            scaleX = zoom * (if (m.mirror) -1f else 1f); scaleY = zoom
-            translationX = pan.x; translationY = pan.y
-        }
+            .pointerInput(viewW, viewH) {
+                detectTransformGestures { _, p, z, _ ->
+                    val t = currentTransform
+                    val nz = (t.zoom * z).coerceIn(1f, LiveViewGeometry.MAX_ZOOM)
+                    val (px, py) = LiveViewGeometry.clampPan(nz, t.panX + p.x, t.panY + p.y, currentBox, viewW, viewH)
+                    onZoomPan(nz, Offset(px, py))
+                }
+            }
 
         if (source == MonitorSourceKind.VIDEO_DEVICE && selectedVideo != null) {
-            UvcTexture(vm, selectedVideo, Modifier.offset { IntOffset(imageRect.left.toInt(), imageRect.top.toInt()) }
-                .size(with(androidx.compose.ui.platform.LocalDensity.current) { imageRect.width.toDp() }, with(androidx.compose.ui.platform.LocalDensity.current) { imageRect.height.toDp() })
-                .then(transform).graphicsLayer { rotationZ = m.extraRotation * 90f })
+            val density = androidx.compose.ui.platform.LocalDensity.current
+            UvcTexture(vm, selectedVideo!!, Modifier.offset { IntOffset(imageRect.left.toInt(), imageRect.top.toInt()) }
+                .size(with(density) { imageRect.width.toDp() }, with(density) { imageRect.height.toDp() })
+                .graphicsLayer {
+                    scaleX = zoom * (if (m.mirror) -1f else 1f); scaleY = zoom
+                    translationX = pan.x; translationY = pan.y
+                    rotationZ = m.extraRotation * 90f
+                })
         }
 
+        val guideColor = Color.White.copy(alpha = m.guideOpacity)
         Canvas(Modifier.fillMaxSize().then(gestures)) {
+            val frame = frameState.value // draw-phase read: a new frame only redraws this canvas
             withTransform({
                 translate(pan.x, pan.y)
                 scale(zoom * (if (m.mirror) -1f else 1f), zoom, center)
                 rotate(m.extraRotation * 90f, center)
             }) {
-                val dst = if (rotated) Rect(center.x - imageRect.height / 2, center.y - imageRect.width / 2, center.x + imageRect.height / 2, center.y + imageRect.width / 2) else imageRect
+                val d = LiveViewGeometry.drawRect(box, m.extraRotation)
+                val dst = Rect(d.left, d.top, d.right, d.bottom)
                 frame?.image?.let { drawBitmapInto(it, dst) }
                 frame?.falseColor?.let { drawBitmapInto(it, dst, m.falseColorOpacity) }
                 frame?.overlay?.let { drawBitmapInto(it, dst) }
             }
-            drawGuides(imageRect, m)
-            afPoint?.let { drawAfMarker(it, focus) }
+            if (stale && frame?.image != null) drawRect(Color.Black.copy(alpha = 0.45f), imageRect.topLeft, imageRect.size)
+            drawGuides(GuideGeometry.compute(box, m, 14.dp.toPx()), guideColor, m.anamorphic > 1.01f, imageRect)
+            if (m.focusIndicators && m.overlaysVisible && !stale) {
+                frame?.focusFrames?.forEach { ff ->
+                    val b = LiveViewGeometry.frameBoxToView(ff.left, ff.top, ff.right, ff.bottom, box, transform, viewW, viewH)
+                    drawFocusFrame(Rect(b.left, b.top, b.right, b.bottom), ff)
+                }
+            }
+            if (m.focusIndicators) afTarget?.let { (u, v) ->
+                val (x, y) = LiveViewGeometry.frameToView(u, v, box, transform, viewW, viewH)
+                drawAfMarker(Offset(x, y), focus)
+            }
         }
     }
 }
@@ -302,55 +405,31 @@ private fun UvcTexture(vm: AppViewModel, id: String, modifier: Modifier) {
     )
 }
 
-private fun DrawScope.drawGuides(r: Rect, m: MonitorSettings) {
-    val line = Color.White.copy(alpha = 0.45f)
+private fun Segment.draw(scope: DrawScope, color: Color, width: Float, effect: PathEffect? = null) =
+    scope.drawLine(color, Offset(x1, y1), Offset(x2, y2), width, pathEffect = effect)
+
+private fun DrawScope.drawGuides(g: Guides, line: Color, anamorphic: Boolean, frame: Rect) {
     val sw = 1.dp.toPx()
-    // Aspect ratio mask
-    m.aspect.ratio?.let { ratio ->
-        val cur = r.width / r.height
-        val mask = Color.Black.copy(alpha = 0.55f)
-        if (ratio > cur) {
-            val h = r.width / ratio; val bar = (r.height - h) / 2
-            drawRect(mask, Offset(r.left, r.top), Size(r.width, bar)); drawRect(mask, Offset(r.left, r.bottom - bar), Size(r.width, bar))
-            drawLine(line, Offset(r.left, r.top + bar), Offset(r.right, r.top + bar), sw); drawLine(line, Offset(r.left, r.bottom - bar), Offset(r.right, r.bottom - bar), sw)
-        } else if (ratio < cur) {
-            val w = r.height * ratio; val bar = (r.width - w) / 2
-            drawRect(mask, Offset(r.left, r.top), Size(bar, r.height)); drawRect(mask, Offset(r.right - bar, r.top), Size(bar, r.height))
-            drawLine(line, Offset(r.left + bar, r.top), Offset(r.left + bar, r.bottom), sw); drawLine(line, Offset(r.right - bar, r.top), Offset(r.right - bar, r.bottom), sw)
-        }
+    val mask = Color.Black.copy(alpha = 0.55f)
+    g.masks.forEach { drawRect(mask, Offset(it.left, it.top), Size(it.width, it.height)) }
+    g.aspectEdges.forEach { it.draw(this, line, sw) }
+    g.lines.forEach { it.draw(this, line, sw) }
+    val dash = PathEffect.dashPathEffect(floatArrayOf(10f, 8f))
+    g.safeAreas.forEach { (b, a) ->
+        drawRect(Color.White.copy(alpha = a), Offset(b.left, b.top), Size(b.width, b.height), style = Stroke(sw, pathEffect = dash))
     }
-    if (m.grid) {
-        when (m.gridType) {
-            GridType.Thirds, GridType.Off -> for (i in 1..2) {
-                drawLine(line, Offset(r.left + r.width * i / 3, r.top), Offset(r.left + r.width * i / 3, r.bottom), sw)
-                drawLine(line, Offset(r.left, r.top + r.height * i / 3), Offset(r.right, r.top + r.height * i / 3), sw)
-            }
-            GridType.Quarters -> for (i in 1..3) {
-                drawLine(line, Offset(r.left + r.width * i / 4, r.top), Offset(r.left + r.width * i / 4, r.bottom), sw)
-                drawLine(line, Offset(r.left, r.top + r.height * i / 4), Offset(r.right, r.top + r.height * i / 4), sw)
-            }
-            GridType.Crosshair -> {
-                drawLine(line, Offset(r.center.x, r.top), Offset(r.center.x, r.bottom), sw)
-                drawLine(line, Offset(r.left, r.center.y), Offset(r.right, r.center.y), sw)
-            }
-        }
+    g.centerMark.forEach { it.draw(this, Color.White, 1.5.dp.toPx()) }
+    if (anamorphic) drawRect(ScaiColors.Info.copy(alpha = 0.5f), frame.topLeft, frame.size, style = Stroke(1.5.dp.toPx()))
+}
+
+/** Camera-reported focus / face / tracking frame. */
+private fun DrawScope.drawFocusFrame(r: Rect, f: FocusFrame) {
+    val c = when {
+        f.focused -> ScaiColors.Good
+        f.kind == FocusFrameKind.FACE || f.kind == FocusFrameKind.TRACKING -> Color.White
+        else -> Color.White.copy(alpha = 0.7f)
     }
-    if (m.safeAreas) {
-        val dash = PathEffect.dashPathEffect(floatArrayOf(10f, 8f))
-        for ((f, a) in listOf(0.9f to 0.55f, 0.8f to 0.35f)) {
-            val w = r.width * f; val h = r.height * f
-            drawRect(Color.White.copy(alpha = a), Offset(r.center.x - w / 2, r.center.y - h / 2), Size(w, h), style = Stroke(sw, pathEffect = dash))
-        }
-    }
-    if (m.centerMark) {
-        val s = 14.dp.toPx()
-        drawLine(Color.White, Offset(r.center.x - s, r.center.y), Offset(r.center.x + s, r.center.y), 1.5.dp.toPx())
-        drawLine(Color.White, Offset(r.center.x, r.center.y - s), Offset(r.center.x, r.center.y + s), 1.5.dp.toPx())
-    }
-    if (m.anamorphic > 1.01f) {
-        // Desqueeze reminder frame
-        drawRect(ScaiColors.Info.copy(alpha = 0.5f), r.topLeft, r.size, style = Stroke(1.5.dp.toPx()))
-    }
+    drawRect(c, r.topLeft, r.size, style = Stroke((if (f.main) 2f else 1f).dp.toPx()))
 }
 
 private fun DrawScope.drawAfMarker(p: Offset, focus: FocusState) {
@@ -367,7 +446,7 @@ private fun DrawScope.drawAfMarker(p: Offset, focus: FocusState) {
 
 @Composable
 private fun InfoBar(
-    vm: AppViewModel, frame: MonitorFrame?, status: app.scai.core.camera.CameraStatus, model: String?, kind: ConnectionKind?,
+    vm: AppViewModel, frameState: State<MonitorFrame?>, live: LiveViewStatus, status: app.scai.core.camera.CameraStatus, model: String?, kind: ConnectionKind?,
     source: MonitorSourceKind, uvcFps: Float, modifier: Modifier,
 ) {
     var now by remember { mutableStateOf(System.currentTimeMillis()) }
@@ -384,9 +463,11 @@ private fun InfoBar(
             val icon = when { source == MonitorSourceKind.VIDEO_DEVICE || kind?.isUsb == true -> Icons.Rounded.Usb; kind?.isWifi == true -> Icons.Rounded.Wifi; else -> Icons.Rounded.Link }
             Icon(icon, null, Modifier.size(16.dp), tint = ScaiColors.TextSecondary)
             Text(if (source == MonitorSourceKind.VIDEO_DEVICE) t("Video device") else model ?: t("No camera"), style = ScaiType.caption, color = ScaiColors.TextPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            frame?.let { f ->
-                val fps = if (source == MonitorSourceKind.VIDEO_DEVICE) uvcFps else status.liveViewFps
-                Text("${f.sourceWidth}×${f.sourceHeight} · ${"%.0f".format(fps)} fps", style = ScaiType.mono, color = ScaiColors.TextSecondary)
+            if (source == MonitorSourceKind.VIDEO_DEVICE) {
+                if (uvcFps > 0) Text("${"%.0f".format(uvcFps)} fps", style = ScaiType.mono, color = ScaiColors.TextSecondary)
+            } else if (live.frameWidth > 0) {
+                val color = when (live.phase) { LiveViewPhase.LIVE -> ScaiColors.TextSecondary; else -> ScaiColors.Warn }
+                Text("${live.frameWidth}×${live.frameHeight} · ${"%.0f".format(live.fps)} fps", style = ScaiType.mono, color = color)
             }
             status.batteryPercent?.let {
                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -400,11 +481,7 @@ private fun InfoBar(
                     Text(listOfNotNull(status.remainingShots?.toString(), status.remainingRecordSeconds?.let { "${it / 60}m" }).joinToString(" · "), style = ScaiType.mono, color = ScaiColors.TextSecondary)
                 }
             }
-            frame?.scopes?.let { s ->
-                if (vm.settings.collectAsState().value.monitor.exposureMeter) {
-                    Text("%+.1f EV".format(s.evOffset), style = ScaiType.mono, color = if (kotlin.math.abs(s.evOffset) < 0.7) ScaiColors.Good else ScaiColors.Warn)
-                }
-            }
+            if (vm.settings.collectAsState().value.monitor.exposureMeter) EvReadout(frameState)
             status.temperatureLabel?.let { Text(it, style = ScaiType.mono, color = ScaiColors.Warn) }
         }
     }
@@ -413,10 +490,17 @@ private fun InfoBar(
 // ---------------------------------------------------------------------------------- scopes
 
 @Composable
-private fun ScopesDock(scopes: ScopeData?, m: MonitorSettings, vm: AppViewModel) {
+private fun EvReadout(frameState: State<MonitorFrame?>) {
+    val ev = frameState.value?.scopes?.evOffset ?: return
+    Text("%+.1f EV".format(ev), style = ScaiType.mono, color = if (kotlin.math.abs(ev) < 0.7) ScaiColors.Good else ScaiColors.Warn)
+}
+
+@Composable
+private fun ScopesDock(frameState: State<MonitorFrame?>, m: MonitorSettings, vm: AppViewModel) {
     val audio by vm.graph.audio.levels.collectAsState()
     val any = m.histogram || m.waveform || m.vectorscope || m.exposureMeter || m.audioMeters
     if (!any) return
+    val scopes = frameState.value?.scopes // scopes update with every analysed frame
     Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.Bottom) {
         if (m.histogram && scopes != null) ScopePanel(t("Histogram")) { Histogram(scopes, m.scopeMode != ScopeMode.LUMA) }
         if (m.waveform && scopes?.waveform != null) ScopePanel(t(if (m.scopeMode == ScopeMode.RGB_PARADE) "RGB Parade" else "Waveform")) { Waveform(scopes) }
@@ -574,18 +658,29 @@ private fun ToolsPanel(vm: AppViewModel, m: MonitorSettings, onClose: () -> Unit
             Text(t("Guides").uppercase(), style = ScaiType.label, color = ScaiColors.TextTertiary)
             Spacer(Modifier.height(6.dp))
             FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                GlassChip(t("Grid") + if (m.grid) " · ${t(m.gridType.name)}" else "", m.grid, {
-                    s.updateMonitor { if (!it.grid) it.copy(grid = true) else if (it.gridType == GridType.Crosshair) it.copy(grid = false, gridType = GridType.Thirds)
-                        else it.copy(gridType = GridType.entries[(it.gridType.ordinal + 1).coerceAtMost(GridType.entries.lastIndex)].let { g -> if (g == GridType.Off) GridType.Thirds else g }) }
-                })
-                GlassChip(t("Safe areas"), m.safeAreas, { s.updateMonitor { it.copy(safeAreas = !it.safeAreas) } })
+                GlassChip(t("Overlays"), m.overlaysVisible, { s.updateMonitor { it.copy(overlaysVisible = !it.overlaysVisible) } })
+                GlassChip(t("Grid") + ": " + t(if (m.grid) gridLabel(m.gridType) else "Off"), m.grid, { picker = "grid" }, icon = Icons.Rounded.GridOn)
+                GlassChip(t("Diagonals"), m.diagonals, { s.updateMonitor { it.copy(diagonals = !it.diagonals) } })
                 GlassChip(t("Center mark"), m.centerMark, { s.updateMonitor { it.copy(centerMark = !it.centerMark) } })
+                GlassChip(t("Safe areas"), m.safeAreas, { s.updateMonitor { it.copy(safeAreas = !it.safeAreas) } })
+                if (m.safeAreas) GlassChip(t(if (m.safeAreaPreset == SafeAreaPreset.Classic) "Safe 90/80 %" else "Safe 93/90 %"), true,
+                    { s.updateMonitor { it.copy(safeAreaPreset = if (it.safeAreaPreset == SafeAreaPreset.Classic) SafeAreaPreset.Modern else SafeAreaPreset.Classic) } })
+                GlassChip(t("Focus indicators"), m.focusIndicators, { s.updateMonitor { it.copy(focusIndicators = !it.focusIndicators) } })
+                GlassChip(t("Layout") + ": " + t(if (m.previewLayout == PreviewLayout.Fit) "Fit" else "Fill"), m.previewLayout == PreviewLayout.Fill,
+                    { s.updateMonitor { it.copy(previewLayout = if (it.previewLayout == PreviewLayout.Fit) PreviewLayout.Fill else PreviewLayout.Fit) } })
                 GlassChip(t("Aspect") + ": " + t(m.aspect.label), m.aspect != AspectGuide.None, { picker = "aspect" }, icon = Icons.Rounded.AspectRatio)
                 GlassChip(t("Anamorphic") + ": " + if (m.anamorphic > 1.01f) "%.2f×".format(m.anamorphic) else t("Off"), m.anamorphic > 1.01f, { picker = "anamorphic" })
                 GlassChip(t("Mirror"), m.mirror, { s.updateMonitor { it.copy(mirror = !it.mirror) } })
                 GlassChip(t("Rotate 90°"), m.extraRotation != 0, { s.updateMonitor { it.copy(extraRotation = (it.extraRotation + 1) % 4) } })
                 GlassChip(t("Info bar"), m.showInfoBar, { s.updateMonitor { it.copy(showInfoBar = !it.showInfoBar) } })
             }
+            if (m.grid && m.gridType == GridType.Custom) {
+                SliderRow(t("Grid columns"), m.gridCols.toFloat(), 2f..12f, "${m.gridCols}", { v -> s.updateMonitor { it.copy(gridCols = v.roundToInt()) } })
+                SliderRow(t("Grid rows"), m.gridRows.toFloat(), 2f..12f, "${m.gridRows}", { v -> s.updateMonitor { it.copy(gridRows = v.roundToInt()) } })
+            }
+            if (m.grid && m.gridType == GridType.Square)
+                SliderRow(t("Square grid rows"), m.gridRows.toFloat(), 2f..12f, "${m.gridRows}", { v -> s.updateMonitor { it.copy(gridRows = v.roundToInt()) } })
+            SliderRow(t("Guide opacity"), m.guideOpacity, 0.15f..1f, "${(m.guideOpacity * 100).roundToInt()}%", { v -> s.updateMonitor { it.copy(guideOpacity = v) } })
             Spacer(Modifier.height(10.dp))
             Text(t("Colour").uppercase(), style = ScaiType.label, color = ScaiColors.TextTertiary)
             Spacer(Modifier.height(6.dp))
@@ -603,6 +698,9 @@ private fun ToolsPanel(vm: AppViewModel, m: MonitorSettings, onClose: () -> Unit
         }
     }
     when (picker) {
+        "grid" -> OptionPicker(t("Grid"), listOf("Off" to t("Off")) + listOf(GridType.Thirds, GridType.Quarters, GridType.Crosshair, GridType.Square, GridType.Custom).map { it.name to t(gridLabel(it)) },
+            if (m.grid) m.gridType.name else "Off",
+            { k -> s.updateMonitor { if (k == "Off") it.copy(grid = false) else it.copy(grid = true, gridType = GridType.valueOf(k)) }; picker = null }, { picker = null })
         "aspect" -> OptionPicker(t("Aspect guide"), AspectGuide.entries.map { it.name to t(it.label) }, m.aspect.name,
             { k -> s.updateMonitor { it.copy(aspect = AspectGuide.valueOf(k)) }; picker = null }, { picker = null })
         "anamorphic" -> OptionPicker(t("Anamorphic desqueeze"), listOf("1.0" to t("Off"), "1.33" to "1.33×", "1.5" to "1.5×", "1.6" to "1.6×", "1.8" to "1.8×", "2.0" to "2.0×"),
@@ -615,11 +713,21 @@ private fun ToolsPanel(vm: AppViewModel, m: MonitorSettings, onClose: () -> Unit
     }
 }
 
+private fun gridLabel(g: GridType) = when (g) {
+    GridType.Thirds, GridType.Off -> "Rule of thirds"
+    GridType.Quarters -> "Quarters"
+    GridType.Crosshair -> "Crosshair"
+    GridType.Square -> "Square"
+    GridType.Custom -> "Custom"
+}
+
 // ---------------------------------------------------------------------------------- source / empty
 
 @Composable
 private fun SourcePicker(vm: AppViewModel, onDismiss: () -> Unit) {
     val sources by vm.graph.videoSource.sources.collectAsState()
+    val currentSource by vm.monitorSource.collectAsState()
+    val appSettings by vm.settings.collectAsState()
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var pendingId by remember { mutableStateOf<String?>(null) }
@@ -636,7 +744,7 @@ private fun SourcePicker(vm: AppViewModel, onDismiss: () -> Unit) {
     OptionPicker(
         if (external) t("Video source") else t("Video source") + " — " + t("this phone does not report external camera (UVC) support"),
         options,
-        if (vm.monitorSource.value == MonitorSourceKind.CAMERA) "camera" else vm.settings.value.videoSource,
+        if (currentSource == MonitorSourceKind.CAMERA) "camera" else appSettings.videoSource,
         onPick = { key ->
             if (key == "camera") { vm.setMonitorSource(MonitorSourceKind.CAMERA); onDismiss() }
             else if (ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) {
@@ -648,12 +756,22 @@ private fun SourcePicker(vm: AppViewModel, onDismiss: () -> Unit) {
 }
 
 @Composable
-private fun MonitorEmpty(vm: AppViewModel, link: LinkState, hasLive: Boolean, kind: ConnectionKind?, onSource: () -> Unit) {
+private fun MonitorEmpty(vm: AppViewModel, link: LinkState, live: LiveViewStatus, kind: ConnectionKind?, onSource: () -> Unit) {
     GlassSurface(Modifier.padding(24.dp).widthIn(max = 440.dp), shape = RoundedCornerShape(28.dp), tone = GlassTone.Regular) {
         when {
+            link is LinkState.Reconnecting -> EmptyState(Icons.Rounded.VideocamOff, t("Reconnecting…"), t("Live view resumes when the camera is back."))
             link is LinkState.Connected && kind == ConnectionKind.USB_MTP -> EmptyState(Icons.Rounded.VideocamOff, t("Camera is in MTP mode"),
-                t("Live view needs \"PC Remote\" (control) or \"USB Streaming\" (video) as the camera's USB connection mode. You can still import photos and videos in Library."))
-            link is LinkState.Connected && hasLive -> EmptyState(Icons.Rounded.VideocamOff, t("Waiting for video…"), t("Starting the camera's live view."))
+                t("Live view needs \"Remote Shooting\" (PC Remote) or \"USB Streaming\" as the camera's USB Connection Mode. You can still import photos and videos in Library."))
+            link is LinkState.Connected && live.phase == LiveViewPhase.FAILED -> EmptyState(Icons.Rounded.VideocamOff, t("Live view stopped"), live.message ?: "") {
+                GlassButton(t("Restart"), { vm.retryLiveView() }, icon = Icons.Rounded.Refresh)
+            }
+            link is LinkState.Connected && live.phase == LiveViewPhase.RECOVERING -> EmptyState(Icons.Rounded.VideocamOff, t("Live view interrupted"),
+                t("Restarting (attempt %d of %d)…", live.recoveryAttempt, LiveViewController.MAX_ATTEMPTS))
+            link is LinkState.Connected && live.phase == LiveViewPhase.STALLED -> EmptyState(Icons.Rounded.VideocamOff, t("No video from the camera"),
+                t("The camera is not sending live view. Close any camera menu or playback screen, then restart.")) {
+                GlassButton(t("Restart"), { vm.retryLiveView() }, icon = Icons.Rounded.Refresh)
+            }
+            link is LinkState.Connected && live.phase != LiveViewPhase.UNSUPPORTED -> EmptyState(Icons.Rounded.VideocamOff, t("Waiting for video…"), t("Starting the camera's live view."))
             link is LinkState.Connected -> EmptyState(Icons.Rounded.VideocamOff, t("No live view on this connection"), t("This camera/connection does not provide live view."))
             else -> EmptyState(Icons.Rounded.VideocamOff, t("No video source"),
                 t("Connect a camera (USB PC Remote or Wi-Fi) in Connect, or plug in a camera in USB Streaming mode / an HDMI capture card and choose it as the video source.")) {
