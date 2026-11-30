@@ -11,6 +11,8 @@
    ShootingController      shutter / self-timer / burst / record / AF / zoom (capability-checked)
    CameraControlsController photo & video settings with read-back verification; PhotoControls builds the
                            photography controls (Auto, Kelvin, locks, groups) — see PHOTO_CONTROLS.md
+   VideoController         movie recording: confirmation, duration, connection-loss reconciliation
+                           (MovieStateTracker learns the camera's recording-state values) — see VIDEO_CONTROLS.md
    MediaController         camera-card browse/import, phone library
    MonitoringController    LUT / signal / audio-meter configuration, LUT import
    │

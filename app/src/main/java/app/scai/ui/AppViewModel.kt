@@ -97,6 +97,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     fun stepControl(c: app.scai.domain.PhotoControl, delta: Int) { controls.step(c, delta) }
     fun selectControl(c: app.scai.domain.PhotoControl, key: String) { controls.select(c, key) }
     fun setControlAuto(c: app.scai.domain.PhotoControl, on: Boolean) { controls.setAuto(c, on) }
+    val videoControls = controls.videoControls
+    val recording = graph.video.state
 
     // ------------------------------------------------------------ camera card & library
     val cardItems: StateFlow<List<RemoteMediaItem>> = media.cardItems

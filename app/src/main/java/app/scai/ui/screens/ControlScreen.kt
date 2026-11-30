@@ -120,11 +120,11 @@ fun ControlScreen(vm: AppViewModel, contentPadding: Modifier) {
             }
             return@Box
         }
-        val tabs = listOf(t("Photo"), t("All"), t("Exposure"), t("Focus"), t("Colour"), t("File"))
+        val tabs = listOf(t("Photo"), t("Video"), t("All"), t("Exposure"), t("Focus"), t("Colour"), t("File"))
         val visibleGroups = when (filter) {
-            0 -> emptyList()
-            2 -> listOf(PropGroup.EXPOSURE); 3 -> listOf(PropGroup.FOCUS); 4 -> listOf(PropGroup.COLOR)
-            5 -> listOf(PropGroup.FILE, PropGroup.SHOOTING); else -> groupOrder
+            0, 1 -> emptyList()
+            3 -> listOf(PropGroup.EXPOSURE); 4 -> listOf(PropGroup.FOCUS); 5 -> listOf(PropGroup.COLOR)
+            6 -> listOf(PropGroup.FILE, PropGroup.SHOOTING); else -> groupOrder
         }
         LazyVerticalGrid(
             columns = GridCells.Adaptive(150.dp),
@@ -142,6 +142,9 @@ fun ControlScreen(vm: AppViewModel, contentPadding: Modifier) {
             }
             if (filter == 0) item(span = { GridItemSpan(maxLineSpan) }) {
                 Column { PhotoControlsPanel(vm) { FocusPanel(vm, caps) } }
+            }
+            if (filter == 1) item(span = { GridItemSpan(maxLineSpan) }) {
+                Column { VideoControlsPanel(vm) { FocusPanel(vm, caps) } }
             }
             for (g in visibleGroups) {
                 val list = props.filter { it.id.group == g }

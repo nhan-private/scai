@@ -24,6 +24,7 @@ import app.scai.domain.LiveViewController
 import app.scai.domain.MediaController
 import app.scai.domain.MonitoringController
 import app.scai.domain.ShootingController
+import app.scai.domain.VideoController
 import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -58,7 +59,8 @@ class AppGraph(val context: Context) {
     // Feature modules
     val camera = CameraStateStore(connection.state, connection.session, scope)
     val liveView = LiveViewController(camera, pipeline, videoSource, settings, errors, scope)
-    val shooting = ShootingController(camera, settings, errors, scope)
+    val video = VideoController(camera, errors, scope)
+    val shooting = ShootingController(camera, settings, errors, scope, video)
     val controls = CameraControlsController(camera, errors, scope)
     val mediaControl = MediaController(camera, transfers, media, errors, scope)
     val monitoring = MonitoringController(settings, luts, videoSource, audio, errors, scope)

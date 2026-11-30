@@ -146,13 +146,14 @@ class DomainModulesTest {
     @Test fun recordingToggleFollowsCameraStatus() = runBlocking {
         val s = connect(TestCameraSession(setOf(Capability.MOVIE_RECORD)))
         val sh = shooting()
-        sh.toggleRecording().join()
-        sh.toggleRecording().join()
+        sh.toggleRecording()!!.join()
+        withTimeout(2000) { while (!sh.recordingState.value.recording) kotlinx.coroutines.delay(10) }
+        sh.toggleRecording()!!.join()
         assertEquals(listOf("rec start", "rec stop"), s.calls)
     }
 
     @Test fun actionsWithoutACameraReportNotConnected() = runBlocking {
-        shooting().toggleRecording().join()
+        shooting().toggleRecording()!!.join()
         waitReported()
         assertEquals(ErrorCategory.NOT_CONNECTED, reported.single().category)
     }

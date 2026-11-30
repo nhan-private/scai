@@ -47,7 +47,7 @@ enum class Capability {
 /** Unified property identifiers so the UI can lay out common controls. */
 enum class PropId {
     SHOOT_MODE, EXPOSURE_MODE, ISO, SHUTTER, APERTURE, EXPOSURE_COMP, EXPOSURE_INDEX, WHITE_BALANCE, COLOR_TEMP,
-    WB_SHIFT_AB, WB_SHIFT_GM, METERING, FOCUS_MODE, FOCUS_AREA, DRIVE_MODE, SELF_TIMER, IMAGE_QUALITY, IMAGE_SIZE,
+    WB_SHIFT_AB, WB_SHIFT_GM, METERING, FOCUS_MODE, FOCUS_AREA, AF_TRACKING, DRIVE_MODE, SELF_TIMER, IMAGE_QUALITY, IMAGE_SIZE,
     ASPECT_RATIO, MOVIE_FORMAT, MOVIE_QUALITY, PICTURE_PROFILE, CREATIVE_LOOK, SAVE_DESTINATION,
     POSTVIEW_SIZE, DRO, FLASH_MODE, ZOOM, OTHER;
 
@@ -55,7 +55,7 @@ enum class PropId {
         get() = when (this) {
             EXPOSURE_MODE, ISO, SHUTTER, APERTURE, EXPOSURE_COMP, EXPOSURE_INDEX, METERING, DRO, FLASH_MODE -> PropGroup.EXPOSURE
             WHITE_BALANCE, COLOR_TEMP, WB_SHIFT_AB, WB_SHIFT_GM, PICTURE_PROFILE, CREATIVE_LOOK -> PropGroup.COLOR
-            FOCUS_MODE, FOCUS_AREA -> PropGroup.FOCUS
+            FOCUS_MODE, FOCUS_AREA, AF_TRACKING -> PropGroup.FOCUS
             SHOOT_MODE, DRIVE_MODE, SELF_TIMER -> PropGroup.SHOOTING
             IMAGE_QUALITY, IMAGE_SIZE, ASPECT_RATIO, MOVIE_FORMAT, MOVIE_QUALITY, SAVE_DESTINATION, POSTVIEW_SIZE -> PropGroup.FILE
             ZOOM, OTHER -> PropGroup.ADVANCED
@@ -86,7 +86,16 @@ data class PropOption(val key: String, val label: String, val tag: String? = nul
 object ValueTag {
     const val ISO_AUTO = "iso.auto"
     const val EXPO_P = "expo.P"; const val EXPO_A = "expo.A"; const val EXPO_S = "expo.S"; const val EXPO_M = "expo.M"
-    const val EXPO_AUTO = "expo.auto"; const val EXPO_MOVIE = "expo.movie"; const val EXPO_SQ = "expo.sq"
+    const val EXPO_AUTO = "expo.auto"
+    const val EXPO_MOVIE_P = "expo.movie.P"; const val EXPO_MOVIE_A = "expo.movie.A"; const val EXPO_MOVIE_S = "expo.movie.S"
+    const val EXPO_MOVIE_M = "expo.movie.M"; const val EXPO_MOVIE_OTHER = "expo.movie.other"
+    const val EXPO_SQ_P = "expo.sq.P"; const val EXPO_SQ_A = "expo.sq.A"; const val EXPO_SQ_S = "expo.sq.S"
+    const val EXPO_SQ_M = "expo.sq.M"; const val EXPO_SQ_OTHER = "expo.sq.other"
+    const val EXPO_HFR = "expo.hfr"
+    fun isMovieMode(tag: String?) = tag?.startsWith("expo.movie.") == true
+    fun isSqMode(tag: String?) = tag?.startsWith("expo.sq.") == true
+    /** P/A/S/M letter of a still, movie or S&Q exposure mode tag, or null. */
+    fun exposureLetter(tag: String?): String? = tag?.substringAfterLast('.')?.takeIf { it in setOf("P", "A", "S", "M") }
     const val FOCUS_MF = "focus.mf"; const val FOCUS_AFS = "focus.afs"; const val FOCUS_AFA = "focus.afa"
     const val FOCUS_AFC = "focus.afc"; const val FOCUS_DMF = "focus.dmf"
     const val WB_AUTO = "wb.auto"; const val WB_DAYLIGHT = "wb.daylight"; const val WB_SHADE = "wb.shade"
@@ -136,6 +145,10 @@ data class CameraStatus(
      */
     val recordingConfirmed: Boolean = false,
     val recordingSinceMillis: Long? = null,
+    /** True when the camera reports a recording-state property on this connection. */
+    val recordingStateReported: Boolean = false,
+    /** Problem with the last recording command (e.g. not confirmed by the camera); null when fine. */
+    val recordingIssue: String? = null,
     val focus: FocusState = FocusState.IDLE,
     val busy: Boolean = false,
     val cameraState: String? = null,

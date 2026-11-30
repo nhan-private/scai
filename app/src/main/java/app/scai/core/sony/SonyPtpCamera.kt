@@ -11,6 +11,7 @@ import app.scai.core.camera.FocusState
 import app.scai.core.camera.IncomingFile
 import app.scai.core.camera.LiveFrame
 import app.scai.core.camera.MediaKind
+import app.scai.core.camera.MovieStateTracker
 import app.scai.core.camera.PropId
 import app.scai.core.camera.PropOption
 import app.scai.core.camera.SessionEvent
@@ -90,6 +91,8 @@ class SonyPtpCamera(
     @Volatile private var report = CapabilityReport(emptySet(), emptyMap())
     override val capabilityEvidence: Map<Capability, String> get() = report.evidence
     private var descs: Map<Int, PtpPropDesc> = emptyMap()
+    private var movieTracker = MovieStateTracker()
+    @Volatile private var unknownChangeReported = false
     private val refreshSignal = Channel<Unit>(Channel.CONFLATED)
     private val objectSignal = Channel<Unit>(Channel.CONFLATED)
     private val drainMutex = Mutex()
@@ -100,6 +103,7 @@ class SonyPtpCamera(
     suspend fun start() {
         val info = session.open()
         identity = CameraIdentity(info.manufacturer.ifBlank { "Sony" }, info.model, info.deviceVersion, info.serialNumber)
+        movieTracker = MovieStateTracker(cameraKey = "${info.model}#${info.serialNumber}")
         if (!info.supports(PtpOp.SonySdioConnect)) {
             throw UnsupportedByCameraException("Camera is not in PC Remote mode (Sony remote operations missing).")
         }
@@ -167,7 +171,8 @@ class SonyPtpCamera(
 
     private fun publishProperties() {
         val list = descs.values
-            .filter { it.code !in SonyCode.buttons && it.code != SonyCode.ObjectInMemory && it.code != SonyCode.FocusFound }
+            .filter { it.code !in SonyCode.buttons && it.code != SonyCode.ObjectInMemory && it.code != SonyCode.FocusFound &&
+                it.code != SonyCode.MovieRecordingState }
             .map { d -> toCameraProp(d) }
             .sortedWith(compareBy({ it.id.group.ordinal }, { it.id.ordinal }, { it.code }))
         _properties.value = list
@@ -175,11 +180,62 @@ class SonyPtpCamera(
 
         val battery = descs[SonyCode.BatteryLevel]?.current?.asLong?.toInt()?.toByte()?.toInt()
         val focus = when (descs[SonyCode.FocusFound]?.current?.asLong) {
-            2L, 6L -> FocusState.FOCUSED
-            3L -> FocusState.FAILED
+            2L, 6L -> FocusState.FOCUSED          // libgphoto2: focus locked / tracking focused
+            3L, 7L -> FocusState.FAILED           // no focus / tracking no focus (low contrast)
+            5L -> FocusState.FOCUSING             // tracking acquire
             else -> _status.value.focus.takeIf { it == FocusState.FOCUSING } ?: FocusState.IDLE
         }
         _status.update { it.copy(batteryPercent = battery?.takeIf { b -> b in 0..100 }, focus = focus) }
+        updateMovieState()
+    }
+
+    /** Recording state from the camera's own property (0xD21D), interpreted by [MovieStateTracker]. */
+    private fun updateMovieState() {
+        val value = descs[SonyCode.MovieRecordingState]?.current?.asLong
+        val now = System.currentTimeMillis()
+        val event = movieTracker.observe(value, now)
+        _status.update { it.copy(recordingStateReported = value != null) }
+        when (event) {
+            MovieStateTracker.Event.CONFIRMED_START -> {
+                _status.update { it.copy(recording = true, recordingConfirmed = true, recordingIssue = null, recordingSinceMillis = it.recordingSinceMillis ?: now) }
+                ScaiLog.i(TAG, "Recording confirmed by the camera")
+            }
+            MovieStateTracker.Event.CONFIRMED_STOP -> {
+                _status.update { it.copy(recording = false, recordingConfirmed = true, recordingIssue = null, recordingSinceMillis = null) }
+                ScaiLog.i(TAG, "Recording stop confirmed by the camera")
+            }
+            MovieStateTracker.Event.CAMERA_STARTED -> {
+                _status.update { it.copy(recording = true, recordingConfirmed = true, recordingIssue = null, recordingSinceMillis = now) }
+                _events.tryEmit(SessionEvent.RecordingChanged(true))
+                _events.tryEmit(SessionEvent.Message("Recording started on the camera"))
+            }
+            MovieStateTracker.Event.CAMERA_STOPPED -> {
+                _status.update { it.copy(recording = false, recordingConfirmed = true, recordingIssue = null, recordingSinceMillis = null) }
+                _events.tryEmit(SessionEvent.RecordingChanged(false))
+                _events.tryEmit(SessionEvent.Message("Recording stopped on the camera. $MOVIE_TRANSFER_NOTE"))
+            }
+            MovieStateTracker.Event.NOT_CONFIRMED -> {
+                val issue = "The camera did not confirm the recording change. Check the camera's REC indicator."
+                // If the camera's state is known (learned mapping), show what it actually does.
+                val actual = movieTracker.recordingNow
+                _status.update { it.copy(recording = actual ?: it.recording, recordingConfirmed = actual != null, recordingIssue = issue,
+                    recordingSinceMillis = if (actual == false) null else it.recordingSinceMillis) }
+                ScaiLog.w(TAG, issue)
+                _events.tryEmit(SessionEvent.Message(issue))
+            }
+            MovieStateTracker.Event.UNKNOWN_CHANGE -> if (!unknownChangeReported) {
+                unknownChangeReported = true
+                ScaiLog.w(TAG, "Movie recording state changed on the camera (0x%X); meaning learned after the first REC from SCAI".format(value ?: 0))
+                _events.tryEmit(SessionEvent.Message("The camera's recording state changed. Start or stop recording once from SCAI so it can follow the camera's REC button."))
+            }
+            null -> {
+                // A known mapping (learned earlier this run, e.g. before a reconnection) tells the state at connect.
+                val rec = movieTracker.recordingNow
+                if (rec != null && rec != _status.value.recording && !_status.value.recordingConfirmed) {
+                    _status.update { it.copy(recording = rec, recordingConfirmed = true, recordingSinceMillis = if (rec) it.recordingSinceMillis ?: now else null) }
+                }
+            }
+        }
     }
 
     private fun toCameraProp(d: PtpPropDesc): CameraProp {
@@ -350,17 +406,29 @@ class SonyPtpCamera(
         }
     }
 
+    /**
+     * Movie REC via MovieRecButtonHold (0xD2C8): 2 = on, 1 = off, as libgphoto2 does. Whether the
+     * camera actually started is confirmed from its recording-state property when reported.
+     */
     override suspend fun startRecording() {
+        // Fresh baseline: the confirmation compares against the value right before the command.
+        if (descs.containsKey(SonyCode.MovieRecordingState)) runCatching { refreshProperties() }
+        movieTracker.commandSent(true, System.currentTimeMillis())
         session.exclusive { button(SonyCode.MovieButton, 2) }
-        _status.update { it.copy(recording = true, recordingSinceMillis = System.currentTimeMillis()) }
+        _status.update { it.copy(recording = true, recordingConfirmed = false, recordingIssue = null, recordingSinceMillis = System.currentTimeMillis()) }
         _events.tryEmit(SessionEvent.RecordingChanged(true))
+        refreshSignal.trySend(Unit)
     }
 
     override suspend fun stopRecording() {
+        // Fresh baseline: the confirmation compares against the value right before the command.
+        if (descs.containsKey(SonyCode.MovieRecordingState)) runCatching { refreshProperties() }
+        movieTracker.commandSent(false, System.currentTimeMillis())
         session.exclusive { button(SonyCode.MovieButton, 1) }
-        _status.update { it.copy(recording = false, recordingSinceMillis = null) }
+        _status.update { it.copy(recording = false, recordingConfirmed = false, recordingIssue = null, recordingSinceMillis = null) }
         _events.tryEmit(SessionEvent.RecordingChanged(false))
         _events.tryEmit(SessionEvent.Message(MOVIE_TRANSFER_NOTE))
+        refreshSignal.trySend(Unit)
     }
 
     override suspend fun touchFocus(x: Float, y: Float) {

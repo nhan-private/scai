@@ -77,6 +77,6 @@ app/src/main/java/app/scai/
                      AppViewModel is a thin facade over domain/
 ```
 
-Documentation: [STEP 0 audit](docs/AUDIT_STEP0.md) · [STEP 1 foundation](docs/STEP1_FOUNDATION.md) · [STEP 2 connectivity](docs/CONNECTIVITY.md) · [STEP 3 live view](docs/LIVE_VIEW.md) · [STEP 4 photo controls](docs/PHOTO_CONTROLS.md) · [0.3.0 audit](docs/AUDIT_0.3.0.md) · [architecture](docs/ARCHITECTURE.md) ·
+Documentation: [STEP 0 audit](docs/AUDIT_STEP0.md) · [STEP 1 foundation](docs/STEP1_FOUNDATION.md) · [STEP 2 connectivity](docs/CONNECTIVITY.md) · [STEP 3 live view](docs/LIVE_VIEW.md) · [STEP 4 photo controls](docs/PHOTO_CONTROLS.md) · [STEP 5 video controls](docs/VIDEO_CONTROLS.md) · [0.3.0 audit](docs/AUDIT_0.3.0.md) · [architecture](docs/ARCHITECTURE.md) ·
 [compatibility](docs/COMPATIBILITY.md) · [testing](docs/TESTING.md) ·
 [known limitations](docs/KNOWN_LIMITATIONS.md) · [release notes](RELEASE_NOTES.md)

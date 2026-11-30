@@ -111,6 +111,7 @@ class LiveViewController(
     private val lock = Any()
     private var demand = 0
     private var liveJob: Job? = null
+    private var liveSession: app.scai.core.camera.CameraSession? = null
     private var uvcJob: Job? = null
     private var monitorJob: Job? = null
     @Volatile private var startedAtMs = 0L
@@ -133,13 +134,20 @@ class LiveViewController(
         if (stop) { stopCamera(); pipeline.release(); sample() }
     }
 
-    private fun stopCamera() = synchronized(lock) { liveJob?.cancel(); liveJob = null }
+    private fun stopCamera() = synchronized(lock) { liveJob?.cancel(); liveJob = null; liveSession = null }
 
-    private fun restart() {
+    /**
+     * Starts live view if it is wanted and not already running for the current session.
+     * Repeated triggers (screen opened while connecting, unchanged capabilities) keep the running
+     * stream; [force] restarts it (manual retry).
+     */
+    private fun restart(force: Boolean = false) {
         val (want, s) = synchronized(lock) {
-            liveJob?.cancel(); liveJob = null
             val st = store.state.value
-            (demand > 0 && _source.value == MonitorSourceKind.CAMERA && st.has(Capability.LIVE_VIEW)) to st.session
+            val want = demand > 0 && _source.value == MonitorSourceKind.CAMERA && st.has(Capability.LIVE_VIEW)
+            if (!force && want && liveJob?.isActive == true && liveSession === st.session) return
+            liveJob?.cancel(); liveJob = null; liveSession = null
+            want to st.session
         }
         // No session: never keep showing the last camera image as if it were live.
         if (s == null) { pipeline.clear(); return }
@@ -169,11 +177,11 @@ class LiveViewController(
                 }
             }
         }
-        synchronized(lock) { liveJob = job }
+        synchronized(lock) { liveJob = job; liveSession = s }
     }
 
     /** Manually restarts a failed live view. */
-    fun retry() = restart()
+    fun retry() = restart(force = true)
 
     private fun ensureMonitor() {
         if (monitorJob?.isActive == true) return

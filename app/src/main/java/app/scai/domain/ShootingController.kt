@@ -25,6 +25,8 @@ class ShootingController(
     private val settings: SettingsRepository,
     private val errors: ErrorReporter,
     private val scope: CoroutineScope,
+    /** Movie recording (confirmation, duration, connection loss) lives in [VideoController]. */
+    private val video: VideoController = VideoController(store, errors, scope),
 ) {
     private val _capturing = MutableStateFlow(false)
     val capturing: StateFlow<Boolean> = _capturing
@@ -60,10 +62,8 @@ class ShootingController(
         if (start) s.startContinuous() else s.stopContinuous()
     }
 
-    fun toggleRecording() = launch("Recording") {
-        val s = store.requireCapability(Capability.MOVIE_RECORD, "Movie recording")
-        if (s.status.value.recording) s.stopRecording() else s.startRecording()
-    }
+    fun toggleRecording(): Job? = video.toggle()
+    val recordingState get() = video.state
 
     fun halfPress(down: Boolean) = launch("Autofocus") {
         store.requireCapability(Capability.HALF_PRESS, "Half-press AF").halfPress(down)

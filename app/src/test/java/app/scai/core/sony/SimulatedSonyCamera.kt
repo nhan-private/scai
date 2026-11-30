@@ -27,6 +27,10 @@ class SimulatedSonyCamera(
     private val twoEnumLists: Boolean = false,
     /** Adds the photography property table (exposure mode, focus, WB, Kelvin, metering, DRO, drive…). */
     photoProps: Boolean = false,
+    /** Adds the movie-recording-state property 0xD21D (values are deliberately arbitrary: 0x10 idle, 0x20 rec). */
+    val recordingStateProp: Boolean = false,
+    /** Adds video properties (movie/S&Q modes, movie format, recording setting, picture profile, AF tracking). */
+    videoProps: Boolean = false,
 ) : AutoCloseable {
     private val server = ServerSocket(0)
     val port: Int get() = server.localPort
@@ -58,7 +62,7 @@ class SimulatedSonyCamera(
         SimProp(SonyCode.BatteryLevel, PtpType.INT8, 77, writable = false),
         SimProp(SonyCode.StillImageSaveDestination, PtpType.UINT16, 0x0010, listOf(0x0001, 0x0010, 0x0011)),
         SimProp(SonyCode.ExposureBias, PtpType.INT16, 0, listOf(-1000L and 0xFFFF, -700L and 0xFFFF, -300L and 0xFFFF, 0, 300, 700, 1000)),
-    ) + if (!photoProps) emptyList() else listOf(
+    ) + (if (!photoProps) emptyList() else listOf(
         SimProp(SonyCode.ExposureProgram, PtpType.UINT16, 0x0001, listOf(0x0002, 0x0003, 0x0004, 0x0001, 0x8000)),
         SimProp(SonyCode.FocusMode, PtpType.UINT16, 0x0002, listOf(0x0002, 0x8005, 0x8004, 0x8006, 0x0001)),
         SimProp(SonyCode.FocusArea, PtpType.UINT16, 0x0001, listOf(0x0001, 0x0002, 0x0003, 0x0101, 0x0102, 0x0103)),
@@ -69,7 +73,17 @@ class SimulatedSonyCamera(
         SimProp(SonyCode.MeteringMode, PtpType.UINT16, 0x8001, listOf(0x8001, 0x8002, 0x8003, 0x8004, 0x8006)),
         SimProp(SonyCode.DRangeOptimize, PtpType.UINT8, 0x01, listOf(0x01, 0x1F, 0x11, 0x12, 0x13, 0x14, 0x15, 0x20)),
         SimProp(SonyCode.DriveMode, PtpType.UINT16, 0x0001, listOf(0x0001, 0x0002, 0x8015, 0x8012, 0x8004, 0x8003, 0x8337, 0x8018, 0x8019, 0x9999)),
-    ))
+    )) + (if (!recordingStateProp) emptyList() else listOf(
+        SimProp(SonyCode.MovieRecordingState, PtpType.UINT8, IDLE_VALUE, writable = false),
+    )) + (if (!videoProps) emptyList() else listOf(
+        SimProp(SonyCode.ExposureProgram, PtpType.UINT16, 0x8053, listOf(0x0002, 0x0003, 0x0004, 0x0001,
+            0x8050, 0x8051, 0x8052, 0x8053, 0x8084, 0x8085, 0x8086, 0x8087)),
+        SimProp(SonyCode.FocusMode, PtpType.UINT16, 0x8004, listOf(0x0002, 0x8004, 0x0001)),
+        SimProp(SonyCode.FileFormatMovie, PtpType.UINT8, 0x01, listOf(0x00, 0x01, 0x02)),
+        SimProp(SonyCode.RecordingSettingMovie, PtpType.UINT16, 0x0101, listOf(0x0101, 0x0102, 0x0201)),
+        SimProp(SonyCode.PictureProfile, PtpType.UINT8, 0x00, listOf(0x00, 0x01, 0x07, 0x0B)),
+        SimProp(SonyCode.AfTrackingSensitivity, PtpType.UINT8, 0x03, listOf(0x01, 0x02, 0x03, 0x04, 0x05)),
+    )))
 
     fun prop(code: Int): SimProp = props.first { it.code == code }
     var iso: Long get() = prop(SonyCode.Iso).current; set(v) { prop(SonyCode.Iso).current = v }
@@ -86,6 +100,12 @@ class SimulatedSonyCamera(
         return PtpRc.OK
     }
     @Volatile var recording = false
+        set(v) { field = v; props.firstOrNull { it.code == SonyCode.MovieRecordingState }?.current = if (v) REC_VALUE else IDLE_VALUE }
+    /** REC button semantics: false = level (2 starts, 1 stops, as libgphoto2 assumes); true = each press (2) toggles. */
+    @Volatile var movieButtonToggles = false
+
+    /** The REC button pressed on the camera body. */
+    fun cameraRec(on: Boolean) { recording = on }
     /** What the next shutter release produces. */
     @Volatile var produceRawPlusJpeg = true
     private var shotNo = 1
@@ -181,7 +201,9 @@ class SimulatedSonyCamera(
                 val v = ByteBuffer.wrap(data!!).order(ByteOrder.LITTLE_ENDIAN).short.toInt()
                 buttonCalls += p[0] to v
                 if (p[0] == SonyCode.ShutterButton && v == 1 && (saveDest and 0x0001L) != 0L) shoot()
-                if (p[0] == SonyCode.MovieButton) recording = v == 2
+                if (p[0] == SonyCode.MovieButton) {
+                    if (movieButtonToggles) { if (v == 2) recording = !recording } else recording = v == 2
+                }
             }
             PtpOp.GetObjectInfo -> {
                 val f = pending.peekFirst()
@@ -260,6 +282,8 @@ class SimulatedSonyCamera(
     override fun close() { running = false; runCatching { server.close() }; dropLink() }
 
     companion object {
+        const val IDLE_VALUE = 0x10L
+        const val REC_VALUE = 0x20L
         /** PTP InvalidDevicePropValue. */
         const val INVALID_VALUE = 0x201C
         private fun le32(i: DataInputStream) = Integer.reverseBytes(i.readInt())

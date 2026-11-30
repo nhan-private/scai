@@ -41,6 +41,11 @@ class CameraControlsController(
         .map { list -> list.filter { it.id.domain != ControlDomain.PHOTO } }
         .stateIn(scope, SharingStarted.Eagerly, emptyList())
 
+    /** Video controls (movie modes, video exposure/focus, recording settings). */
+    val videoControls: StateFlow<List<PhotoControl>> = store.properties
+        .map { PhotoControls.build(it, ControlsMode.VIDEO) }
+        .stateIn(scope, SharingStarted.Eagerly, emptyList())
+
     /** Photography controls built from the camera's current properties. */
     val photoControls: StateFlow<List<PhotoControl>> = store.properties
         .map { PhotoControls.build(it) }

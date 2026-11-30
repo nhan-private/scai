@@ -71,6 +71,9 @@ under *All* for every other camera property.
 | `PhotoControlsTest` (11) | Only reported settings, in order; ISO Auto as a toggle; ends of list; slider threshold; read-only reasons per exposure mode; disabled → inactive; Kelvin only with colour-temperature WB (no guessing when WB is unknown); step-only; drive grouping with nothing dropped or added; "not offered" only when determinable; Auto only for ISO/WB |
 | `PhotoControlsUiTest` (2) | Renders every setting from Sony property data (screenshot `build/screenshots/step4_photo_controls.png`); buttons call the right actions; disabled buttons do nothing |
 
+> **Update (STEP 5):** several Sony value labels inherited from 0.4.0 were corrected against
+> libgphoto2 (self-timer durations, exposure-mode and bracket labels); see VIDEO_CONTROLS.md §1.
+
 ## 4. Known limitations
 
 * **Value labels and tags for Sony PC Remote come from libgphoto2's tables**, not from Sony
