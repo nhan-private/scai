@@ -15,10 +15,12 @@
    ▼
  core/          Building blocks
    camera/      CameraSession interface, Capability, CameraProp, PropId (+ ControlDomain)
-   connection/  ConnectionManager: USB / Wi-Fi / BLE, permissions, reconnection, diagnostics
+   connection/  ConnectionManager (Android side) + ConnectionPolicy / ConnectionPermissions (pure rules:
+                duplicate prevention, backoff, failure diagnosis, permissions) — see CONNECTIVITY.md
    sony/        SonyPtpCamera (PC Remote), PtpCardSession (MTP), SonyCapabilityDetector, SonyProps
    remoteapi/   RemoteApiCamera (legacy Wi-Fi Camera Remote API), SSDP
-   ptp/         PTP containers/datasets, UsbPtpTransport, PtpIpTransport, PtpSession
+   ptp/         PTP containers/datasets, UsbPtpTransport (on the testable UsbPipes interface;
+                AndroidUsbPipes is the Android implementation), PtpIpTransport, PtpSession
    live/ analysis/  MonitorPipeline, FrameAnalyzer, LUTs, tone curves
    transfer/    TransferManager → VerifyingOutputStream → MediaWriter; TransferDatabase; FG service
    media/       LocalMediaRepository (Library)

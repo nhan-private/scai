@@ -150,7 +150,11 @@ private fun Dashboard(vm: AppViewModel) {
     val wifi by vm.graph.connection.wifi.collectAsState()
     val sum by vm.transferSummary.collectAsState()
     val status by vm.status.collectAsState()
+    val reconnects by vm.graph.connection.reconnectCount.collectAsState()
     val scope = rememberCoroutineScope()
+    val now by androidx.compose.runtime.produceState(System.currentTimeMillis(), link) {
+        while (true) { value = System.currentTimeMillis(); kotlinx.coroutines.delay(1000) }
+    }
     val color by animateColorAsState(when (link) {
         is LinkState.Connected -> ScaiColors.Good; is LinkState.Connecting, is LinkState.Reconnecting -> ScaiColors.Warn
         is LinkState.Failed -> ScaiColors.Rec; else -> ScaiColors.TextTertiary
@@ -164,7 +168,7 @@ private fun Dashboard(vm: AppViewModel) {
                     val (title, sub) = when (val l = link) {
                         is LinkState.Connected -> l.session.identity.displayName to "${kindLabel(l.session.kind)} · fw ${l.session.identity.firmware.ifBlank { "—" }}"
                         is LinkState.Connecting -> t("Connecting…") to t(l.step)
-                        is LinkState.Reconnecting -> t("Reconnecting (attempt %d)", l.attempt) to l.reason
+                        is LinkState.Reconnecting -> t("Reconnecting (attempt %d of %d)", l.attempt, app.scai.core.connection.ConnectionPolicy.MAX_RECONNECT_ATTEMPTS) to l.reason
                         is LinkState.Failed -> t(l.title) to t(l.message)
                         LinkState.Idle -> t("No camera connected") to t("Choose USB, Wi-Fi or Bluetooth below.")
                     }
@@ -183,6 +187,13 @@ private fun Dashboard(vm: AppViewModel) {
                     } else Metric(t("Link"), "USB", ScaiColors.TextPrimary)
                     Metric(t("Transfer"), if (sum.bytesPerSecond > 0) "${LocalMediaRepository.formatBytes(sum.bytesPerSecond)}/s" else "—", ScaiColors.Info)
                     status.batteryPercent?.let { Metric(t("Battery"), "$it%", if (it < 15) ScaiColors.Rec else ScaiColors.TextPrimary) }
+                }
+                Spacer(Modifier.height(10.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(18.dp)) {
+                    val up = ((now - l.sinceMillis) / 1000).coerceAtLeast(0)
+                    Metric(t("Connected for"), "%d:%02d:%02d".format(up / 3600, (up / 60) % 60, up % 60), ScaiColors.TextPrimary)
+                    Metric(t("Reconnects"), reconnects.toString(), if (reconnects > 0) ScaiColors.Warn else ScaiColors.TextPrimary)
+                    app.scai.core.compat.CameraDatabase.find(l.session.identity.model)?.let { Metric(t("Model"), it.name, ScaiColors.TextPrimary) }
                 }
                 Spacer(Modifier.height(14.dp))
                 GlassButton(t("Disconnect"), { scope.launch { vm.graph.connection.disconnect() } }, icon = Icons.Rounded.LinkOff, modifier = Modifier.fillMaxWidth())
@@ -240,18 +251,18 @@ private fun UsbSection(vm: AppViewModel) {
     if (!hasHost) UnavailableNote(t("This device does not report USB host support, so cameras cannot be connected by cable."))
     if (usb.isEmpty()) {
         GlassCard {
-            SettingRow(t("No Sony camera on USB"), t("Connect with a USB-C data cable. On the camera set the USB connection mode: \"PC Remote\" for control, shooting and direct transfer; \"MTP\" to import from the card; \"USB Streaming\" for video monitoring."), Icons.Rounded.Usb)
+            SettingRow(t("No Sony camera on USB"), t("Connect with a USB-C data cable. On the camera set MENU → Setup → USB → USB Connection Mode: \"Remote Shooting\" (\"PC Remote\" on older bodies) for control, shooting and direct transfer; \"MTP\" to import from the card; \"USB Streaming\" for video monitoring."), Icons.Rounded.Usb)
         }
     } else GlassCard {
         usb.forEachIndexed { i, d ->
             if (i > 0) Hairline()
-            SettingRow(d.productName, t(when (d.mode) {
-                UsbCameraMode.PC_REMOTE_OR_MTP -> "PTP device — PC Remote or MTP (detected on connect)"
-                UsbCameraMode.USB_STREAMING -> "USB Streaming (UVC) — use as video source in Monitor"
-                UsbCameraMode.MASS_STORAGE -> "Mass storage — switch the camera to MTP to import"
-                UsbCameraMode.UNKNOWN -> "Unknown USB mode"
-            }), Icons.Rounded.Usb) {
+            SettingRow(d.knownModel ?: d.productName, listOfNotNull(
+                d.productName.takeIf { d.knownModel != null && it != d.knownModel },
+                "%04X:%04X".format(d.vendorId, d.productId),
+                t(app.scai.core.connection.ConnectionPolicy.modeLabel(d.mode)),
+            ).joinToString(" · "), Icons.Rounded.Usb) {
                 when {
+                    d.inUse -> StatusPill(t("Connected"), ScaiColors.Good)
                     d.mode == UsbCameraMode.USB_STREAMING -> StatusPill(t("Video"), ScaiColors.Info)
                     d.mode != UsbCameraMode.PC_REMOTE_OR_MTP -> {}
                     !d.hasPermission -> GlassButton(t("Allow USB access"), { vm.graph.connection.usbDevice(d.deviceName)?.let { vm.graph.connection.requestUsbPermission(it) } })
@@ -277,8 +288,7 @@ private fun WifiSection(vm: AppViewModel) {
     var manualIp by rememberSaveable { mutableStateOf(settings.lastWifiHost ?: "192.168.122.1") }
     var ssid by rememberSaveable { mutableStateOf("") }
     var pass by rememberSaveable { mutableStateOf("") }
-    val perms = if (Build.VERSION.SDK_INT >= 33) arrayOf(Manifest.permission.NEARBY_WIFI_DEVICES, Manifest.permission.ACCESS_FINE_LOCATION).filter { it == Manifest.permission.NEARBY_WIFI_DEVICES }.toTypedArray()
-    else arrayOf(Manifest.permission.ACCESS_FINE_LOCATION)
+    val perms = app.scai.core.connection.ConnectionPermissions.wifi(Build.VERSION.SDK_INT).toTypedArray()
     val launcher = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { scope.launch { vm.graph.connection.discoverWifi() } }
 
     SectionHeader(t("Current network"))
@@ -294,7 +304,7 @@ private fun WifiSection(vm: AppViewModel) {
         }, icon = Icons.Rounded.WifiFind, enabled = !searching)
     })
     GlassCard {
-        if (found.isEmpty()) SettingRow(t("No cameras found yet"), t("On the camera start \"Ctrl w/ Smartphone\" (older models) or \"PC Remote\" over Wi-Fi, join its network, then search."), Icons.Rounded.Search)
+        if (found.isEmpty()) SettingRow(t("No cameras found yet"), t("FX30 and other recent bodies: MENU → Network → Cnct./Remote Sht. → Remote Shoot Function → Remote Shooting On (Access Authen. Off), join the camera's Wi-Fi Direct network or the same access point, then search. Older bodies: \"Ctrl w/ Smartphone\"."), Icons.Rounded.Search)
         found.forEachIndexed { i, c ->
             if (i > 0) Hairline()
             SettingRow(c.modelName.ifBlank { c.friendlyName }, "${c.host} · " + listOfNotNull("Remote API".takeIf { c.remoteApiBase != null }, "PC Remote (PTP/IP)".takeIf { c.ptpIp }).joinToString(" + "), Icons.Rounded.CameraAlt) {
@@ -325,7 +335,7 @@ private fun WifiSection(vm: AppViewModel) {
         }
     }
     Spacer(Modifier.height(8.dp))
-    UnavailableNote(t("Newer cameras (2020+) with \"Access Authentication\" enabled only accept Sony's licensed SDK over Wi-Fi. Turn access authentication off for PC Remote over Wi-Fi, or use USB."))
+    UnavailableNote(t("Recent cameras such as the FX30 ship with \"Access Authen.\" On, which uses an encrypted (SSH) connection that only Sony's own software can open. For Wi-Fi remote shooting with SCAI set MENU → Network → Network Option → Access Authen. Settings → Access Authen. Off and pair once (Remote Shoot Function → Pairing). The link is then unencrypted, so use it only on a network you trust, or use USB."))
 }
 
 @Composable
@@ -349,11 +359,11 @@ private fun BleSection(vm: AppViewModel) {
     val found by ble.found.collectAsState()
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
-    val perms = if (Build.VERSION.SDK_INT >= 31) arrayOf(Manifest.permission.BLUETOOTH_SCAN, Manifest.permission.BLUETOOTH_CONNECT) else arrayOf(Manifest.permission.ACCESS_FINE_LOCATION)
+    val perms = app.scai.core.connection.ConnectionPermissions.bluetooth(Build.VERSION.SDK_INT).toTypedArray()
     val launcher = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { r -> if (r.values.all { it }) ble.startScan() else vm.toast("Bluetooth permission is needed to find the camera.") }
 
     if (!ble.isAvailable) { Spacer(Modifier.height(12.dp)); UnavailableNote(t("This device has no Bluetooth LE.")); return }
-    SectionHeader(t("Bluetooth remote"), trailing = {
+    SectionHeader(t("Bluetooth remote (experimental)"), trailing = {
         GlassButton(if (st.state == BleState.SCANNING) t("Stop") else t("Scan"), {
             if (st.state == BleState.SCANNING) ble.stopScan()
             else if (!ble.isEnabled) vm.toast("Turn on Bluetooth first.")
@@ -362,7 +372,7 @@ private fun BleSection(vm: AppViewModel) {
     })
     st.message?.let { UnavailableNote(t(it)); Spacer(Modifier.height(6.dp)) }
     GlassCard {
-        if (found.isEmpty()) SettingRow(t("No cameras found"), t("On the camera: Network → Bluetooth → Pairing, and turn on \"Bluetooth Rmt Ctrl\"."), Icons.Rounded.Bluetooth)
+        if (found.isEmpty()) SettingRow(t("No cameras found"), t("On the camera: MENU → Network → Bluetooth → Bluetooth Function On, Bluetooth Rmt Ctrl On, then Pairing."), Icons.Rounded.Bluetooth)
         found.forEachIndexed { i, c ->
             if (i > 0) Hairline()
             val connected = st.device?.address == c.address && st.state == BleState.READY
@@ -400,7 +410,7 @@ private fun BleSection(vm: AppViewModel) {
         }
     }
     Spacer(Modifier.height(8.dp))
-    UnavailableNote(t("Bluetooth can release the shutter, start/stop recording and drive focus/zoom. It cannot carry live view or images; use Wi-Fi or USB for those."))
+    UnavailableNote(t("Experimental: Sony does not publish its Bluetooth remote-commander protocol; SCAI uses the community-documented commands, which are not yet verified on every camera. Bluetooth is a remote button only (shutter, record, AF, focus/zoom). It carries no live view, images or settings; use USB or Wi-Fi for those."))
 }
 
 // ------------------------------------------------------------------------------ Info: diagnostics + compatibility

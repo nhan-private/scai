@@ -90,8 +90,13 @@ class PtpCardSession(
         var errors = 0
         while (scope.isActive && !closed) {
             delay(3000)
-            if (!autoImportEnabled()) continue
             try {
+                if (!autoImportEnabled()) {
+                    // Heartbeat: detect a lost link even when nothing is being imported.
+                    session.exclusive { storageIds() }
+                    errors = 0
+                    continue
+                }
                 val now = session.exclusive { allHandles() }
                 val added = now.filter { it !in knownHandles }
                 knownHandles = now.toSet()

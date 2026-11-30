@@ -41,13 +41,16 @@ data class BleRemoteStatus(
 )
 
 /**
- * Sony Bluetooth LE remote ("Bluetooth Rmt Ctrl" on the camera; a7 III generation and newer,
- * ZV and recent RX models). Provides shutter, half-press AF, record toggle and focus/zoom drive.
- * Bluetooth cannot carry live view or images; use Wi-Fi or USB for those.
+ * EXPERIMENTAL Sony Bluetooth LE remote. Sony documents that cameras such as the FX30 accept a
+ * "Bluetooth compatible remote commander" (MENU → Network → Bluetooth → Bluetooth Function On,
+ * Bluetooth Rmt Ctrl On, Pairing), but does not publish the commander protocol. The GATT
+ * service (8000FF00-FF00-FFFF-FFFF-FFFFFFFFFFFF, command FF01, notify FF02) and command bytes
+ * used here come from public community reverse-engineering of Sony's remote commanders, so every
+ * command is unverified until tested on the camera. Bluetooth carries no live view, images or
+ * settings; it is a remote button only.
  *
- * Protocol details are from public reverse-engineering of Sony's remote service (service
- * 8000FF00-FF00-FFFF-FFFF-FFFFFFFFFFFF, command characteristic FF01, notify FF02). The camera
- * must be put into pairing mode from its own Bluetooth menu the first time.
+ * Not used: the Wi-Fi credential "handoff" (service 8000CC00) is a smartphone-app mechanism that
+ * Sony does not document for remote commanders, so SCAI does not rely on it.
  */
 @SuppressLint("MissingPermission")
 class SonyBleRemote(private val context: Context) {
@@ -186,7 +189,8 @@ class SonyBleRemote(private val context: Context) {
         val ok = withTimeoutOrNull(15_000) { servicesReady!!.await() } ?: false
         _status.value = if (ok) _status.value.copy(state = BleState.READY, message = null, device = cam.copy(bonded = true))
         else _status.value.copy(state = BleState.ERROR, message = "This camera does not expose the Sony remote service. Enable \"Bluetooth Rmt Ctrl\" on the camera.")
-        if (ok) readWifiCredentials()
+        // Wi-Fi handoff (readWifiCredentials) is intentionally not used; see class documentation.
+        ScaiLog.i(TAG, if (ok) "Bluetooth remote ready (${cam.name})" else "Bluetooth remote service not found on ${cam.name}")
         return ok
     }
 
@@ -202,7 +206,7 @@ class SonyBleRemote(private val context: Context) {
         val d = CompletableDeferred<Boolean>()
         pendingWrite = d
         val started = if (Build.VERSION.SDK_INT >= 33) {
-            g.writeCharacteristic(c, bytes, BluetoothGattCharacteristic.WRITE_TYPE_DEFAULT) == BluetoothGatt.GATT_SUCCESS
+            g.writeCharacteristic(c, bytes, BluetoothGattCharacteristic.WRITE_TYPE_DEFAULT) == android.bluetooth.BluetoothStatusCodes.SUCCESS
         } else @Suppress("DEPRECATION") { c.value = bytes; c.writeType = BluetoothGattCharacteristic.WRITE_TYPE_DEFAULT; g.writeCharacteristic(c) }
         if (!started) return false
         withTimeoutOrNull(2000) { d.await() } ?: false

@@ -48,7 +48,7 @@ by the camera · Unsupported by Android or the protocol.**
 | α6700 | ILCE-6700 | 2023 | Creators | USB PC Remote, USB MTP, USB Streaming, Wi-Fi PTP/IP, BLE remote, HDMI |
 | FX2 | ILME-FX2 | 2025 | Creators | USB PC Remote, USB MTP, USB Streaming, Wi-Fi PTP/IP, BLE remote, HDMI |
 | FX3 | ILME-FX3 | 2021 | Creators | USB PC Remote, USB MTP, USB Streaming, Wi-Fi PTP/IP, BLE remote, HDMI |
-| FX30 | ILME-FX30 | 2022 | Creators | USB PC Remote, USB MTP, USB Streaming, Wi-Fi PTP/IP, BLE remote, HDMI |
+| FX30 | ILME-FX30 | 2022 | Creators | USB PC Remote ("Remote Shooting"), USB MTP, USB Streaming, Wi-Fi PTP/IP (Access Authen. Off only), BLE remote (experimental), HDMI — settings and sources in [CONNECTIVITY.md](CONNECTIVITY.md) |
 | FX6 | ILME-FX6V | 2020 | Creators | USB MTP, HDMI |
 | FR7 (PTZ) | ILME-FR7 | 2022 | Creators | HDMI |
 | ZV-E1 | ZV-E1 | 2023 | Creators | USB PC Remote, USB MTP, USB Streaming, Wi-Fi PTP/IP, BLE remote, HDMI |

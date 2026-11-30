@@ -169,6 +169,7 @@ class PtpIpTransport private constructor(
         ): PtpIpTransport {
             val cmd = socketFactory.createSocket()
             cmd.tcpNoDelay = true
+            cmd.keepAlive = true // detect a vanished camera network on idle links
             cmd.connect(InetSocketAddress(host, port), timeoutMs)
             // Pairing may require confirmation on the camera screen; allow time for that.
             cmd.soTimeout = 60_000
@@ -197,6 +198,7 @@ class PtpIpTransport private constructor(
 
             val evt = socketFactory.createSocket()
             evt.tcpNoDelay = true
+            evt.keepAlive = true
             evt.connect(InetSocketAddress(host, port), timeoutMs)
             val er = ByteBuffer.allocate(12).order(ByteOrder.LITTLE_ENDIAN).putInt(12).putInt(TYPE_INIT_EVENT_REQUEST).putInt(connNo.toInt())
             evt.getOutputStream().apply { write(er.array()); flush() }

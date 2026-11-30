@@ -42,28 +42,48 @@ class SimulatedSonyCamera(private val twoEnumLists: Boolean = false) : AutoClose
     val liveJpeg: ByteArray = fakeJpeg(3000)
     @Volatile private var running = true
 
+    /** When set, the PTP/IP handshake is refused with this InitFail reason (e.g. authentication required). */
+    @Volatile var rejectInitReason: Int? = null
+    /** Number of completed PTP/IP handshakes (each reconnection adds one). */
+    @Volatile var connections = 0
+    private val live = CopyOnWriteArrayList<Socket>()
+
     init {
         thread(isDaemon = true, name = "sim-accept") {
-            runCatching {
-                val cmd = server.accept()
-                val cin = DataInputStream(cmd.getInputStream()); val cout = cmd.getOutputStream()
-                // Init Command Request
-                val len = le32(cin); val type = le32(cin)
-                check(type == 1) { "expected init command request" }
-                cin.skipBytes(len - 8)
-                val name = "ILCE-7M4\u0000".toByteArray(Charsets.UTF_16LE)
-                val ack = ByteBuffer.allocate(8 + 4 + 16 + name.size + 4).order(ByteOrder.LITTLE_ENDIAN)
-                ack.putInt(ack.capacity()).putInt(2).putInt(1).put(ByteArray(16)).put(name).putInt(0x00010000)
-                cout.write(ack.array()); cout.flush()
-                val evt = server.accept()
-                val ein = DataInputStream(evt.getInputStream())
-                val elen = le32(ein); le32(ein); ein.skipBytes(elen - 8)
-                evt.getOutputStream().apply { write(ByteBuffer.allocate(8).order(ByteOrder.LITTLE_ENDIAN).putInt(8).putInt(4).array()); flush() }
-                serve(cin, cout)
-                evt.close(); cmd.close()
+            while (running) {
+                val cmd = runCatching { server.accept() }.getOrNull() ?: break
+                runCatching { session(cmd) }
+                live.forEach { runCatching { it.close() } }; live.clear()
             }
         }
     }
+
+    private fun session(cmd: Socket) {
+        live += cmd
+        val cin = DataInputStream(cmd.getInputStream()); val cout = cmd.getOutputStream()
+        // Init Command Request
+        val len = le32(cin); val type = le32(cin)
+        check(type == 1) { "expected init command request" }
+        cin.skipBytes(len - 8)
+        rejectInitReason?.let { reason ->
+            cout.write(ByteBuffer.allocate(12).order(ByteOrder.LITTLE_ENDIAN).putInt(12).putInt(5).putInt(reason).array()); cout.flush()
+            return
+        }
+        val name = "ILCE-7M4\u0000".toByteArray(Charsets.UTF_16LE)
+        val ack = ByteBuffer.allocate(8 + 4 + 16 + name.size + 4).order(ByteOrder.LITTLE_ENDIAN)
+        ack.putInt(ack.capacity()).putInt(2).putInt(1).put(ByteArray(16)).put(name).putInt(0x00010000)
+        cout.write(ack.array()); cout.flush()
+        val evt = server.accept()
+        live += evt
+        val ein = DataInputStream(evt.getInputStream())
+        val elen = le32(ein); le32(ein); ein.skipBytes(elen - 8)
+        evt.getOutputStream().apply { write(ByteBuffer.allocate(8).order(ByteOrder.LITTLE_ENDIAN).putInt(8).putInt(4).array()); flush() }
+        connections++
+        serve(cin, cout)
+    }
+
+    /** Simulates the camera vanishing (power off, out of Wi-Fi range): the active link is cut. */
+    fun dropLink() { live.forEach { runCatching { it.close() } } }
 
     private fun serve(cin: DataInputStream, out: OutputStream) {
         while (running) {
@@ -174,7 +194,7 @@ class SimulatedSonyCamera(private val twoEnumLists: Boolean = false) : AutoClose
         out.write(b.array()); out.flush()
     }
 
-    override fun close() { running = false; runCatching { server.close() } }
+    override fun close() { running = false; runCatching { server.close() }; dropLink() }
 
     companion object {
         private fun le32(i: DataInputStream) = Integer.reverseBytes(i.readInt())

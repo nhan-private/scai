@@ -119,7 +119,8 @@ object Vi {
         "Camera" to "Máy ảnh", "Lens" to "Ống kính", "Captured" to "Thời điểm chụp", "Shutter" to "Màn trập", "Exposure comp." to "Bù sáng",
         "Focal length" to "Tiêu cự", "Pixels" to "Điểm ảnh", "Transferred from" to "Truyền từ", "Note" to "Ghi chú",
         // Connect
-        "Connecting…" to "Đang kết nối…", "Reconnecting (attempt %d)" to "Đang kết nối lại (lần %d)", "No camera connected" to "Chưa kết nối máy ảnh",
+        "Connecting…" to "Đang kết nối…", "Reconnecting (attempt %d of %d)" to "Đang kết nối lại (lần %d/%d)", "Connected for" to "Thời gian kết nối", "Connected" to "Đã kết nối", "Reconnects" to "Kết nối lại", "Model" to "Mẫu máy",
+        "Bluetooth remote (experimental)" to "Điều khiển Bluetooth (thử nghiệm)", "Reconnecting (attempt %d)" to "Đang kết nối lại (lần %d)", "No camera connected" to "Chưa kết nối máy ảnh",
         "Choose USB, Wi-Fi or Bluetooth below." to "Chọn USB, Wi-Fi hoặc Bluetooth bên dưới.", "Signal" to "Tín hiệu", "Link" to "Liên kết",
         "Quality" to "Chất lượng", "Transfer" to "Truyền", "Battery" to "Pin", "Excellent" to "Rất tốt", "Good" to "Tốt", "Fair" to "Khá", "Poor" to "Yếu", "Unknown" to "Chưa rõ",
         "USB-C" to "USB-C", "Allow USB access" to "Cho phép truy cập USB", "No Sony camera on USB" to "Chưa có máy ảnh Sony qua USB",

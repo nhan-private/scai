@@ -6,25 +6,48 @@ import android.hardware.usb.UsbDeviceConnection
 import android.hardware.usb.UsbEndpoint
 import android.hardware.usb.UsbInterface
 import android.hardware.usb.UsbManager
+import app.scai.core.log.ScaiLog
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 
 /**
- * PTP over USB (PIMA 15740 "Still Image" class, bulk-only transport).
- * Implemented directly on [UsbDeviceConnection] because Android's MtpDevice API cannot send
- * vendor operations, which Sony's remote-control protocol requires.
+ * The raw USB pipes of a PTP ("Still Image") interface. Implemented over Android's
+ * [UsbDeviceConnection] by [AndroidUsbPipes]; tests supply a scripted implementation so the PTP
+ * framing logic in [UsbPtpTransport] is verified without hardware.
+ * All methods return the number of bytes transferred, or a negative value on error/timeout,
+ * exactly like [UsbDeviceConnection].
  */
-class UsbPtpTransport private constructor(
-    private val device: UsbDevice,
-    private val connection: UsbDeviceConnection,
-    private val intf: UsbInterface,
-    private val epIn: UsbEndpoint,
-    private val epOut: UsbEndpoint,
-    private val epEvent: UsbEndpoint?,
-) : PtpTransport {
+interface UsbPipes {
+    val description: String
+    /** wMaxPacketSize of the bulk-in endpoint (512 on USB 2.0 high speed, 1024 on SuperSpeed). */
+    val inPacketSize: Int
+    val outPacketSize: Int
+    val hasInterruptIn: Boolean
+    /** PTP interface number (wIndex of class-specific requests). */
+    val interfaceNumber: Int
+    fun bulkIn(buf: ByteArray, length: Int, timeoutMs: Int): Int
+    fun bulkOut(buf: ByteArray, offset: Int, length: Int, timeoutMs: Int): Int
+    fun interruptIn(buf: ByteArray, length: Int, timeoutMs: Int): Int
+    fun control(requestType: Int, request: Int, value: Int, index: Int, buf: ByteArray?, length: Int, timeoutMs: Int): Int
+    fun close()
+}
 
-    override val description: String =
-        "USB %04X:%04X %s".format(device.vendorId, device.productId, device.productName ?: "")
+/**
+ * PTP over USB (PIMA 15740 / USB Still Image Capture Device Definition 1.0, bulk-only transport).
+ * Implemented directly on USB pipes because Android's MtpDevice API cannot send vendor
+ * operations, which Sony's remote-control protocol requires.
+ *
+ * Robustness rules (all from the USB Still Image class definition):
+ *  - a data phase ends when the announced length is reached, or for an unknown length
+ *    (0xFFFFFFFF, objects ≥ 4 GB) with a short packet / zero-length packet;
+ *  - zero-length packets left over from a previous data phase are skipped;
+ *  - a response whose transaction id belongs to an earlier transaction is discarded;
+ *  - after a failed/timed-out transaction the device is resynchronised with the class requests
+ *    Cancel (0x64) and Get Device Status (0x67), so the next transaction does not read stale data.
+ */
+class UsbPtpTransport(private val pipes: UsbPipes) : PtpTransport {
+
+    override val description: String get() = pipes.description
 
     @Volatile private var open = true
     override val isOpen: Boolean get() = open
@@ -32,47 +55,71 @@ class UsbPtpTransport private constructor(
     private var tid = 1
     private val inBuf = ByteArray(IN_CHUNK)
     private val evBuf = ByteArray(64)
-    private val packetSize = epIn.maxPacketSize.coerceAtLeast(64)
+    private val packetSize = pipes.inPacketSize.coerceAtLeast(64)
 
     override fun resetTransactions() { tid = 1 }
 
     override fun transaction(op: Int, params: LongArray, dataOut: ByteArray?, sink: PtpDataSink?, timeoutMs: Int): PtpResponse {
         check(open) { "USB transport closed" }
         val id = if (op == PtpOp.OpenSession) 0 else tid++
+        try {
+            return exchange(op, id, params, dataOut, sink, timeoutMs)
+        } catch (e: PtpException) {
+            if (open) recover(id, op)
+            throw e
+        }
+    }
+
+    private fun exchange(op: Int, id: Int, params: LongArray, dataOut: ByteArray?, sink: PtpDataSink?, timeoutMs: Int): PtpResponse {
         writeContainer(PtpContainer.COMMAND, op, id, params, null)
         if (dataOut != null) writeContainer(PtpContainer.DATA, op, id, LongArray(0), dataOut)
 
-        // Read first container: either DATA followed by RESPONSE, or RESPONSE directly.
-        var n = readNonEmpty(timeoutMs)
-        var type = u16(inBuf, 4)
-        if (type == PtpContainer.DATA) {
-            val containerLen = u32(inBuf, 0)
-            val unknownLength = containerLen == 0xFFFFFFFFL
-            val payloadTotal = if (unknownLength) -1L else containerLen - PtpContainer.HEADER
-            sink?.begin(payloadTotal)
-            val firstPayload = n - PtpContainer.HEADER
-            if (firstPayload > 0) sink?.write(inBuf, PtpContainer.HEADER, firstPayload)
-            var received = firstPayload.toLong()
-            var lastWasShort = n % packetSize != 0
-            while (if (unknownLength) !lastWasShort else received < payloadTotal) {
-                val want = if (unknownLength) IN_CHUNK else minOf(IN_CHUNK.toLong(), payloadTotal - received).toInt().let { roundUp(it) }
-                val r = connection.bulkTransfer(epIn, inBuf, want, timeoutMs)
-                if (r < 0) throw PtpException("USB read failed during data phase of 0x%04X after %d bytes".format(op, received))
-                if (r == 0) { if (unknownLength) break else continue }
-                sink?.write(inBuf, 0, r)
-                received += r
-                lastWasShort = r % packetSize != 0
+        var stale = 0
+        while (true) {
+            // First container: DATA (followed by RESPONSE) or RESPONSE directly.
+            var n = readNonEmpty(timeoutMs)
+            var type = u16(inBuf, 4)
+            if (type == PtpContainer.DATA) {
+                readDataPhase(op, n, sink, timeoutMs)
+                n = readNonEmpty(timeoutMs)
+                type = u16(inBuf, 4)
             }
-            n = readNonEmpty(timeoutMs)
-            type = u16(inBuf, 4)
+            if (type == PtpContainer.EVENT) continue // some devices echo events on bulk-in; ignore
+            if (type != PtpContainer.RESPONSE) throw PtpException("Expected response container, got type $type for op 0x%04X".format(op))
+            val len = u32(inBuf, 0).toInt().coerceAtMost(n)
+            val code = u16(inBuf, 6)
+            val rtid = u32(inBuf, 8).toInt()
+            if (rtid != id && id != 0 && rtid < id && stale++ < MAX_STALE_RESPONSES) {
+                ScaiLog.w(TAG, "Discarding stale response 0x%04X for transaction %d (expected %d)".format(code, rtid, id))
+                continue
+            }
+            val nParams = ((len - PtpContainer.HEADER) / 4).coerceIn(0, 5)
+            val p = LongArray(nParams) { u32(inBuf, PtpContainer.HEADER + it * 4) }
+            return PtpResponse(code, rtid, p)
         }
-        if (type != PtpContainer.RESPONSE) throw PtpException("Expected response container, got type $type for op 0x%04X".format(op))
-        val len = u32(inBuf, 0).toInt().coerceAtMost(n)
-        val code = u16(inBuf, 6)
-        val rtid = u32(inBuf, 8).toInt()
-        val nParams = ((len - PtpContainer.HEADER) / 4).coerceIn(0, 5)
-        val p = LongArray(nParams) { u32(inBuf, PtpContainer.HEADER + it * 4) }
-        return PtpResponse(code, rtid, p)
+    }
+
+    private fun readDataPhase(op: Int, firstRead: Int, sink: PtpDataSink?, timeoutMs: Int) {
+        val containerLen = u32(inBuf, 0)
+        val unknownLength = containerLen == 0xFFFFFFFFL
+        val payloadTotal = if (unknownLength) -1L else containerLen - PtpContainer.HEADER
+        sink?.begin(payloadTotal)
+        val firstPayload = if (unknownLength) firstRead - PtpContainer.HEADER
+        else minOf((firstRead - PtpContainer.HEADER).toLong(), payloadTotal).toInt()
+        if (firstPayload > 0) sink?.write(inBuf, PtpContainer.HEADER, firstPayload)
+        var received = firstPayload.toLong()
+        var lastWasShort = firstRead % packetSize != 0
+        // Known length: stop at the announced size. Unknown length: stop at a short packet.
+        while (if (unknownLength) !lastWasShort else received < payloadTotal) {
+            val want = if (unknownLength) IN_CHUNK else roundUp(minOf(IN_CHUNK.toLong(), payloadTotal - received).toInt())
+            val r = pipes.bulkIn(inBuf, want, timeoutMs)
+            if (r < 0) throw PtpException("USB read failed during data phase of 0x%04X after %d bytes".format(op, received))
+            if (r == 0) { if (unknownLength) break else continue }
+            val use = if (unknownLength) r else minOf(r.toLong(), payloadTotal - received).toInt()
+            sink?.write(inBuf, 0, use)
+            received += use
+            lastWasShort = r % packetSize != 0
+        }
     }
 
     private fun roundUp(n: Int): Int {
@@ -84,7 +131,7 @@ class UsbPtpTransport private constructor(
     /** Reads a container, skipping zero-length packets that terminate a previous data phase. */
     private fun readNonEmpty(timeoutMs: Int): Int {
         repeat(4) {
-            val n = connection.bulkTransfer(epIn, inBuf, IN_CHUNK, timeoutMs)
+            val n = pipes.bulkIn(inBuf, IN_CHUNK, timeoutMs)
             if (n < 0) throw PtpException("USB read timed out or failed")
             if (n >= PtpContainer.HEADER) return n
         }
@@ -94,35 +141,46 @@ class UsbPtpTransport private constructor(
     private fun writeContainer(type: Int, code: Int, id: Int, params: LongArray, payload: ByteArray?) {
         val payloadLen = payload?.size ?: (params.size * 4)
         val total = PtpContainer.HEADER + payloadLen
-        val bb = ByteBuffer.allocate(PtpContainer.HEADER + (if (payload == null) params.size * 4 else 0)).order(ByteOrder.LITTLE_ENDIAN)
-        bb.putInt(total).putShort(type.toShort()).putShort(code.toShort()).putInt(id)
-        if (payload == null) params.forEach { bb.putInt(it.toInt()) }
-        val header = bb.array()
-        if (payload == null) {
-            bulkOut(header, header.size)
-        } else {
-            val all = ByteArray(total)
-            System.arraycopy(header, 0, all, 0, PtpContainer.HEADER)
-            System.arraycopy(payload, 0, all, PtpContainer.HEADER, payload.size)
-            bulkOut(all, all.size)
-        }
-        if (total % epOut.maxPacketSize == 0) connection.bulkTransfer(epOut, ByteArray(0), 0, 1000)
-    }
-
-    private fun bulkOut(buf: ByteArray, len: Int) {
+        val all = ByteBuffer.allocate(total).order(ByteOrder.LITTLE_ENDIAN)
+        all.putInt(total).putShort(type.toShort()).putShort(code.toShort()).putInt(id)
+        if (payload == null) params.forEach { all.putInt(it.toInt()) } else all.put(payload)
+        val bytes = all.array()
         var off = 0
-        while (off < len) {
-            val chunk = minOf(OUT_CHUNK, len - off)
-            val r = connection.bulkTransfer(epOut, buf, off, chunk, 5000)
+        while (off < total) {
+            val r = pipes.bulkOut(bytes, off, minOf(OUT_CHUNK, total - off), 5000)
             if (r < 0) throw PtpException("USB write failed")
             off += r
+        }
+        // A transfer that is an exact multiple of the packet size is terminated with a ZLP.
+        if (total % pipes.outPacketSize.coerceAtLeast(1) == 0) pipes.bulkOut(ByteArray(0), 0, 0, 1000)
+    }
+
+    /**
+     * Resynchronises the device after a failed transaction: Cancel Request for [id], drain
+     * bulk-in, then poll Get Device Status until the device reports OK (or give up after ~2 s).
+     */
+    private fun recover(id: Int, op: Int) {
+        runCatching {
+            ScaiLog.w(TAG, "Resynchronising USB after failed op 0x%04X (transaction %d)".format(op, id))
+            val cancel = ByteBuffer.allocate(6).order(ByteOrder.LITTLE_ENDIAN).putShort(CANCEL_CODE.toShort()).putInt(id).array()
+            pipes.control(REQ_TYPE_CLASS_OUT, REQ_CANCEL, 0, pipes.interfaceNumber, cancel, cancel.size, 1000)
+            val drain = ByteArray(IN_CHUNK)
+            for (i in 0 until 16) if (pipes.bulkIn(drain, drain.size, 50) <= 0) break
+            val status = ByteArray(32)
+            val deadline = System.currentTimeMillis() + 2000
+            while (System.currentTimeMillis() < deadline) {
+                val n = pipes.control(REQ_TYPE_CLASS_IN, REQ_GET_DEVICE_STATUS, 0, pipes.interfaceNumber, status, status.size, 500)
+                if (n >= 4 && u16(status, 2) == PtpRc.OK) { ScaiLog.i(TAG, "USB device ready after resync"); return@runCatching }
+                if (n < 0) break // device does not implement the request; nothing more to do
+                Thread.sleep(50)
+            }
+            ScaiLog.w(TAG, "USB device did not report ready after resync")
         }
     }
 
     override fun pollEvent(timeoutMs: Int): PtpEventData? {
-        val ep = epEvent ?: return null
-        if (!open) return null
-        val n = connection.bulkTransfer(ep, evBuf, evBuf.size, timeoutMs)
+        if (!open || !pipes.hasInterruptIn) return null
+        val n = pipes.interruptIn(evBuf, evBuf.size, timeoutMs)
         if (n < PtpContainer.HEADER) return null
         if (u16(evBuf, 4) != PtpContainer.EVENT) return null
         val code = u16(evBuf, 6)
@@ -134,14 +192,22 @@ class UsbPtpTransport private constructor(
     override fun close() {
         if (!open) return
         open = false
-        runCatching { connection.releaseInterface(intf) }
-        runCatching { connection.close() }
+        runCatching { pipes.close() }
     }
 
     companion object {
-        private const val IN_CHUNK = 512 * 1024
+        private const val TAG = "UsbPtp"
+        internal const val IN_CHUNK = 512 * 1024
         private const val OUT_CHUNK = 256 * 1024
+        private const val MAX_STALE_RESPONSES = 3
         const val SONY_VENDOR_ID = 0x054C
+
+        // USB Still Image Capture Device Definition 1.0, class-specific requests.
+        const val REQ_CANCEL = 0x64
+        const val REQ_GET_DEVICE_STATUS = 0x67
+        const val REQ_TYPE_CLASS_OUT = 0x21 // host-to-device, class, interface
+        const val REQ_TYPE_CLASS_IN = 0xA1  // device-to-host, class, interface
+        const val CANCEL_CODE = 0x4001
 
         private fun u16(b: ByteArray, o: Int) = (b[o].toInt() and 0xFF) or ((b[o + 1].toInt() and 0xFF) shl 8)
         private fun u32(b: ByteArray, o: Int): Long =
@@ -179,8 +245,42 @@ class UsbPtpTransport private constructor(
             return bin && bout
         }
 
-        fun open(usbManager: UsbManager, device: UsbDevice): UsbPtpTransport {
-            val intf = findPtpInterface(device) ?: throw PtpException("No PTP interface on ${device.deviceName}")
+        fun open(usbManager: UsbManager, device: UsbDevice): UsbPtpTransport =
+            UsbPtpTransport(AndroidUsbPipes.open(usbManager, device))
+    }
+}
+
+/** [UsbPipes] over Android's USB host API. */
+class AndroidUsbPipes private constructor(
+    device: UsbDevice,
+    private val connection: UsbDeviceConnection,
+    private val intf: UsbInterface,
+    private val epIn: UsbEndpoint,
+    private val epOut: UsbEndpoint,
+    private val epEvent: UsbEndpoint?,
+) : UsbPipes {
+    override val description: String =
+        "USB %04X:%04X %s".format(device.vendorId, device.productId, device.productName ?: "")
+    override val inPacketSize: Int = epIn.maxPacketSize
+    override val outPacketSize: Int = epOut.maxPacketSize
+    override val hasInterruptIn: Boolean = epEvent != null
+    override val interfaceNumber: Int = intf.id
+
+    override fun bulkIn(buf: ByteArray, length: Int, timeoutMs: Int) = connection.bulkTransfer(epIn, buf, length, timeoutMs)
+    override fun bulkOut(buf: ByteArray, offset: Int, length: Int, timeoutMs: Int) = connection.bulkTransfer(epOut, buf, offset, length, timeoutMs)
+    // Linux usbfs accepts interrupt endpoints for "bulk" URBs; this is how Android apps read them synchronously.
+    override fun interruptIn(buf: ByteArray, length: Int, timeoutMs: Int) = epEvent?.let { connection.bulkTransfer(it, buf, length, timeoutMs) } ?: -1
+    override fun control(requestType: Int, request: Int, value: Int, index: Int, buf: ByteArray?, length: Int, timeoutMs: Int) =
+        connection.controlTransfer(requestType, request, value, index, buf, length, timeoutMs)
+
+    override fun close() {
+        runCatching { connection.releaseInterface(intf) }
+        runCatching { connection.close() }
+    }
+
+    companion object {
+        fun open(usbManager: UsbManager, device: UsbDevice): AndroidUsbPipes {
+            val intf = UsbPtpTransport.findPtpInterface(device) ?: throw PtpException("No PTP interface on ${device.deviceName}")
             var epIn: UsbEndpoint? = null
             var epOut: UsbEndpoint? = null
             var epEv: UsbEndpoint? = null
@@ -197,7 +297,7 @@ class UsbPtpTransport private constructor(
                 conn.close()
                 throw PtpException("Could not claim the camera's USB interface. Another app (e.g. Files) may be using it.")
             }
-            return UsbPtpTransport(device, conn, intf, epIn!!, epOut!!, epEv)
+            return AndroidUsbPipes(device, conn, intf, epIn!!, epOut!!, epEv)
         }
     }
 }
