@@ -9,7 +9,8 @@
    LiveViewController      live-view demand, source selection, runs the pipeline off the main thread,
                            health phases (LIVE/STALLED/RECOVERING/FAILED) and stats — see LIVE_VIEW.md
    ShootingController      shutter / self-timer / burst / record / AF / zoom (capability-checked)
-   CameraControlsController photo & video settings with read-back verification
+   CameraControlsController photo & video settings with read-back verification; PhotoControls builds the
+                           photography controls (Auto, Kelvin, locks, groups) — see PHOTO_CONTROLS.md
    MediaController         camera-card browse/import, phone library
    MonitoringController    LUT / signal / audio-meter configuration, LUT import
    │

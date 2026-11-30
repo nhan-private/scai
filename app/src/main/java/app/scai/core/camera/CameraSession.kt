@@ -46,15 +46,15 @@ enum class Capability {
 
 /** Unified property identifiers so the UI can lay out common controls. */
 enum class PropId {
-    SHOOT_MODE, EXPOSURE_MODE, ISO, SHUTTER, APERTURE, EXPOSURE_COMP, WHITE_BALANCE, COLOR_TEMP,
-    METERING, FOCUS_MODE, FOCUS_AREA, DRIVE_MODE, SELF_TIMER, IMAGE_QUALITY, IMAGE_SIZE,
+    SHOOT_MODE, EXPOSURE_MODE, ISO, SHUTTER, APERTURE, EXPOSURE_COMP, EXPOSURE_INDEX, WHITE_BALANCE, COLOR_TEMP,
+    WB_SHIFT_AB, WB_SHIFT_GM, METERING, FOCUS_MODE, FOCUS_AREA, DRIVE_MODE, SELF_TIMER, IMAGE_QUALITY, IMAGE_SIZE,
     ASPECT_RATIO, MOVIE_FORMAT, MOVIE_QUALITY, PICTURE_PROFILE, CREATIVE_LOOK, SAVE_DESTINATION,
     POSTVIEW_SIZE, DRO, FLASH_MODE, ZOOM, OTHER;
 
     val group: PropGroup
         get() = when (this) {
-            EXPOSURE_MODE, ISO, SHUTTER, APERTURE, EXPOSURE_COMP, METERING, DRO, FLASH_MODE -> PropGroup.EXPOSURE
-            WHITE_BALANCE, COLOR_TEMP, PICTURE_PROFILE, CREATIVE_LOOK -> PropGroup.COLOR
+            EXPOSURE_MODE, ISO, SHUTTER, APERTURE, EXPOSURE_COMP, EXPOSURE_INDEX, METERING, DRO, FLASH_MODE -> PropGroup.EXPOSURE
+            WHITE_BALANCE, COLOR_TEMP, WB_SHIFT_AB, WB_SHIFT_GM, PICTURE_PROFILE, CREATIVE_LOOK -> PropGroup.COLOR
             FOCUS_MODE, FOCUS_AREA -> PropGroup.FOCUS
             SHOOT_MODE, DRIVE_MODE, SELF_TIMER -> PropGroup.SHOOTING
             IMAGE_QUALITY, IMAGE_SIZE, ASPECT_RATIO, MOVIE_FORMAT, MOVIE_QUALITY, SAVE_DESTINATION, POSTVIEW_SIZE -> PropGroup.FILE
@@ -75,7 +75,32 @@ enum class ControlDomain { PHOTO, VIDEO, SHARED }
 
 enum class PropGroup { EXPOSURE, COLOR, FOCUS, SHOOTING, FILE, ADVANCED }
 
-data class PropOption(val key: String, val label: String)
+/**
+ * A value the camera offers. [tag] is a protocol-independent meaning set by the backend when the
+ * value is known (e.g. [ValueTag.ISO_AUTO], [ValueTag.WB_COLOR_TEMP]); null when unknown. Tags
+ * never add values: only what the camera reports is listed.
+ */
+data class PropOption(val key: String, val label: String, val tag: String? = null)
+
+/** Protocol-independent meanings of camera values (used for Auto toggles, Kelvin, groupings). */
+object ValueTag {
+    const val ISO_AUTO = "iso.auto"
+    const val EXPO_P = "expo.P"; const val EXPO_A = "expo.A"; const val EXPO_S = "expo.S"; const val EXPO_M = "expo.M"
+    const val EXPO_AUTO = "expo.auto"; const val EXPO_MOVIE = "expo.movie"; const val EXPO_SQ = "expo.sq"
+    const val FOCUS_MF = "focus.mf"; const val FOCUS_AFS = "focus.afs"; const val FOCUS_AFA = "focus.afa"
+    const val FOCUS_AFC = "focus.afc"; const val FOCUS_DMF = "focus.dmf"
+    const val WB_AUTO = "wb.auto"; const val WB_DAYLIGHT = "wb.daylight"; const val WB_SHADE = "wb.shade"
+    const val WB_CLOUDY = "wb.cloudy"; const val WB_INCANDESCENT = "wb.incandescent"; const val WB_FLUORESCENT = "wb.fluorescent"
+    const val WB_FLASH = "wb.flash"; const val WB_COLOR_TEMP = "wb.colortemp"; const val WB_CUSTOM = "wb.custom"
+    const val WB_UNDERWATER = "wb.underwater"
+    const val METER_MULTI = "meter.multi"; const val METER_CENTER = "meter.center"; const val METER_SPOT = "meter.spot"
+    const val METER_ENTIRE = "meter.entire"; const val METER_HIGHLIGHT = "meter.highlight"; const val METER_AVERAGE = "meter.average"
+    const val DRO_OFF = "dro.off"; const val DRO_AUTO = "dro.auto"; const val DRO_LEVEL = "dro.level" // + digit, e.g. dro.level3
+    const val HDR = "dro.hdr"
+    const val DRIVE_SINGLE = "drive.single"; const val DRIVE_CONTINUOUS = "drive.continuous"; const val DRIVE_SELF_TIMER = "drive.selftimer"
+    const val DRIVE_BRACKET_EXPOSURE = "drive.bracket.exposure"; const val DRIVE_BRACKET_WB = "drive.bracket.wb"
+    const val DRIVE_BRACKET_DRO = "drive.bracket.dro"
+}
 
 /**
  * A camera setting as reported by the camera. [key]s are opaque, session-specific values.
@@ -92,6 +117,8 @@ data class CameraProp(
     val enabled: Boolean,
     val stepOnly: Boolean = false,
     val numericRange: IntRange? = null,
+    /** Tag of the current value (see [ValueTag]); null when unknown. */
+    val currentTag: String? = null,
 )
 
 enum class FocusState { IDLE, FOCUSING, FOCUSED, FAILED }

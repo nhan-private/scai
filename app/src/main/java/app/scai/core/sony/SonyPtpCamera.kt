@@ -185,12 +185,12 @@ class SonyPtpCamera(
     private fun toCameraProp(d: PtpPropDesc): CameraProp {
         val id = SonyCode.propId(d.code)
         val opts = when {
-            d.isEnum -> SonyFormat.options(d).map { PropOption(it.first, it.second) }
+            d.isEnum -> SonyFormat.optionsTagged(d)
             d.isRange && d.rangeMin != null && d.rangeMax != null -> {
                 val min = d.rangeMin.asLong; val max = d.rangeMax.asLong
                 val step = (d.rangeStep?.asLong ?: 1L).coerceAtLeast(1L)
                 if ((max - min) / step <= 400) (min..max step step).map {
-                    val v = PtpValue.Num(it, d.dataType); PropOption(SonyFormat.key(v), SonyFormat.format(d.code, v))
+                    val v = PtpValue.Num(it, d.dataType); PropOption(SonyFormat.key(v), SonyFormat.format(d.code, v), SonyFormat.tag(d.code, v))
                 } else emptyList()
             }
             else -> emptyList()
@@ -207,6 +207,7 @@ class SonyPtpCamera(
             enabled = d.enabled != 0,
             stepOnly = writable && d.formFlag == PtpPropDesc.FORM_NONE && d.dataType != PtpType.STR,
             numericRange = if (d.isRange) d.rangeMin!!.asInt..d.rangeMax!!.asInt else null,
+            currentTag = SonyFormat.tag(d.code, d.current),
         )
     }
 

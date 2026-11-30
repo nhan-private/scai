@@ -9,7 +9,9 @@ import app.scai.core.camera.UnsupportedByCameraException
 import app.scai.core.log.ScaiLog
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
@@ -39,13 +41,68 @@ class CameraControlsController(
         .map { list -> list.filter { it.id.domain != ControlDomain.PHOTO } }
         .stateIn(scope, SharingStarted.Eagerly, emptyList())
 
-    fun setProperty(p: CameraProp, key: String): Job = scope.launch { errors.guard(p.label) { setAndVerify(p, key) } }
+    /** Photography controls built from the camera's current properties. */
+    val photoControls: StateFlow<List<PhotoControl>> = store.properties
+        .map { PhotoControls.build(it) }
+        .stateIn(scope, SharingStarted.Eagerly, emptyList())
+
+    private val _pending = MutableStateFlow<Set<String>>(emptySet())
+    /** Property codes with a change in flight (UI shows progress). */
+    val pending: StateFlow<Set<String>> = _pending
+    private val _feedback = MutableStateFlow<Map<String, String>>(emptyMap())
+    /** Last failure per property code (cleared by the next success); shown next to the control. */
+    val feedback: StateFlow<Map<String, String>> = _feedback
+    /** Last manual value per code, restored when Auto is switched off. */
+    private val lastManual = java.util.concurrent.ConcurrentHashMap<String, String>()
+
+    private suspend fun tracked(p: CameraProp, block: suspend () -> Unit) {
+        _pending.update { it + p.code }
+        try {
+            block()
+            _feedback.update { it - p.code }
+        } catch (t: Throwable) {
+            if (t is kotlinx.coroutines.CancellationException) throw t
+            errors.report(t, p.label, TAG)?.let { e -> _feedback.update { it + (p.code to e.message) } }
+        } finally {
+            _pending.update { it - p.code }
+        }
+    }
+
+    fun setProperty(p: CameraProp, key: String): Job = scope.launch { tracked(p) { setAndVerify(p, key) } }
 
     fun stepProperty(p: CameraProp, delta: Int): Job = scope.launch {
-        errors.guard(p.label) {
+        tracked(p) {
             val s = store.requireCapability(Capability.PROPERTY_CONTROL, "Camera settings")
             if (!p.writable) throw UnsupportedByCameraException("${p.label} cannot be changed right now")
             s.stepProperty(p.id, p.code, delta)
+        }
+    }
+
+    /** Previous/next value: absolute set from the camera's list, or a relative step on step-only bodies. */
+    fun step(c: PhotoControl, delta: Int): Job? {
+        if (!c.adjustable) return null
+        if (c.prop.stepOnly) return stepProperty(c.prop, delta)
+        val target = c.scale.getOrNull(c.index + delta) ?: return null
+        return setProperty(c.prop, target.key)
+    }
+
+    /** Selects a value of the camera's list (slider position or picker choice). */
+    fun select(c: PhotoControl, key: String): Job? {
+        if (!c.adjustable || key == c.prop.currentKey) return null
+        if (!c.isAuto) lastManual[c.code] = c.prop.currentKey
+        return setProperty(c.prop, key)
+    }
+
+    /** Switches the camera's Auto value on, or back to the last manual value (or the first offered). */
+    fun setAuto(c: PhotoControl, on: Boolean): Job? {
+        val auto = c.autoOption ?: return null
+        if (!c.adjustable || on == c.isAuto) return null
+        return if (on) {
+            lastManual[c.code] = c.prop.currentKey
+            setProperty(c.prop, auto.key)
+        } else {
+            val back = lastManual[c.code]?.takeIf { k -> c.scale.any { it.key == k } } ?: c.scale.firstOrNull()?.key ?: return null
+            setProperty(c.prop, back)
         }
     }
 

@@ -17,6 +17,7 @@ import app.scai.core.camera.RemoteMediaItem
 import app.scai.core.camera.SessionEvent
 import app.scai.core.camera.TransferOrigin
 import app.scai.core.camera.UnsupportedByCameraException
+import app.scai.core.camera.ValueTag
 import app.scai.core.log.ScaiLog
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -241,7 +242,8 @@ class RemoteApiCamera(
             if (current == null) return
             props += CameraProp(
                 id = id, code = "$type|$setter", label = label, valueLabel = current, currentKey = current,
-                options = candidates.map { PropOption(it, it) }, writable = setter in apis && candidates.isNotEmpty(), enabled = true,
+                options = candidates.map { PropOption(it, it, remoteTag(type, it)) }, writable = setter in apis && candidates.isNotEmpty(), enabled = true,
+                currentTag = remoteTag(type, current),
             )
         }
         state["shootMode"]?.let { add(PropId.SHOOT_MODE, "shootMode", "Shooting mode", it.optString("currentShootMode"), strings(it.optJSONArray("shootModeCandidates")), "setShootMode") }
@@ -276,6 +278,28 @@ class RemoteApiCamera(
         state["sceneSelection"]?.let { add(PropId.CREATIVE_LOOK, "sceneSelection", "Scene", it.optString("scene"), strings(it.optJSONArray("candidate")), "setSceneSelection") }
         _props.value = props
         postviewOriginal = state["postviewImageSize"]?.optString("currentPostviewImageSize")?.let { it == "Original" } ?: postviewOriginal
+    }
+
+    /** Value meanings for the strings defined in Sony's Camera Remote API reference. */
+    private fun remoteTag(type: String, v: String): String? = when (type) {
+        "isoSpeedRate" -> if (v == "AUTO") ValueTag.ISO_AUTO else null
+        "exposureMode" -> when (v) {
+            "Program Auto" -> ValueTag.EXPO_P; "Aperture" -> ValueTag.EXPO_A; "Shutter" -> ValueTag.EXPO_S; "Manual" -> ValueTag.EXPO_M
+            "Intelligent Auto", "Superior Auto" -> ValueTag.EXPO_AUTO; else -> null
+        }
+        "focusMode" -> when (v) { "AF-S" -> ValueTag.FOCUS_AFS; "AF-C" -> ValueTag.FOCUS_AFC; "DMF" -> ValueTag.FOCUS_DMF; "MF" -> ValueTag.FOCUS_MF; else -> null }
+        "whiteBalance" -> when {
+            v == "Auto WB" -> ValueTag.WB_AUTO; v == "Daylight" -> ValueTag.WB_DAYLIGHT; v == "Shade" -> ValueTag.WB_SHADE
+            v == "Cloudy" -> ValueTag.WB_CLOUDY; v == "Incandescent" -> ValueTag.WB_INCANDESCENT; v.startsWith("Fluorescent") -> ValueTag.WB_FLUORESCENT
+            v == "Flash" -> ValueTag.WB_FLASH; v == "Color Temperature" -> ValueTag.WB_COLOR_TEMP; v.startsWith("Custom") -> ValueTag.WB_CUSTOM
+            else -> null
+        }
+        "contShootingMode" -> when (v) {
+            "Single" -> ValueTag.DRIVE_SINGLE
+            "Continuous", "Spd Priority Cont.", "Burst", "MotionShot" -> ValueTag.DRIVE_CONTINUOUS
+            else -> null
+        }
+        else -> null
     }
 
     private fun evLabel(ev: Double) = when {

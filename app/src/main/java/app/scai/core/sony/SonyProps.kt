@@ -1,6 +1,7 @@
 package app.scai.core.sony
 
 import app.scai.core.camera.PropId
+import app.scai.core.camera.ValueTag
 import app.scai.core.ptp.PtpPropDesc
 import app.scai.core.ptp.PtpType
 import app.scai.core.ptp.PtpValue
@@ -35,8 +36,10 @@ object SonyCode {
     const val ExposeIndex = 0xD216
     const val BatteryLevel = 0xD218
     const val PictureEffect = 0xD21B
+    const val AbFilter = 0xD21C // WB shift amber–blue
     const val Iso = 0xD21E
     const val StillImageSaveDestination = 0xD222
+    const val FocusArea = 0xD22C
 
     // Button-like controls (SetControlDeviceB). 1 = release, 2 = press.
     const val AutoFocusButton = 0xD2C1
@@ -65,6 +68,10 @@ object SonyCode {
         DRangeOptimize -> PropId.DRO
         FlashMode -> PropId.FLASH_MODE
         PictureEffect -> PropId.CREATIVE_LOOK
+        ExposeIndex -> PropId.EXPOSURE_INDEX
+        AbFilter -> PropId.WB_SHIFT_AB
+        CcFilter -> PropId.WB_SHIFT_GM
+        FocusArea -> PropId.FOCUS_AREA
         else -> PropId.OTHER
     }
 
@@ -87,12 +94,14 @@ object SonyCode {
         FlashMode -> "Flash mode"
         PictureEffect -> "Picture effect"
         DpcCompensation -> "Flash compensation"
-        CcFilter -> "WB colour shift (G–M)"
+        CcFilter -> "WB shift (G–M)"
+        AbFilter -> "WB shift (A–B)"
+        FocusArea -> "Focus area"
         FocusFound -> "Focus indication"
         ObjectInMemory -> "Images waiting for transfer"
         BatteryLevel -> "Battery"
         FocalLength -> "Focal length"
-        ExposeIndex -> "Exposure index"
+        ExposeIndex -> "Exposure index (EI)"
         else -> "Property 0x%04X".format(code)
     }
 }
@@ -135,6 +144,15 @@ object SonyFormat {
         0x13L to "RAW + JPEG (Fine)", 0x14L to "RAW + JPEG (X.Fine)",
     )
     private val imageSize = mapOf(0x01L to "L", 0x02L to "M", 0x03L to "S")
+    // DRO / Auto HDR values as tabulated by libgphoto2; unknown values are shown as hex.
+    private val dro = mapOf(
+        0x01L to "Off", 0x1FL to "DRO Auto", 0x11L to "DRO Lv1", 0x12L to "DRO Lv2", 0x13L to "DRO Lv3",
+        0x14L to "DRO Lv4", 0x15L to "DRO Lv5", 0x20L to "Auto HDR",
+    )
+    private val focusArea = mapOf(
+        0x0001L to "Wide", 0x0002L to "Zone", 0x0003L to "Center", 0x0101L to "Flexible Spot S",
+        0x0102L to "Flexible Spot M", 0x0103L to "Flexible Spot L", 0x0104L to "Expand Flexible Spot",
+    )
     private val aspect = mapOf(0x01L to "3:2", 0x02L to "16:9", 0x03L to "4:3", 0x04L to "1:1")
     private val saveDest = mapOf(0x0001L to "Phone only", 0x0010L to "Camera card only", 0x0011L to "Phone + camera card")
 
@@ -157,6 +175,9 @@ object SonyFormat {
             SonyCode.ImageSize -> imageSize[raw] ?: hex(raw)
             SonyCode.AspectRatio -> aspect[raw] ?: hex(raw)
             SonyCode.StillImageSaveDestination -> saveDest[raw] ?: hex(raw)
+            SonyCode.DRangeOptimize -> dro[raw] ?: hex(raw)
+            SonyCode.FocusArea -> focusArea[raw] ?: hex(raw)
+            SonyCode.CcFilter, SonyCode.AbFilter -> shift(raw)
             SonyCode.BatteryLevel -> if (raw.toInt().toByte() < 0) "—" else "$raw%"
             SonyCode.FocalLength -> "${raw / 100} mm"
             else -> raw.toString()
@@ -164,6 +185,64 @@ object SonyFormat {
     }
 
     fun hex(v: Long) = "0x%X".format(v)
+
+    /** WB shift steps as signed values (camera-reported encoding; 0 = no shift). */
+    private fun shift(raw: Long): String {
+        val v = raw.toInt().toShort().toInt()
+        return when { v == 0 -> "0"; v > 0 -> "+$v"; else -> "$v" }
+    }
+
+    /**
+     * Meaning of a value, for values whose meaning is documented (libgphoto2's Sony tables).
+     * Returns null for anything unknown: such values are still listed (they come from the camera),
+     * just without a tag.
+     */
+    fun tag(code: Int, v: PtpValue): String? {
+        if (v !is PtpValue.Num) return null
+        val raw = v.raw
+        return when (code) {
+            SonyCode.Iso -> if ((raw and 0x00FFFFFF) == 0x00FFFFFFL) ValueTag.ISO_AUTO else null
+            SonyCode.ExposureProgram -> when (raw) {
+                0x0001L -> ValueTag.EXPO_M; 0x0002L -> ValueTag.EXPO_P; 0x0003L -> ValueTag.EXPO_A; 0x0004L -> ValueTag.EXPO_S
+                0x8000L, 0x8001L -> ValueTag.EXPO_AUTO
+                in 0x8015L..0x8018L, in 0x8050L..0x8053L -> ValueTag.EXPO_MOVIE
+                in 0x8041L..0x8044L -> ValueTag.EXPO_SQ
+                else -> null
+            }
+            SonyCode.FocusMode -> when (raw) {
+                0x0001L -> ValueTag.FOCUS_MF; 0x0002L -> ValueTag.FOCUS_AFS; 0x8004L -> ValueTag.FOCUS_AFC
+                0x8005L -> ValueTag.FOCUS_AFA; 0x8006L -> ValueTag.FOCUS_DMF; else -> null
+            }
+            SonyCode.WhiteBalance -> when (raw) {
+                0x0002L -> ValueTag.WB_AUTO; 0x0004L -> ValueTag.WB_DAYLIGHT; 0x8011L -> ValueTag.WB_SHADE; 0x8010L -> ValueTag.WB_CLOUDY
+                0x0006L -> ValueTag.WB_INCANDESCENT; in 0x8001L..0x8004L -> ValueTag.WB_FLUORESCENT; 0x0007L -> ValueTag.WB_FLASH
+                0x8012L -> ValueTag.WB_COLOR_TEMP; in 0x8020L..0x8023L -> ValueTag.WB_CUSTOM; 0x8030L -> ValueTag.WB_UNDERWATER
+                else -> null
+            }
+            SonyCode.MeteringMode -> when (raw) {
+                0x8001L -> ValueTag.METER_MULTI; 0x8002L -> ValueTag.METER_CENTER; 0x8003L -> ValueTag.METER_ENTIRE
+                0x8004L, 0x8005L -> ValueTag.METER_SPOT; 0x8006L -> ValueTag.METER_HIGHLIGHT
+                0x0001L -> ValueTag.METER_AVERAGE; 0x0002L -> ValueTag.METER_CENTER; 0x0003L -> ValueTag.METER_MULTI; 0x0004L -> ValueTag.METER_SPOT
+                else -> null
+            }
+            SonyCode.DRangeOptimize -> when (raw) {
+                0x01L -> ValueTag.DRO_OFF; 0x1FL -> ValueTag.DRO_AUTO
+                in 0x11L..0x15L -> ValueTag.DRO_LEVEL + (raw - 0x10L)
+                0x20L -> ValueTag.HDR
+                else -> null
+            }
+            SonyCode.DriveMode -> when (raw) {
+                0x0001L -> ValueTag.DRIVE_SINGLE
+                0x0002L, 0x8010L, 0x8012L, 0x8015L -> ValueTag.DRIVE_CONTINUOUS
+                0x8003L, 0x8004L, 0x8005L, 0x8008L, 0x8009L -> ValueTag.DRIVE_SELF_TIMER
+                0x8337L, 0x8537L, 0x8357L, 0x8557L -> ValueTag.DRIVE_BRACKET_EXPOSURE
+                0x8018L, 0x8028L -> ValueTag.DRIVE_BRACKET_WB
+                0x8019L, 0x8029L -> ValueTag.DRIVE_BRACKET_DRO
+                else -> null
+            }
+            else -> null
+        }
+    }
 
     /** Sony shutter speed: numerator << 16 | denominator. 0 = Bulb. */
     fun shutter(raw: Long): String {
@@ -220,4 +299,7 @@ object SonyFormat {
 
     fun options(desc: PtpPropDesc): List<Pair<String, String>> =
         desc.choices.map { key(it) to format(desc.code, it) }
+
+    fun optionsTagged(desc: PtpPropDesc): List<app.scai.core.camera.PropOption> =
+        desc.choices.map { app.scai.core.camera.PropOption(key(it), format(desc.code, it), tag(desc.code, it)) }
 }

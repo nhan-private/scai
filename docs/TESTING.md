@@ -1,8 +1,8 @@
 # Testing report — SCAI 0.4.0
 
 Environment: Linux build container (no Android device, no emulator: no KVM; no Sony camera).
-Run with `./gradlew testDebugUnitTest`. **138 tests, 138 passed** (2026-11-30, after STEP 3;
-see [STEP1_FOUNDATION.md](STEP1_FOUNDATION.md), [CONNECTIVITY.md](CONNECTIVITY.md) and [LIVE_VIEW.md](LIVE_VIEW.md) for the new suites). The table below describes the
+Run with `./gradlew testDebugUnitTest`. **167 tests, 167 passed** (2026-11-30, after STEP 4;
+see [STEP1_FOUNDATION.md](STEP1_FOUNDATION.md), [CONNECTIVITY.md](CONNECTIVITY.md), [LIVE_VIEW.md](LIVE_VIEW.md) and [PHOTO_CONTROLS.md](PHOTO_CONTROLS.md) for the new suites). The table below describes the
 original 0.4.0 suites.
 
 Status vocabulary: **Implemented** · **Built successfully** · **Tested successfully** (with the

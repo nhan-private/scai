@@ -23,7 +23,11 @@ import kotlin.random.Random
  * framing, session handling and capture/transfer logic end-to-end. It cannot prove that a real
  * camera behaves identically — that requires hardware testing.
  */
-class SimulatedSonyCamera(private val twoEnumLists: Boolean = false) : AutoCloseable {
+class SimulatedSonyCamera(
+    private val twoEnumLists: Boolean = false,
+    /** Adds the photography property table (exposure mode, focus, WB, Kelvin, metering, DRO, drive…). */
+    photoProps: Boolean = false,
+) : AutoCloseable {
     private val server = ServerSocket(0)
     val port: Int get() = server.localPort
 
@@ -33,8 +37,54 @@ class SimulatedSonyCamera(private val twoEnumLists: Boolean = false) : AutoClose
     val delivered = CopyOnWriteArrayList<StoredFile>()
     val setCalls = CopyOnWriteArrayList<Pair<Int, Long>>()
     val buttonCalls = CopyOnWriteArrayList<Pair<Int, Int>>()
-    @Volatile var iso = 400L
-    @Volatile var saveDest = 0x0010L
+    val stepCalls = CopyOnWriteArrayList<Pair<Int, Int>>()
+    /**
+     * One simulated device property. [enumVals] = enumeration form, [range] = (min, max, step),
+     * neither = form "none". [stepList] makes it a step-only property (SetControlDeviceB ±1), as on
+     * older bodies. [ignoreSets] accepts SetControlDeviceA but keeps the value (camera ignored it).
+     */
+    class SimProp(
+        val code: Int, val type: Int, @Volatile var current: Long,
+        val enumVals: List<Long>? = null, val range: Triple<Long, Long, Long>? = null,
+        @Volatile var writable: Boolean = true, @Volatile var enabled: Int = 1,
+        val stepList: List<Long>? = null, @Volatile var ignoreSets: Boolean = false,
+    )
+
+    val props: MutableList<SimProp> = CopyOnWriteArrayList(listOf(
+        SimProp(SonyCode.Iso, PtpType.UINT32, 400, listOf(100, 200, 400, 800, 1600, 0x00FFFFFF)),
+        SimProp(SonyCode.ShutterSpeed, PtpType.UINT32, (1L shl 16) or 125, listOf((1L shl 16) or 60, (1L shl 16) or 125, (1L shl 16) or 250)),
+        SimProp(SonyCode.FNumber, PtpType.UINT16, 400, listOf(280, 400, 560)),
+        SimProp(SonyCode.ObjectInMemory, PtpType.UINT16, 0, writable = false),
+        SimProp(SonyCode.BatteryLevel, PtpType.INT8, 77, writable = false),
+        SimProp(SonyCode.StillImageSaveDestination, PtpType.UINT16, 0x0010, listOf(0x0001, 0x0010, 0x0011)),
+        SimProp(SonyCode.ExposureBias, PtpType.INT16, 0, listOf(-1000L and 0xFFFF, -700L and 0xFFFF, -300L and 0xFFFF, 0, 300, 700, 1000)),
+    ) + if (!photoProps) emptyList() else listOf(
+        SimProp(SonyCode.ExposureProgram, PtpType.UINT16, 0x0001, listOf(0x0002, 0x0003, 0x0004, 0x0001, 0x8000)),
+        SimProp(SonyCode.FocusMode, PtpType.UINT16, 0x0002, listOf(0x0002, 0x8005, 0x8004, 0x8006, 0x0001)),
+        SimProp(SonyCode.FocusArea, PtpType.UINT16, 0x0001, listOf(0x0001, 0x0002, 0x0003, 0x0101, 0x0102, 0x0103)),
+        SimProp(SonyCode.WhiteBalance, PtpType.UINT16, 0x0002, listOf(0x0002, 0x0004, 0x8011, 0x8010, 0x0006, 0x8001, 0x0007, 0x8012, 0x8020)),
+        SimProp(SonyCode.ColorTemp, PtpType.UINT16, 5500, range = Triple(2500L, 9900L, 100L)),
+        SimProp(SonyCode.AbFilter, PtpType.INT16, 0, listOf(-2L and 0xFFFF, -1L and 0xFFFF, 0, 1, 2)),
+        SimProp(SonyCode.CcFilter, PtpType.INT16, 0, listOf(-2L and 0xFFFF, -1L and 0xFFFF, 0, 1, 2)),
+        SimProp(SonyCode.MeteringMode, PtpType.UINT16, 0x8001, listOf(0x8001, 0x8002, 0x8003, 0x8004, 0x8006)),
+        SimProp(SonyCode.DRangeOptimize, PtpType.UINT8, 0x01, listOf(0x01, 0x1F, 0x11, 0x12, 0x13, 0x14, 0x15, 0x20)),
+        SimProp(SonyCode.DriveMode, PtpType.UINT16, 0x0001, listOf(0x0001, 0x0002, 0x8015, 0x8012, 0x8004, 0x8003, 0x8337, 0x8018, 0x8019, 0x9999)),
+    ))
+
+    fun prop(code: Int): SimProp = props.first { it.code == code }
+    var iso: Long get() = prop(SonyCode.Iso).current; set(v) { prop(SonyCode.Iso).current = v }
+    var saveDest: Long get() = prop(SonyCode.StillImageSaveDestination).current; set(v) { prop(SonyCode.StillImageSaveDestination).current = v }
+
+    /** Applies SetControlDeviceA like a camera: refuses read-only / unknown values, may ignore. */
+    private fun applySet(code: Int, raw: Long): Int {
+        val pr = props.firstOrNull { it.code == code } ?: return PtpRc.OK
+        if (!pr.writable || pr.enabled != 1) return PtpRc.AccessDenied
+        val v = when (PtpType.scalarSize(pr.type)) { 1 -> raw and 0xFF; 2 -> raw and 0xFFFF; else -> raw and 0xFFFFFFFFL }
+        val ok = pr.enumVals?.contains(v) ?: pr.range?.let { (lo, hi, st) -> v in lo..hi && (v - lo) % st == 0L } ?: true
+        if (!ok) return INVALID_VALUE
+        if (!pr.ignoreSets) pr.current = v
+        return PtpRc.OK
+    }
     @Volatile var recording = false
     /** What the next shutter release produces. */
     @Volatile var produceRawPlusJpeg = true
@@ -116,9 +166,18 @@ class SimulatedSonyCamera(private val twoEnumLists: Boolean = false) : AutoClose
             PtpOp.SonySetControlDeviceA -> {
                 val v = ByteBuffer.wrap(data!!).order(ByteOrder.LITTLE_ENDIAN).let { b -> when (data.size) { 1 -> b.get().toLong(); 2 -> b.short.toLong() and 0xFFFF; else -> b.int.toLong() and 0xFFFFFFFFL } }
                 setCalls += p[0] to v
-                when (p[0]) { SonyCode.Iso -> iso = v; SonyCode.StillImageSaveDestination -> saveDest = v }
+                val rc = applySet(p[0], v)
+                if (rc != PtpRc.OK) return respond(out, tid, rc)
             }
             PtpOp.SonySetControlDeviceB -> {
+                props.firstOrNull { it.code == p[0] && it.stepList != null }?.let { pr ->
+                    // Step-only property: one byte +1 (0x01) or −1 (0xFF).
+                    val dir = if (data!![0].toInt() and 0xFF == 0x01) 1 else -1
+                    stepCalls += p[0] to dir
+                    val list = pr.stepList!!
+                    pr.current = list[(list.indexOf(pr.current) + dir).coerceIn(0, list.lastIndex)]
+                    return respond(out, tid, PtpRc.OK)
+                }
                 val v = ByteBuffer.wrap(data!!).order(ByteOrder.LITTLE_ENDIAN).short.toInt()
                 buttonCalls += p[0] to v
                 if (p[0] == SonyCode.ShutterButton && v == 1 && (saveDest and 0x0001L) != 0L) shoot()
@@ -151,23 +210,27 @@ class SimulatedSonyCamera(private val twoEnumLists: Boolean = false) : AutoClose
         pending += StoredFile("$n.JPG", fakeJpeg(180_000))
     }
 
-    private fun prop(w: PtpWriter, code: Int, type: Int, cur: Long, enumVals: List<Long>?, writable: Boolean = true) {
-        w.u16(code).u16(type).u8(if (writable) 1 else 0).u8(1)
-        w.value(PtpValue.Num(cur, type), type).value(PtpValue.Num(cur, type), type)
-        if (enumVals == null) { w.u8(0); return }
-        w.u8(2).u16(enumVals.size); enumVals.forEach { w.value(PtpValue.Num(it, type), type) }
-        if (twoEnumLists) { w.u16(enumVals.size); enumVals.forEach { w.value(PtpValue.Num(it, type), type) } }
+    private fun write(w: PtpWriter, p: SimProp) {
+        val cur = if (p.code == SonyCode.ObjectInMemory) (if (pending.isEmpty()) 0 else 0x8000L + pending.size) else p.current
+        w.u16(p.code).u16(p.type).u8(if (p.writable) 1 else 0).u8(p.enabled)
+        w.value(PtpValue.Num(cur, p.type), p.type).value(PtpValue.Num(cur, p.type), p.type)
+        when {
+            p.enumVals != null -> {
+                w.u8(2).u16(p.enumVals.size); p.enumVals.forEach { w.value(PtpValue.Num(it, p.type), p.type) }
+                if (twoEnumLists) { w.u16(p.enumVals.size); p.enumVals.forEach { w.value(PtpValue.Num(it, p.type), p.type) } }
+            }
+            p.range != null -> {
+                w.u8(1)
+                listOf(p.range.first, p.range.second, p.range.third).forEach { w.value(PtpValue.Num(it, p.type), p.type) }
+            }
+            else -> w.u8(0)
+        }
     }
 
     private fun allProps(): ByteArray {
-        val w = PtpWriter().u32(7).u32(0)
-        prop(w, SonyCode.Iso, PtpType.UINT32, iso, listOf(100, 200, 400, 800, 1600, 0x00FFFFFF))
-        prop(w, SonyCode.ShutterSpeed, PtpType.UINT32, (1L shl 16) or 125, listOf((1L shl 16) or 60, (1L shl 16) or 125, (1L shl 16) or 250))
-        prop(w, SonyCode.FNumber, PtpType.UINT16, 400, listOf(280, 400, 560))
-        prop(w, SonyCode.ObjectInMemory, PtpType.UINT16, if (pending.isEmpty()) 0 else 0x8000L + pending.size, null, writable = false)
-        prop(w, SonyCode.BatteryLevel, PtpType.INT8, 77, null, writable = false)
-        prop(w, SonyCode.StillImageSaveDestination, PtpType.UINT16, saveDest, listOf(0x0001, 0x0010, 0x0011))
-        prop(w, SonyCode.ExposureBias, PtpType.INT16, 0, listOf(-1000L and 0xFFFF, 0, 1000))
+        val list = props.toList()
+        val w = PtpWriter().u32(list.size.toLong()).u32(0)
+        list.forEach { write(w, it) }
         return w.toByteArray()
     }
 
@@ -197,6 +260,8 @@ class SimulatedSonyCamera(private val twoEnumLists: Boolean = false) : AutoClose
     override fun close() { running = false; runCatching { server.close() }; dropLink() }
 
     companion object {
+        /** PTP InvalidDevicePropValue. */
+        const val INVALID_VALUE = 0x201C
         private fun le32(i: DataInputStream) = Integer.reverseBytes(i.readInt())
         private fun le16(i: DataInputStream) = java.lang.Short.reverseBytes(i.readShort()).toInt() and 0xFFFF
 

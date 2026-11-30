@@ -90,6 +90,14 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     fun stepProperty(p: CameraProp, delta: Int) { controls.stepProperty(p, delta) }
     fun propOf(id: PropId): CameraProp? = camera.state.value.prop(id)
 
+    // ------------------------------------------------------------ photography controls
+    val photoControls = controls.photoControls
+    val controlPending = controls.pending
+    val controlFeedback = controls.feedback
+    fun stepControl(c: app.scai.domain.PhotoControl, delta: Int) { controls.step(c, delta) }
+    fun selectControl(c: app.scai.domain.PhotoControl, key: String) { controls.select(c, key) }
+    fun setControlAuto(c: app.scai.domain.PhotoControl, on: Boolean) { controls.setAuto(c, on) }
+
     // ------------------------------------------------------------ camera card & library
     val cardItems: StateFlow<List<RemoteMediaItem>> = media.cardItems
     val cardLoading: StateFlow<Boolean> = media.cardLoading
