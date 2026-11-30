@@ -42,6 +42,8 @@ enum class GridType { Off, Thirds, Quarters, Crosshair, Square, Custom }
 enum class SafeAreaPreset { Classic, Modern }
 /** Live view layout: whole frame letterboxed (Fit) or cropped to fill the screen (Fill). */
 enum class PreviewLayout { Fit, Fill }
+/** What the scopes and exposure tools measure: the displayed image (after LUT / log curve) or the camera signal. */
+enum class ScopesSource { Display, Signal }
 enum class ScopeMode { LUMA, RGB_OVERLAY, RGB_PARADE }
 
 data class MonitorSettings(
@@ -87,6 +89,10 @@ data class MonitorSettings(
     val previewLayout: PreviewLayout = PreviewLayout.Fit,
     /** Touch-AF marker and camera-reported focus frames. */
     val focusIndicators: Boolean = true,
+    // --- new in STEP 6 ---
+    /** RGB histogram as its own tool (the luma histogram is [histogram]). */
+    val rgbHistogram: Boolean = false,
+    val scopesSource: ScopesSource = ScopesSource.Display,
 ) {
     val zebra get() = tools and 1 != 0
     val falseColor get() = tools and 2 != 0
@@ -112,6 +118,7 @@ data class MonitorSettings(
         .put("overlaysVisible", overlaysVisible).put("diagonals", diagonals).put("gridCols", gridCols).put("gridRows", gridRows)
         .put("guideOpacity", guideOpacity.toDouble()).put("safeAreaPreset", safeAreaPreset.name)
         .put("previewLayout", previewLayout.name).put("focusIndicators", focusIndicators)
+        .put("rgbHistogram", rgbHistogram).put("scopesSource", scopesSource.name)
 
     companion object {
         private inline fun <reified E : Enum<E>> enumOr(name: String?, def: E): E =
@@ -151,6 +158,8 @@ data class MonitorSettings(
             safeAreaPreset = enumOr(o.optString("safeAreaPreset"), SafeAreaPreset.Classic),
             previewLayout = enumOr(o.optString("previewLayout"), PreviewLayout.Fit),
             focusIndicators = o.optBoolean("focusIndicators", true),
+            rgbHistogram = o.optBoolean("rgbHistogram", false),
+            scopesSource = enumOr(o.optString("scopesSource"), ScopesSource.Display),
         )
     }
 }

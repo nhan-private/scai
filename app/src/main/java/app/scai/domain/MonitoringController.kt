@@ -53,6 +53,13 @@ class MonitoringController(
         }
     }
 
+    /** Deletes an imported LUT; if it was active, monitoring falls back to no LUT. */
+    fun deleteLut(fileName: String): Job = scope.launch {
+        if (settings.current.monitor.lutFile == fileName) settings.updateMonitor { it.copy(lutFile = null) }
+        luts.delete(fileName)
+        _notices.tryEmit("LUT deleted")
+    }
+
     companion object {
         fun lutMessage(e: Throwable): String {
             val le = e as? LutException ?: return "Could not read the LUT: ${e.message}"

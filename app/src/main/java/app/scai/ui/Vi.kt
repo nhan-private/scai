@@ -13,6 +13,17 @@ object Vi {
         "All" to "Tất cả", "Ready" to "Sẵn sàng", "Loading…" to "Đang tải…", "Play" to "Phát", "Read-only" to "Chỉ đọc", "Increase" to "Tăng",
         "Decrease" to "Giảm", "yes" to "có", "no" to "không", "verified" to "đã kiểm chứng", "paired" to "đã ghép nối", "gateway" to "cổng",
         "not chosen" to "chưa chọn", "Try again" to "Thử lại", "Disconnect" to "Ngắt kết nối", "Connect " to "Kết nối ",
+        // Monitoring tools (STEP 6)
+        "RGB Histogram" to "Histogram RGB", "Scopes measure" to "Biểu đồ đo", "displayed image" to "hình đang hiển thị",
+        "camera signal" to "tín hiệu máy ảnh", "Manage LUTs" to "Quản lý LUT", "Delete LUT" to "Xóa LUT", "LUT deleted" to "Đã xóa LUT",
+        "LUTs are validated when imported and stored only on this phone." to "LUT được kiểm tra khi nhập và chỉ lưu trên điện thoại này.",
+        "Crushed black" to "Đen bệt", "Near black" to "Gần đen", "Mid grey (18 %)" to "Xám trung tính (18 %)", "Skin / +1 stop" to "Da / +1 stop",
+        "Near clip" to "Gần cháy", "Clipped" to "Cháy sáng", "Overlays" to "Lớp phủ", "Diagonals" to "Đường chéo",
+        "Digital magnification %s×" to "Phóng to kỹ thuật số %s×",
+        "For S-Log3/HLG, SCAI converts only the tone curve to Rec.709, not the colour gamut. Use a LUT for accurate colour conversion." to
+            "Với S-Log3/HLG, SCAI chỉ chuyển đường cong tông về Rec.709, không chuyển gam màu. Dùng LUT để chuyển màu chính xác.",
+        "Scopes and overlays are computed from the actual live view pixels at the processing resolution (Settings → Monitoring). Remote live view is a compressed 8-bit preview, so treat readings as a guide; USB Streaming/HDMI gives the most accurate signal." to
+            "Biểu đồ và lớp phủ được tính từ điểm ảnh live view thực ở độ phân giải xử lý (Cài đặt → Giám sát). Live view từ xa là ảnh xem trước 8-bit đã nén, nên chỉ dùng số đo để tham khảo; USB Streaming/HDMI cho tín hiệu chính xác nhất.",
         // Monitor
         "No camera" to "Chưa có máy ảnh", "Full screen" to "Toàn màn hình", "Monitoring tools" to "Công cụ giám sát",
         "Focus Peaking" to "Focus Peaking", "Zebra" to "Zebra", "False Color" to "False Color", "Waveform" to "Waveform",
@@ -20,7 +31,7 @@ object Vi {
         "Focus assist" to "Hỗ trợ lấy nét", "Video source" to "Nguồn hình", "Video device" to "Thiết bị video",
         "Magnified %s×" to "Phóng to %s×", "live view resolution limits detail" to "độ chi tiết giới hạn bởi độ phân giải live view",
         "Exposure" to "Phơi sáng", "Audio" to "Âm thanh", "No USB audio input" to "Không có đầu vào âm thanh USB",
-        "vs 18% grey (Rec.709)" to "so với xám 18% (Rec.709)", "Avg" to "TB", "Clip" to "Cháy", "Crush" to "Bệt",
+        "vs 18%% grey (%s, average of linear light)" to "so với xám 18%% (%s, trung bình ánh sáng tuyến tính)", "Avg" to "TB", "Clip" to "Cháy", "Crush" to "Bệt",
         "Exposure & focus" to "Phơi sáng & lấy nét", "Exposure meter" to "Đo sáng", "Zebra level" to "Mức zebra",
         "Low zebra (shadows)" to "Zebra vùng tối", "Peaking sensitivity" to "Độ nhạy peaking", "False colour opacity" to "Độ đậm false color",
         "Scopes" to "Biểu đồ", "Audio meters" to "Đồng hồ âm thanh", "Luma" to "Luma", "RGB" to "RGB", "Guides" to "Đường dẫn",

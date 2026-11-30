@@ -82,6 +82,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.Path
@@ -120,6 +121,8 @@ import app.scai.domain.LiveViewPhase
 import app.scai.domain.LiveViewStatus
 import app.scai.settings.PreviewLayout
 import app.scai.settings.SafeAreaPreset
+import app.scai.settings.ScopesSource
+import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.runtime.State
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.rememberUpdatedState
@@ -502,7 +505,9 @@ private fun ScopesDock(frameState: State<MonitorFrame?>, m: MonitorSettings, vm:
     if (!any) return
     val scopes = frameState.value?.scopes // scopes update with every analysed frame
     Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.Bottom) {
-        if (m.histogram && scopes != null) ScopePanel(t("Histogram")) { Histogram(scopes, m.scopeMode != ScopeMode.LUMA) }
+        if (m.histogram && scopes?.hasLumaHistogram == true) ScopePanel(t("Histogram")) { Histogram(scopes, rgb = false) }
+        if (m.rgbHistogram && scopes?.hasRgbHistogram == true) ScopePanel(t("RGB Histogram")) { Histogram(scopes, rgb = true) }
+        if (m.falseColor) ScopePanel(t("False Color"), width = 150) { FalseColorLegend() }
         if (m.waveform && scopes?.waveform != null) ScopePanel(t(if (m.scopeMode == ScopeMode.RGB_PARADE) "RGB Parade" else "Waveform")) { Waveform(scopes) }
         if (m.vectorscope && scopes?.vectorscope != null) ScopePanel(t("Vectorscope"), square = true) { Vectorscope(scopes) }
         if (m.exposureMeter && scopes != null) ScopePanel(t("Exposure"), width = 120) { ExposureMeter(scopes) }
@@ -524,19 +529,23 @@ private fun ScopePanel(title: String, square: Boolean = false, width: Int = 200,
 }
 
 @Composable
-private fun Histogram(s: ScopeData, rgb: Boolean) {
+internal fun Histogram(s: ScopeData, rgb: Boolean) {
     Canvas(Modifier.fillMaxSize()) {
-        fun curve(h: IntArray, c: Color) {
-            val max = (h.maxOrNull() ?: 1).coerceAtLeast(1).toFloat()
+        // Height = sqrt(count / max) so small populations stay visible. RGB channels share one scale
+        // and add up (Plus blend): where R, G and B coincide the curve is white, as on a reference scope.
+        fun curve(h: IntArray, c: Color, max: Float, blend: BlendMode = BlendMode.SrcOver) {
             val path = Path().apply {
                 moveTo(0f, size.height)
                 for (i in 0 until 256) lineTo(i / 255f * size.width, size.height - (kotlin.math.sqrt(h[i] / max)) * size.height)
                 lineTo(size.width, size.height); close()
             }
-            drawPath(path, c)
+            drawPath(path, c, blendMode = blend)
         }
-        if (rgb) { curve(s.rHist, Color(0x99FF4D4D)); curve(s.gHist, Color(0x994DFF6A)); curve(s.bHist, Color(0x995A8CFF)) }
-        else curve(s.lumaHist, Color.White.copy(alpha = 0.8f))
+        fun peak(vararg hs: IntArray) = hs.maxOf { it.max() }.coerceAtLeast(1).toFloat()
+        if (rgb) {
+            val m = peak(s.rHist, s.gHist, s.bHist)
+            curve(s.rHist, Color(0xFFD03030), m, BlendMode.Plus); curve(s.gHist, Color(0xFF30D030), m, BlendMode.Plus); curve(s.bHist, Color(0xFF3030D0), m, BlendMode.Plus)
+        } else curve(s.lumaHist, Color.White.copy(alpha = 0.8f), peak(s.lumaHist))
         for (f in listOf(0.25f, 0.5f, 0.75f)) drawLine(Color.White.copy(alpha = 0.12f), Offset(size.width * f, 0f), Offset(size.width * f, size.height), 1f)
         if (s.clippedPercent > 0.5) drawRect(ScaiColors.Rec, Offset(size.width - 3.dp.toPx(), 0f), Size(3.dp.toPx(), size.height))
         if (s.crushedPercent > 0.5) drawRect(ScaiColors.Info, Offset.Zero, Size(3.dp.toPx(), size.height))
@@ -544,8 +553,8 @@ private fun Histogram(s: ScopeData, rgb: Boolean) {
 }
 
 @Composable
-private fun Waveform(s: ScopeData) {
-    val img = remember(s) { s.waveform?.let { Bitmap.createBitmap(it, s.waveW, 256, Bitmap.Config.ARGB_8888).asImageBitmap() } }
+internal fun Waveform(s: ScopeData) {
+    val img = rememberScopeBitmap(s.waveform, s.waveW, 256, s.sequence)
     Canvas(Modifier.fillMaxSize()) {
         for (ire in listOf(0, 25, 50, 75, 100)) {
             val y = size.height * (1f - ire / 100f)
@@ -556,8 +565,8 @@ private fun Waveform(s: ScopeData) {
 }
 
 @Composable
-private fun Vectorscope(s: ScopeData) {
-    val img = remember(s) { s.vectorscope?.let { Bitmap.createBitmap(it, 256, 256, Bitmap.Config.ARGB_8888).asImageBitmap() } }
+internal fun Vectorscope(s: ScopeData) {
+    val img = rememberScopeBitmap(s.vectorscope, 256, 256, s.sequence)
     val targets = remember { FrameAnalyzer.vectorTargets() }
     Canvas(Modifier.fillMaxSize()) {
         val side = minOf(size.width, size.height)
@@ -578,11 +587,36 @@ private fun Vectorscope(s: ScopeData) {
     }
 }
 
+/** Reuses one Bitmap per scope (pixels replaced each frame) instead of allocating a new one per frame. */
 @Composable
-private fun ExposureMeter(s: ScopeData) {
+private fun rememberScopeBitmap(pixels: IntArray?, w: Int, h: Int, seq: Long): ImageBitmap? {
+    val holder = remember { arrayOfNulls<Bitmap>(1) }
+    return remember(seq, pixels, w, h) {
+        if (pixels == null || pixels.size < w * h) return@remember null
+        val b = holder[0]?.takeIf { it.width == w && it.height == h } ?: Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888).also { holder[0] = it }
+        b.setPixels(pixels, 0, w, 0, 0, w, h)
+        b.asImageBitmap()
+    }
+}
+
+@Composable
+internal fun FalseColorLegend() {
+    Column(Modifier.fillMaxSize().padding(6.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+        app.scai.core.analysis.FalseColorTool.bands.asReversed().forEach { b ->
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Box(Modifier.size(10.dp).background(Color(b.color)))
+                Spacer(Modifier.width(6.dp))
+                Text("${b.fromPercent}–${b.toPercent}% ${t(b.label)}", style = ScaiType.caption, color = ScaiColors.TextSecondary, maxLines = 1)
+            }
+        }
+    }
+}
+
+@Composable
+internal fun ExposureMeter(s: ScopeData) {
     Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.SpaceBetween) {
         Text("%+.1f".format(s.evOffset), style = ScaiType.display, color = if (kotlin.math.abs(s.evOffset) < 0.7) ScaiColors.Good else ScaiColors.Warn)
-        Text(t("vs 18% grey (Rec.709)"), style = ScaiType.caption, color = ScaiColors.TextTertiary)
+        Text(t("vs 18%% grey (%s, average of linear light)", s.exposureCurve), style = ScaiType.caption, color = ScaiColors.TextTertiary)
         Text("${t("Avg")} ${(s.meanLuma / 2.55).toInt()} IRE", style = ScaiType.mono, color = ScaiColors.TextSecondary)
         Text("${t("Clip")} %.1f%% · ${t("Crush")} %.1f%%".format(s.clippedPercent, s.crushedPercent), style = ScaiType.caption, color = ScaiColors.TextSecondary)
     }
@@ -648,10 +682,14 @@ private fun ToolsPanel(vm: AppViewModel, m: MonitorSettings, onClose: () -> Unit
             Spacer(Modifier.height(6.dp))
             FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 GlassChip(t("Histogram"), m.histogram, { s.updateMonitor { it.withScope(1, !it.histogram) } })
+                GlassChip(t("RGB Histogram"), m.rgbHistogram, { s.updateMonitor { it.copy(rgbHistogram = !it.rgbHistogram) } })
                 GlassChip(t("Waveform"), m.waveform, { s.updateMonitor { it.withScope(2, !it.waveform) } })
                 GlassChip(t("Vectorscope"), m.vectorscope, { s.updateMonitor { it.withScope(4, !it.vectorscope) } })
                 GlassChip(t("Audio meters"), m.audioMeters, { s.updateMonitor { it.copy(audioMeters = !it.audioMeters) } })
-                GlassChip(when (m.scopeMode) { ScopeMode.LUMA -> t("Luma"); ScopeMode.RGB_OVERLAY -> t("RGB"); ScopeMode.RGB_PARADE -> t("RGB Parade") }, true,
+                GlassChip(t("Scopes measure") + ": " + t(if (m.scopesSource == ScopesSource.Display) "displayed image" else "camera signal"),
+                    m.scopesSource == ScopesSource.Signal,
+                    { s.updateMonitor { it.copy(scopesSource = if (it.scopesSource == ScopesSource.Display) ScopesSource.Signal else ScopesSource.Display) } })
+                GlassChip(t("Waveform") + ": " + when (m.scopeMode) { ScopeMode.LUMA -> t("Luma"); ScopeMode.RGB_OVERLAY -> t("RGB"); ScopeMode.RGB_PARADE -> t("RGB Parade") }, true,
                     { s.updateMonitor { it.copy(scopeMode = ScopeMode.entries[(it.scopeMode.ordinal + 1) % ScopeMode.entries.size]) } })
             }
             Spacer(Modifier.height(10.dp))
@@ -688,6 +726,7 @@ private fun ToolsPanel(vm: AppViewModel, m: MonitorSettings, onClose: () -> Unit
                 GlassChip(t("Input") + ": " + when (m.profile) { InputProfile.Rec709 -> "Rec.709"; InputProfile.SLog3 -> "S-Log3"; InputProfile.Hlg -> "HLG" }, m.profile != InputProfile.Rec709, { picker = "profile" })
                 GlassChip(t("LUT") + ": " + (luts.firstOrNull { it.fileName == m.lutFile }?.title ?: t("None")), m.lutFile != null && m.lutEnabled, { picker = "lut" })
                 GlassChip(t("Import LUT"), false, { lutLauncher.launch(arrayOf("*/*")) })
+                if (luts.isNotEmpty()) GlassChip(t("Manage LUTs"), false, { picker = "manage" })
             }
             if (m.lutFile != null) SliderRow(t("LUT intensity"), m.lutIntensity, 0f..1f, "${(m.lutIntensity * 100).toInt()}%", { v -> s.updateMonitor { it.copy(lutIntensity = v) } })
             if (m.profile != InputProfile.Rec709 && m.lutFile == null)
@@ -708,8 +747,33 @@ private fun ToolsPanel(vm: AppViewModel, m: MonitorSettings, onClose: () -> Unit
             { k -> s.updateMonitor { it.copy(anamorphic = k.toFloat()) }; picker = null }, { picker = null })
         "profile" -> OptionPicker(t("Input profile"), listOf("Rec709" to "Rec.709", "SLog3" to "S-Log3 → Rec.709", "Hlg" to "HLG → Rec.709"), m.profile.name,
             { k -> s.updateMonitor { it.copy(profile = InputProfile.valueOf(k)) }; picker = null }, { picker = null })
+        "manage" -> LutManager(luts, m.lutFile, onDelete = { f -> vm.deleteLut(f) }, onDismiss = { picker = null })
         "lut" -> OptionPicker(t("LUT"), listOf("" to t("None")) + luts.map { it.fileName to "${it.title} · ${it.kind} ${it.size}" }, m.lutFile ?: "",
             { k -> s.updateMonitor { it.copy(lutFile = k.ifEmpty { null }, lutEnabled = true) }; picker = null }, { picker = null })
+    }
+}
+
+@Composable
+private fun LutManager(luts: List<app.scai.core.analysis.LutInfo>, active: String?, onDelete: (String) -> Unit, onDismiss: () -> Unit) {
+    androidx.compose.ui.window.Dialog(onDismissRequest = onDismiss) {
+        GlassSurface(Modifier.widthIn(max = 420.dp).fillMaxWidth(), shape = RoundedCornerShape(28.dp), tone = GlassTone.Thick) {
+            Column(Modifier.padding(16.dp)) {
+                Text(t("Manage LUTs"), style = ScaiType.title, color = ScaiColors.TextPrimary)
+                Spacer(Modifier.height(8.dp))
+                luts.forEach { l ->
+                    Row(Modifier.fillMaxWidth().padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f)) {
+                            Text(l.title, style = ScaiType.body, color = if (l.fileName == active) ScaiColors.Accent else ScaiColors.TextPrimary)
+                            Text("${l.kind} · ${l.size} · ${l.fileName}", style = ScaiType.caption, color = ScaiColors.TextTertiary)
+                        }
+                        GlassIconButton(Icons.Rounded.Delete, t("Delete LUT"), { onDelete(l.fileName) }, size = 36.dp)
+                    }
+                }
+                Text(t("LUTs are validated when imported and stored only on this phone."), style = ScaiType.caption, color = ScaiColors.TextTertiary, modifier = Modifier.padding(top = 6.dp))
+                Spacer(Modifier.height(6.dp))
+                GlassButton(t("Close"), onDismiss, modifier = Modifier.fillMaxWidth())
+            }
+        }
     }
 }
 

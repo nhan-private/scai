@@ -14,7 +14,7 @@
    VideoController         movie recording: confirmation, duration, connection-loss reconciliation
                            (MovieStateTracker learns the camera's recording-state values) — see VIDEO_CONTROLS.md
    MediaController         camera-card browse/import, phone library
-   MonitoringController    LUT / signal / audio-meter configuration, LUT import
+   MonitoringController    LUT / signal / audio-meter configuration, LUT import and deletion
    │
    ▼
  core/          Building blocks
@@ -26,7 +26,9 @@
    ptp/         PTP containers/datasets, UsbPtpTransport (on the testable UsbPipes interface;
                 AndroidUsbPipes is the Android implementation), PtpIpTransport, PtpSession
    live/ analysis/  MonitorPipeline, LiveViewGeometry (layout, tap mapping), GuideGeometry
-                (composition guides), FrameAnalyzer, LUTs, tone curves
+                (composition guides), LUTs, tone curves; FrameAnalyzer orchestrates the independent
+                tool modules in MonitorTools.kt (Histogram, Waveform, Vectorscope, FalseColor, Zebra,
+                Peaking, Exposure) — see MONITORING.md
    transfer/    TransferManager → VerifyingOutputStream → MediaWriter; TransferDatabase; FG service
    media/       LocalMediaRepository (Library)
    uvc/ ble/    ExternalVideoSource (UVC via Camera2), UsbAudioMeter, SonyBleRemote

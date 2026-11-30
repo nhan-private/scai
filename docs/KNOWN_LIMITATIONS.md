@@ -19,6 +19,7 @@
   labelled as such, never silently presented as an original).
 * Remote live view is a compressed ~VGA–XGA JPEG at 8 bits: scopes/peaking are indicative.
   Use USB Streaming or HDMI capture for accurate monitoring.
+  Measured JPEG effects and the full list are in [MONITORING.md](MONITORING.md).
 * Camera temperature is not exposed by Sony's remote protocols. Audio meters need USB Streaming.
 * Bluetooth carries no images or live view. The BLE Wi-Fi handoff is experimental.
 

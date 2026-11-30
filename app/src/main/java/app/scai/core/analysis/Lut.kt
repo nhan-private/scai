@@ -23,8 +23,42 @@ class Lut(
 ) {
     val kindLabel get() = if (is3d) "3D" else "1D"
 
+    /**
+     * 1D LUTs act per channel on 8-bit input, so the whole LUT reduces to three 256-entry tables
+     * (computed with exactly the same interpolation and rounding); cached per intensity.
+     */
+    private var tableK = Float.NaN
+    private var tables: Array<IntArray>? = null
+
+    private fun tables1d(k: Float): Array<IntArray> {
+        tables?.takeIf { tableK == k }?.let { return it }
+        val t = Array(3) { IntArray(256) }
+        val probe = IntArray(256) { v -> (0xFF shl 24) or (v shl 16) or (v shl 8) or v }
+        applyExact(probe, 256, k)
+        for (v in 0 until 256) {
+            val c = probe[v]
+            t[0][v] = (c shr 16) and 0xFF; t[1][v] = (c shr 8) and 0xFF; t[2][v] = c and 0xFF
+        }
+        tables = t; tableK = k
+        return t
+    }
+
     /** Applies the LUT to packed ARGB pixels in place, blended by [intensity] (0..1). */
     fun apply(px: IntArray, count: Int, intensity: Float) {
+        if (intensity <= 0f) return
+        if (!is3d) {
+            val (tr, tg, tb) = tables1d(intensity.coerceAtMost(1f))
+            for (i in 0 until count) {
+                val c = px[i]
+                px[i] = (c and -0x1000000) or (tr[(c shr 16) and 0xFF] shl 16) or (tg[(c shr 8) and 0xFF] shl 8) or tb[c and 0xFF]
+            }
+            return
+        }
+        applyExact(px, count, intensity)
+    }
+
+    /** Reference implementation (per-pixel interpolation); used for 3D LUTs and to build 1D tables. */
+    internal fun applyExact(px: IntArray, count: Int, intensity: Float) {
         if (intensity <= 0f) return
         val n = size
         val nm1 = (n - 1).toFloat()

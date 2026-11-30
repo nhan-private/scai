@@ -1,0 +1,315 @@
+package app.scai.core.analysis
+
+import app.scai.settings.InputProfile
+import app.scai.settings.MonitorSettings
+import app.scai.settings.ScopeMode
+import app.scai.settings.ScopesSource
+import kotlin.math.ln
+import kotlin.math.pow
+
+/**
+ * The monitoring tools, one module each. Every tool reads real frame data (the decoded live-view
+ * pixels at the processing resolution) — none of them draws a simulated trace.
+ *
+ * Conventions shared by all tools (documented in docs/MONITORING.md):
+ *  - Pixels are 8-bit R'G'B' as decoded from the camera's JPEG / UVC stream (full range 0–255).
+ *  - Luma is BT.709 Y' = 0.2126 R' + 0.7152 G' + 0.0722 B' (integer form, ±1 code value).
+ *  - "IRE"/percent levels are percent of full scale (255 = 100 %), because camera live-view JPEGs
+ *    are full range; there is no 16–235 legal range to map.
+ */
+enum class MonitorTool(val title: String) {
+    HISTOGRAM("Histogram"), RGB_HISTOGRAM("RGB Histogram"), WAVEFORM("Waveform"), VECTORSCOPE("Vectorscope"),
+    FALSE_COLOR("False Color"), ZEBRA("Zebra"), FOCUS_PEAKING("Focus Peaking"), LUT_PREVIEW("LUT preview"),
+    LUT_MANAGEMENT("LUT management"), ANAMORPHIC("Anamorphic desqueeze"), EXPOSURE("Exposure monitoring"),
+    MAGNIFICATION("Image magnification");
+
+    /** Whether the tool is switched on in [s] (management and magnification are always available). */
+    fun enabled(s: MonitorSettings, lutLoaded: Boolean = true): Boolean = when (this) {
+        HISTOGRAM -> s.histogram
+        RGB_HISTOGRAM -> s.rgbHistogram
+        WAVEFORM -> s.waveform
+        VECTORSCOPE -> s.vectorscope
+        FALSE_COLOR -> s.falseColor
+        ZEBRA -> s.zebra
+        FOCUS_PEAKING -> s.peaking
+        LUT_PREVIEW -> s.lutFile != null && s.lutEnabled && lutLoaded
+        LUT_MANAGEMENT, MAGNIFICATION -> true
+        ANAMORPHIC -> s.anamorphic > 1.01f
+        EXPOSURE -> s.exposureMeter
+    }
+}
+
+/**
+ * BT.709 luma of packed ARGB pixels (shared by all luma-based tools; computed once per frame).
+ * 16-bit fixed-point coefficients (0.2126, 0.7152, 0.0722 × 65536) with rounding: within ±0.51
+ * code of the exact value (the 0.4.0 8-bit truncating form was off by up to 1.2 codes).
+ */
+object LumaPlane {
+    private const val KR = 13933; private const val KG = 46871; private const val KB = 4732 // sum 65536
+
+    fun luma(c: Int): Int = (KR * ((c shr 16) and 0xFF) + KG * ((c shr 8) and 0xFF) + KB * (c and 0xFF) + 32768) shr 16
+
+    fun compute(px: IntArray, n: Int, out: IntArray) {
+        for (i in 0 until n) {
+            val c = px[i]
+            out[i] = (KR * ((c shr 16) and 0xFF) + KG * ((c shr 8) and 0xFF) + KB * (c and 0xFF) + 32768) shr 16
+        }
+    }
+}
+
+/** Luma and per-channel histograms (256 bins each). Buffers are owned by the caller. */
+object HistogramTool {
+    fun luma(luma: IntArray, n: Int, out: IntArray) {
+        out.fill(0)
+        for (i in 0 until n) out[luma[i]]++
+    }
+
+    fun rgb(px: IntArray, n: Int, r: IntArray, g: IntArray, b: IntArray) {
+        r.fill(0); g.fill(0); b.fill(0)
+        for (i in 0 until n) {
+            val c = px[i]
+            r[(c shr 16) and 0xFF]++; g[(c shr 8) and 0xFF]++; b[c and 0xFF]++
+        }
+    }
+}
+
+/**
+ * Waveform monitor: for each output column, how many pixels of the corresponding image columns sit
+ * at each level (0–255). Luma, RGB overlay or RGB parade. Output is an ARGB image
+ * [width] × 256 (row 0 = 100 %), intensity proportional to pixel count.
+ */
+class WaveformTool {
+    private var acc = IntArray(0)
+    private var colMap = IntArray(0)
+    private var mapFor = -1 to -1
+
+    fun render(px: IntArray, luma: IntArray, w: Int, h: Int, mode: ScopeMode, width: Int, out: IntArray) {
+        val planes = if (mode == ScopeMode.LUMA) 1 else 3
+        val sz = width * 256 * planes
+        if (acc.size != sz) acc = IntArray(sz)
+        acc.fill(0)
+        if (mapFor != (w to width)) { colMap = IntArray(w) { it * width / w }; mapFor = w to width }
+        for (y in 0 until h) {
+            val row = y * w
+            for (x in 0 until w) {
+                val col = colMap[x]
+                if (planes == 1) acc[col * 256 + luma[row + x]]++
+                else {
+                    val c = px[row + x]
+                    acc[col * 256 + ((c shr 16) and 0xFF)]++
+                    acc[(width + col) * 256 + ((c shr 8) and 0xFF)]++
+                    acc[(2 * width + col) * 256 + (c and 0xFF)]++
+                }
+            }
+        }
+        // Display gain: a column of h/width-scaled pixels at one level reaches full intensity.
+        val perColumn = h.toFloat() * w / width
+        val gain = (255f * 6f / perColumn).coerceIn(0.05f, 255f)
+        when (mode) {
+            ScopeMode.LUMA -> for (col in 0 until width) for (lv in 0 until 256) {
+                val v = (acc[col * 256 + lv] * gain).toInt().coerceAtMost(255)
+                out[(255 - lv) * width + col] = if (v == 0) 0 else (v shl 24) or 0xDFFFE8
+            }
+            ScopeMode.RGB_OVERLAY -> for (col in 0 until width) for (lv in 0 until 256) {
+                val r = (acc[col * 256 + lv] * gain).toInt().coerceAtMost(255)
+                val g = (acc[(width + col) * 256 + lv] * gain).toInt().coerceAtMost(255)
+                val b = (acc[(2 * width + col) * 256 + lv] * gain).toInt().coerceAtMost(255)
+                val a = maxOf(r, g, b)
+                out[(255 - lv) * width + col] = if (a == 0) 0 else (a shl 24) or (r shl 16) or (g shl 8) or b
+            }
+            ScopeMode.RGB_PARADE -> {
+                val third = width / 3
+                for (ch in 0 until 3) for (c3 in 0 until third) for (lv in 0 until 256) {
+                    // Each parade third shows the full image width of one channel, compressed 3:1.
+                    var a = 0
+                    for (k in 0 until 3) a += acc[(ch * width + (c3 * 3 + k).coerceAtMost(width - 1)) * 256 + lv]
+                    val v = (a * gain / 3f).toInt().coerceAtMost(255)
+                    val rgb = when (ch) { 0 -> 0xFF4D4D; 1 -> 0x4DFF6A; else -> 0x5A8CFF }
+                    out[(255 - lv) * width + ch * third + c3] = if (v == 0) 0 else (v shl 24) or rgb
+                }
+                for (c in third * 3 until width) for (lv in 0 until 256) out[(255 - lv) * width + c] = 0
+            }
+        }
+    }
+
+    /** Raw counts of the last render (tests): pixels in output column [col] at [level] (luma mode). */
+    fun count(col: Int, level: Int): Int = acc[col * 256 + level]
+}
+
+/**
+ * Vectorscope: BT.709 Cb/Cr of every (sampled) pixel plotted on a 256 × 256 plane (centre = no
+ * chroma, edge = |Cb| or |Cr| of 0.5). 75 % colour bars land on [targets].
+ */
+class VectorscopeTool {
+    private val acc = IntArray(256 * 256)
+
+    fun render(px: IntArray, w: Int, h: Int, out: IntArray): Int {
+        acc.fill(0)
+        val step = if (w * h > 400_000) 2 else 1 // subsample both axes on large frames
+        var samples = 0
+        var y = 0
+        while (y < h) {
+            val row = y * w
+            var x = 0
+            while (x < w) {
+                val c = px[row + x]
+                val (vx, vy) = position((c shr 16) and 0xFF, (c shr 8) and 0xFF, c and 0xFF)
+                acc[vy * 256 + vx]++
+                samples++
+                x += step
+            }
+            y += step
+        }
+        val gain = (180000f / samples.coerceAtLeast(1)).coerceIn(2f, 200f)
+        for (i in 0 until 256 * 256) {
+            val v = (acc[i] * gain).toInt().coerceAtMost(255)
+            if (v == 0) { out[i] = 0; continue }
+            val cb = ((i % 256) - 128) / 128f; val cr = (128 - i / 256) / 128f
+            val r = (0.75f + 1.4f * cr).coerceIn(0.25f, 1f)
+            val g = (0.75f - 0.34f * cb - 0.71f * cr).coerceIn(0.25f, 1f)
+            val b = (0.75f + 1.77f * cb).coerceIn(0.25f, 1f)
+            out[i] = (v shl 24) or ((r * 255).toInt() shl 16) or ((g * 255).toInt() shl 8) or (b * 255).toInt()
+        }
+        return samples
+    }
+
+    fun count(x: Int, y: Int): Int = acc[y * 256 + x]
+
+    companion object {
+        /** Plane position (x, y) of an R'G'B' colour: x = 128 + Cb·256, y = 128 − Cr·256 (BT.709). */
+        fun position(r: Int, g: Int, b: Int): Pair<Int, Int> {
+            val cb = (-29 * r - 99 * g + 128 * b) shr 8
+            val cr = (128 * r - 116 * g - 12 * b) shr 8
+            return (128 + cb).coerceIn(0, 255) to (128 - cr).coerceIn(0, 255)
+        }
+
+        /** 75 % colour bar targets (BT.709) as (name, x, y). */
+        fun targets(): List<Triple<String, Float, Float>> = listOf(
+            "R" to Triple(191, 0, 0), "Mg" to Triple(191, 0, 191), "B" to Triple(0, 0, 191),
+            "Cy" to Triple(0, 191, 191), "G" to Triple(0, 191, 0), "Yl" to Triple(191, 191, 0),
+        ).map { (name, rgb) -> val (x, y) = position(rgb.first, rgb.second, rgb.third); Triple(name, x.toFloat(), y.toFloat()) }
+    }
+}
+
+/** False colour: exposure bands of luma (percent of full scale) mapped to fixed colours. */
+object FalseColorTool {
+    data class Band(val fromPercent: Int, val toPercent: Int, val color: Int, val label: String)
+
+    /** The scale (shown as a legend). Mid-tones outside a band keep their (dimmed) grey level. */
+    val bands = listOf(
+        Band(0, 2, 0xFF6B2FA8.toInt(), "Crushed black"),
+        Band(3, 9, 0xFF1D4ED8.toInt(), "Near black"),
+        Band(38, 44, 0xFF22C55E.toInt(), "Mid grey (18 %)"),
+        Band(52, 58, 0xFFF472B6.toInt(), "Skin / +1 stop"),
+        Band(93, 97, 0xFFFDE68A.toInt(), "Near clip"),
+        Band(98, 100, 0xFFEF4444.toInt(), "Clipped"),
+    )
+    private val table = IntArray(256) { l ->
+        val p = l * 100 / 255
+        bands.firstOrNull { p in it.fromPercent..it.toPercent }?.color
+            ?: ((l * 0.85f).toInt().let { gl -> (0xFF shl 24) or (gl shl 16) or (gl shl 8) or gl })
+    }
+
+    fun color(l: Int): Int = table[l]
+
+    fun render(luma: IntArray, n: Int, out: IntArray) { for (i in 0 until n) out[i] = table[luma[i]] }
+}
+
+/** Zebra stripes on pixels at or above [highPercent] (and optionally at or below [lowPercent]). */
+object ZebraTool {
+    const val HIGH = 0xE6FFFFFF.toInt()
+    const val LOW = 0xCC3D7BFF.toInt()
+
+    /** Writes stripes into [overlay] (transparent elsewhere). [phase] animates the stripes. */
+    fun render(luma: IntArray, w: Int, h: Int, highPercent: Int, lowPercent: Int, phase: Int, overlay: IntArray) {
+        val hi = (highPercent * 255 + 50) / 100
+        val lo = if (lowPercent > 0) (lowPercent * 255 + 50) / 100 else -1
+        for (y in 0 until h) {
+            val row = y * w
+            for (x in 0 until w) {
+                val l = luma[row + x]
+                overlay[row + x] = if ((l >= hi || (lo >= 0 && l <= lo)) && ((x + y + phase) and 7) < 3) (if (l >= hi) HIGH else LOW) else 0
+            }
+        }
+    }
+}
+
+/**
+ * Focus peaking: luma gradient (horizontal, vertical, diagonal central differences) above a
+ * sensitivity-derived threshold, drawn in [color] over the overlay. Sensitivity 0 = only very hard
+ * edges, 1 = soft edges too.
+ */
+object PeakingTool {
+    fun threshold(sensitivity: Float): Int = (110 - sensitivity.coerceIn(0f, 1f) * 85).toInt()
+
+    fun render(luma: IntArray, w: Int, h: Int, sensitivity: Float, color: Int, overlay: IntArray) {
+        val thr = threshold(sensitivity)
+        val col = color or -0x1000000
+        for (y in 1 until h - 1) {
+            val row = y * w
+            for (x in 1 until w - 1) {
+                val i = row + x
+                val gx = luma[i + 1] - luma[i - 1]
+                val gy = luma[i + w] - luma[i - w]
+                val gd = (abs(luma[i + w + 1] - luma[i - w - 1]) + abs(luma[i + w - 1] - luma[i - w + 1])) shr 1
+                if (maxOf(abs(gx), abs(gy), gd) > thr) overlay[i] = col
+            }
+        }
+    }
+
+    private fun abs(v: Int) = if (v < 0) -v else v
+}
+
+data class ExposureReading(
+    /** Mean luma code value (0–255). */
+    val meanLuma: Double,
+    /** Stops relative to 18 % grey, from the average of linear light (see [ExposureTool]). */
+    val evOffset: Double,
+    val clippedPercent: Double,
+    val crushedPercent: Double,
+    /** Transfer curve used to linearise: "Rec.709", "S-Log3" or "HLG". */
+    val curve: String,
+)
+
+/**
+ * Exposure monitoring from the luma histogram: average **linear** light (each level linearised by
+ * the signal's transfer curve, then averaged) relative to 18 % grey, plus clipped/crushed shares.
+ * Averaging code values first would bias the meter (the curves are non-linear).
+ */
+object ExposureTool {
+    private val tables = HashMap<InputProfile, DoubleArray>()
+
+    private fun linear(profile: InputProfile): DoubleArray = synchronized(tables) {
+        tables.getOrPut(profile) {
+            DoubleArray(256) { l ->
+                val v = l / 255.0
+                when (profile) {
+                    InputProfile.Rec709 -> if (v < 0.081) v / 4.5 else ((v + 0.099) / 1.099).pow(1 / 0.45)
+                    InputProfile.SLog3 -> ToneCurves.slog3ToLinear(v).coerceAtLeast(0.0)
+                    InputProfile.Hlg -> ToneCurves.hlgToLinear(v)
+                }
+            }
+        }
+    }
+
+    fun measure(lumaHist: IntArray, n: Int, profile: InputProfile = InputProfile.Rec709): ExposureReading {
+        val lin = linear(profile)
+        var sum = 0L; var linSum = 0.0; var clipped = 0; var crushed = 0
+        for (l in 0 until 256) {
+            val c = lumaHist[l]
+            if (c == 0) continue
+            sum += c.toLong() * l
+            linSum += c * lin[l]
+            if (l >= 253) clipped += c else if (l <= 2) crushed += c
+        }
+        val count = n.coerceAtLeast(1)
+        val meanLin = (linSum / count).coerceAtLeast(1e-5)
+        return ExposureReading(sum.toDouble() / count, ln(meanLin / 0.18) / ln(2.0),
+            clipped * 100.0 / count, crushed * 100.0 / count,
+            when (profile) { InputProfile.Rec709 -> "Rec.709"; InputProfile.SLog3 -> "S-Log3"; InputProfile.Hlg -> "HLG" })
+    }
+
+    /** Curve used for exposure when the scopes measure [source] of a [profile] signal. */
+    fun curveFor(source: ScopesSource, profile: InputProfile): InputProfile =
+        if (source == ScopesSource.Signal) profile else InputProfile.Rec709
+}

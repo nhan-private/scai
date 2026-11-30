@@ -14,6 +14,7 @@ import app.scai.core.camera.LiveFrame
 import app.scai.settings.InputProfile
 import app.scai.settings.MonitorSettings
 import app.scai.settings.SettingsRepository
+import app.scai.settings.ScopesSource
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.channels.Channel
@@ -132,7 +133,7 @@ class MonitorPipeline(
     }
 
     private fun needsAnalysis(s: MonitorSettings, lut: Lut?) =
-        s.tools != 0 || s.scopes != 0 || s.exposureMeter || (lut != null && s.lutEnabled) || s.profile != InputProfile.Rec709
+        s.tools != 0 || s.scopes != 0 || s.rgbHistogram || s.exposureMeter || (lut != null && s.lutEnabled) || s.profile != InputProfile.Rec709
 
     private fun processJpeg(f: LiveFrame) {
         val t0 = System.nanoTime()
@@ -160,9 +161,12 @@ class MonitorPipeline(
         Canvas(small).drawBitmap(full, null, Rect(0, 0, pw, ph), paint)
         ensure(pw * ph)
         small.getPixels(px, 0, pw, 0, 0, pw, ph)
+        // Scopes measure either the camera signal (before LUT / log curve) or the displayed image.
+        val signalFirst = s.scopesSource == ScopesSource.Signal
+        val early = if (signalFirst) analyse(pw, ph, s) else null
         val transformed = transform(px, pw * ph, s, lut)
         if (transformed) small.setPixels(px, 0, pw, 0, 0, pw, ph)
-        finish(if (transformed) small else full, pw, ph, s, full.width, full.height, t0, t1)
+        finish(if (transformed) small else full, pw, ph, s, full.width, full.height, t0, t1, early)
     }
 
     private fun processArgb(f: ArgbFrame) {
@@ -175,11 +179,12 @@ class MonitorPipeline(
         val n = f.width * f.height
         ensure(n)
         System.arraycopy(f.pixels, 0, px, 0, n)
+        val early = if (s.scopesSource == ScopesSource.Signal) analyse(f.width, f.height, s) else null
         val transformed = transform(px, n, s, lut)
         // UVC: the TextureView shows the untouched picture; we only provide a display image when
         // the user asked for a transformed view (LUT / log conversion).
         val img = if (transformed) smallPool.next(f.width, f.height).also { it.setPixels(px, 0, f.width, 0, 0, f.width, f.height) } else null
-        finish(img, f.width, f.height, s, f.sourceWidth, f.sourceHeight, t0, t0)
+        finish(img, f.width, f.height, s, f.sourceWidth, f.sourceHeight, t0, t0, early)
     }
 
     private fun transform(p: IntArray, n: Int, s: MonitorSettings, lut: Lut?): Boolean {
@@ -191,16 +196,27 @@ class MonitorPipeline(
         return false
     }
 
-    private fun finish(image: Bitmap?, w: Int, h: Int, s: MonitorSettings, srcW: Int, srcH: Int, t0: Long, t1: Long) {
+    private class Analysis(val scopes: ScopeData?, val overlay: Bitmap?, val falseColor: Bitmap?)
+
+    /** Runs the enabled tools on the current [px] and renders their overlays into pooled bitmaps. */
+    private fun analyse(w: Int, h: Int, s: MonitorSettings): Analysis {
         val wantOverlay = s.zebra || s.peaking
         val ov = if (wantOverlay) overlayPx else null
         val fc = if (s.falseColor) falsePx else null
         val scopes = analyzer.analyze(px, w, h, s, ov, fc)
         val overlayBmp = if (wantOverlay) overlayPool.next(w, h).also { it.setPixels(overlayPx, 0, w, 0, 0, w, h) } else null
         val falseBmp = if (fc != null) falsePool.next(w, h).also { it.setPixels(falsePx, 0, w, 0, 0, w, h) } else null
-        val t2 = System.nanoTime()
-        publish(MonitorFrame(image, falseBmp, overlayBmp, scopes, srcW, srcH, ++seq, (t1 - t0) / 1e6f, (t2 - t1) / 1e6f, currentFocus, currentReceived))
+        return Analysis(scopes, overlayBmp, falseBmp)
     }
+
+    private fun finish(image: Bitmap?, w: Int, h: Int, s: MonitorSettings, srcW: Int, srcH: Int, t0: Long, t1: Long, early: Analysis? = null) {
+        val a = early ?: analyse(w, h, s)
+        val t2 = System.nanoTime()
+        publish(MonitorFrame(image, a.falseColor, a.overlay, a.scopes, srcW, srcH, ++seq, (t1 - t0) / 1e6f, (t2 - t1) / 1e6f, currentFocus, currentReceived))
+    }
+
+    /** Large analysis buffers allocated so far (constant in steady state). */
+    val analysisAllocations: Long get() = analyzer.allocations.get()
 
     private fun publish(f: MonitorFrame) {
         _frames.value = f
