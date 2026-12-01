@@ -1,0 +1,38 @@
+LIVE VIEW BOTTLENECK MEASUREMENTS (SCAI code, simulated camera, host JVM)
+NOT an FX30 measurement. Camera delay is an explicit input. Decode times are host-CPU, not phone-CPU.
+Host: 4 cores, amd64
+
+E1  Decode cost per frame (BitmapFactory, ARGB_8888, inBitmap reuse) — host CPU
+    size        JPEG bytes   decode ms (mean / p95)   allocated MB/s @30fps
+     640x424       48132      1.0 / 1.1              1.4
+    1024x680      119131      2.5 / 2.7              3.6
+    1920x1080     345053      7.8 / 10.1             10.4
+    3840x2160    1355099     30.1 / 32.3             40.7
+
+Frame used for E2–E4: 1024x680 JPEG, 119131 bytes
+
+E2  Software overhead floor: camera answers instantly (delay 0 ms), property polls every 700 ms (SCAI default)
+    camera-served 5214.6/s  received 5215.1/s  displayed 385.2/s  drops 93%  polls 1.3/s  GC 47 (122 ms)  | PTP live view: JPEG 1024×680 · request 0.2 ms (lock wait 0.0 ms) · non-JPEG 0 · not-OK 0
+
+E3  Response of SCAI's loop to camera frame-production time (polls every 700 ms, instant)
+    camera  10 ms/frame → camera-served 93.7/s  received 93.7/s  displayed 93.7/s  drops 0%  polls 1.3/s  GC 1 (3 ms)  | PTP live view: JPEG 1024×680 · request 10.6 ms (lock wait 0.0 ms) · non-JPEG 0 · not-OK 0
+    camera  33 ms/frame → camera-served 29.5/s  received 29.5/s  displayed 29.5/s  drops 0%  polls 1.3/s  GC 0 (0 ms)  | PTP live view: JPEG 1024×680 · request 33.7 ms (lock wait 0.1 ms) · non-JPEG 0 · not-OK 0
+    camera  66 ms/frame → camera-served 15.0/s  received 15.0/s  displayed 14.8/s  drops 1%  polls 1.3/s  GC 0 (0 ms)  | PTP live view: JPEG 1024×680 · request 66.8 ms (lock wait 0.1 ms) · non-JPEG 0 · not-OK 0
+    camera 100 ms/frame → camera-served 10.0/s  received 10.0/s  displayed 10.0/s  drops 0%  polls 1.3/s  GC 0 (0 ms)  | PTP live view: JPEG 1024×680 · request 100.8 ms (lock wait 0.2 ms) · non-JPEG 0 · not-OK 0
+    camera 150 ms/frame → camera-served 6.7/s  received 6.7/s  displayed 6.7/s  drops 0%  polls 1.3/s  GC 0 (0 ms)  | PTP live view: JPEG 1024×680 · request 150.8 ms (lock wait 0.2 ms) · non-JPEG 0 · not-OK 0
+    camera 250 ms/frame → camera-served 4.0/s  received 4.0/s  displayed 4.0/s  drops 0%  polls 1.3/s  GC 0 (0 ms)  | PTP live view: JPEG 1024×680 · request 250.7 ms (lock wait 0.2 ms) · non-JPEG 0 · not-OK 0
+
+E4  Property-poll contention at a 33 ms camera: how long one 0x9209 table read blocks live view (poll every 700 ms)
+    table read   0 ms → camera-served 29.3/s  received 29.3/s  displayed 29.3/s  drops 0%  polls 1.3/s  GC 1 (3 ms)  | PTP live view: JPEG 1024×680 · request 33.8 ms (lock wait 0.1 ms) · non-JPEG 0 · not-OK 0
+    table read  40 ms → camera-served 28.0/s  received 28.0/s  displayed 28.0/s  drops 0%  polls 1.3/s  GC 0 (0 ms)  | PTP live view: JPEG 1024×680 · request 33.8 ms (lock wait 1.8 ms) · non-JPEG 0 · not-OK 0
+    table read 100 ms → camera-served 25.5/s  received 25.5/s  displayed 25.5/s  drops 0%  polls 1.3/s  GC 0 (0 ms)  | PTP live view: JPEG 1024×680 · request 33.7 ms (lock wait 4.7 ms) · non-JPEG 0 · not-OK 0
+    table read 250 ms → camera-served 21.8/s  received 22.0/s  displayed 22.0/s  drops 0%  polls 1.2/s  GC 1 (3 ms)  | PTP live view: JPEG 1024×680 · request 33.7 ms (lock wait 10.5 ms) · non-JPEG 0 · not-OK 0
+    table read 500 ms → camera-served 17.2/s  received 17.2/s  displayed 17.2/s  drops 0%  polls 0.8/s  GC 0 (0 ms)  | PTP live view: JPEG 1024×680 · request 33.7 ms (lock wait 22.8 ms) · non-JPEG 0 · not-OK 0
+
+E5  Same, with polls every 120 ms (the capture-drain cadence)
+    table read  40 ms → camera-served 22.7/s  received 22.7/s  displayed 22.7/s  drops 0%  polls 5.7/s  GC 0 (0 ms)  | PTP live view: JPEG 1024×680 · request 33.7 ms (lock wait 10.2 ms) · non-JPEG 0 · not-OK 0
+    table read 100 ms → camera-served 16.8/s  received 17.0/s  displayed 17.0/s  drops 0%  polls 4.3/s  GC 0 (0 ms)  | PTP live view: JPEG 1024×680 · request 33.8 ms (lock wait 24.5 ms) · non-JPEG 0 · not-OK 0
+
+E6  Monitoring tools on (zebra+peaking+false colour+scopes) vs off, 33 ms camera
+    tools off → camera-served 29.5/s  received 29.5/s  displayed 29.5/s  drops 0%  polls 1.3/s  GC 1 (3 ms)  | PTP live view: JPEG 1024×680 · request 33.7 ms (lock wait 0.1 ms) · non-JPEG 0 · not-OK 0
+    tools on  → camera-served 29.5/s  received 29.5/s  displayed 29.5/s  drops 0%  polls 1.3/s  GC 1 (4 ms)  | PTP live view: JPEG 1024×680 · request 33.8 ms (lock wait 0.1 ms) · non-JPEG 0 · not-OK 0

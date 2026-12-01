@@ -122,6 +122,9 @@ class SimulatedSonyCamera(
     private var shotNo = 1
     /** Live-view JPEG the camera streams (tests may set a decodable image). */
     @Volatile var liveJpeg: ByteArray = fakeJpeg(3000)
+    /** Test hook: time the "camera" needs to produce each live-view frame / answer each property-table read. */
+    @Volatile var liveFrameDelayMs = 0L
+    @Volatile var propertyDelayMs = 0L
     val liveFramesServed = java.util.concurrent.atomic.AtomicInteger(0)
     val propertyPolls = java.util.concurrent.atomic.AtomicInteger(0)
     @Volatile private var running = true
@@ -200,7 +203,7 @@ class SimulatedSonyCamera(
             PtpOp.SonyGetSdioExtDeviceInfo -> sendData(out, tid, PtpWriter().u16(if (twoEnumLists) 300 else 200)
                 .u32(4).u16(SonyCode.Iso).u16(SonyCode.ShutterSpeed).u16(SonyCode.FNumber).u16(SonyCode.ObjectInMemory)
                 .u32(3).u16(SonyCode.ShutterButton).u16(SonyCode.AutoFocusButton).u16(SonyCode.MovieButton).toByteArray())
-            PtpOp.SonyGetAllDevicePropData -> { propertyPolls.incrementAndGet(); sendData(out, tid, allProps()) }
+            PtpOp.SonyGetAllDevicePropData -> { propertyPolls.incrementAndGet(); if (propertyDelayMs > 0) Thread.sleep(propertyDelayMs); sendData(out, tid, allProps()) }
             PtpOp.SonySetControlDeviceA -> {
                 val v = ByteBuffer.wrap(data!!).order(ByteOrder.LITTLE_ENDIAN).let { b -> when (data.size) { 1 -> b.get().toLong(); 2 -> b.short.toLong() and 0xFFFF; else -> b.int.toLong() and 0xFFFFFFFFL } }
                 setCalls += p[0] to v
@@ -239,7 +242,7 @@ class SimulatedSonyCamera(
                     sendData(out, tid, f.bytes, chunk = 4096)
                     delivered += f
                 }
-                0xFFFFC002.toInt() -> liveFramesServed.incrementAndGet().let { sendData(out, tid, PtpWriter().u32(16).u32(liveJpeg.size.toLong()).u32(0).u32(0).bytes(liveJpeg).toByteArray()) }
+                0xFFFFC002.toInt() -> liveFramesServed.incrementAndGet().let { if (liveFrameDelayMs > 0) Thread.sleep(liveFrameDelayMs); sendData(out, tid, PtpWriter().u32(16).u32(liveJpeg.size.toLong()).u32(0).u32(0).bytes(liveJpeg).toByteArray()) }
                 else -> return respond(out, tid, PtpRc.InvalidObjectHandle)
             }
             else -> return respond(out, tid, PtpRc.OperationNotSupported)
