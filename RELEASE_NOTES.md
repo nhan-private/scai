@@ -1,3 +1,22 @@
+# SCAI 0.5.0-beta (versionCode 5) — 2026-12-01
+
+Beta for testing with the FX30. **Not hardware-verified.** Full report:
+[docs/RELEASE.md](docs/RELEASE.md).
+
+* **Monitoring tools:** RGB histogram, waveform parade, false-colour legend, measuring the
+  displayed image or the camera signal, LUT delete; accuracy-tested modules (STEP 6).
+* **Remote shooting & media:** bracket hold, multi-image drive modes, ordered burst; captures never
+  lost when a destination fails; Auto Transfer per link; interrupted-transfer recovery; card
+  preview; Save to Gallery (STEP 7).
+* **UI:** monitor exposure strip, adjustment panels, record/shutter on the Monitor, lighter glass
+  rendering (STEP 8).
+* **Stability:** live view stops in the background; settings use a latest-wins queue; one
+  recording state; transfer states always published (STEP 9).
+* **Release fixes:** saving to Gallery failed on Android 10 because of the pending-item size
+  check (found by the emulator install test); audio meters request the microphone permission
+  and show their errors; slower background property polling for battery (STEP 10).
+* **Signed with a new key:** uninstall 0.4.0 / 0.3.0 first.
+
 # SCAI 0.4.0 (versionCode 4) — 2026-11-30
 
 A complete rebuild of SCAI as a Sony camera companion. Application id `app.scai` is unchanged;

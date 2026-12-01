@@ -44,6 +44,9 @@ class MonitoringController(
         scope.launch { luts.refresh() }
     }
 
+    /** Starts the audio meters again (e.g. after the microphone permission was granted). */
+    fun retryAudio() { if (settings.current.monitor.audioMeters) audio.start(scope) }
+
     fun importLut(uri: Uri): Job = scope.launch {
         luts.import(uri).onSuccess { info ->
             _notices.tryEmit("Imported ${info.title}")

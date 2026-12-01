@@ -72,6 +72,11 @@ class SonyPtpCamera(
     private val scope: CoroutineScope,
     /** 0x0011 = phone + card, 0x0001 = phone only. */
     private val saveDestination: () -> Int,
+    /**
+     * Property poll interval. The poll is a backup to the camera's events, so it is slower while
+     * SCAI is in the background (battery); captures and changes still arrive through events.
+     */
+    private val pollIntervalMs: () -> Long = { POLL_FOREGROUND_MS },
 ) : CameraSession {
 
     override var identity = CameraIdentity("Sony", "")
@@ -571,7 +576,7 @@ class SonyPtpCamera(
     private suspend fun pollLoop() {
         var errors = 0
         while (scope.isActive && !closed) {
-            withTimeoutOrNull(700) { refreshSignal.receive() }
+            withTimeoutOrNull(pollIntervalMs()) { refreshSignal.receive() }
             if (closed) break
             try {
                 if (!captureInProgress) {
@@ -650,6 +655,8 @@ class SonyPtpCamera(
         const val IN_MEMORY_HANDLE = 0xFFFFC001L
         const val LIVE_VIEW_HANDLE = 0xFFFFC002L
         const val SAVE_PHONE_ONLY = 0x0001L
+        const val POLL_FOREGROUND_MS = 700L
+        const val POLL_BACKGROUND_MS = 2500L
         private const val CAPTURE_TIMEOUT_MS = 35_000L
         private const val BRACKET_HOLD_MAX_MS = 90_000L
         private const val MAX_DRAIN_OBJECTS = 256

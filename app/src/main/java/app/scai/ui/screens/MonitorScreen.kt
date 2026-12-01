@@ -715,6 +715,10 @@ internal fun ExposureMeter(s: ScopeData) {
 
 @Composable
 private fun AudioMeter(a: app.scai.core.uvc.AudioLevels) {
+    // Why the meters are empty (no USB audio, no permission, device busy) is shown, never hidden.
+    a.message?.let { msg ->
+        if (!a.available) { Text(t(msg), style = ScaiType.caption, color = ScaiColors.Warn); return }
+    }
     Canvas(Modifier.fillMaxSize()) {
         val bw = size.width / 2 - 6.dp.toPx()
         for (c in 0..1) {
@@ -741,6 +745,8 @@ private fun ToolsPanel(vm: AppViewModel, m: MonitorSettings, onClose: () -> Unit
     val luts by vm.graph.luts.luts.collectAsState()
     var picker by remember { mutableStateOf<String?>(null) }
     val lutLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri -> uri?.let { vm.importLut(it) } }
+    val context = LocalContext.current
+    val micPerm = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted -> if (granted) vm.graph.monitoring.retryAudio() }
     GlassSurface(Modifier.widthIn(max = 460.dp).fillMaxWidth().animateContentSize(Motion.plain()), shape = RoundedCornerShape(26.dp), tone = GlassTone.Thick) {
         Column(Modifier.heightIn(max = 420.dp).verticalScroll(rememberScrollState()).padding(14.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -776,7 +782,12 @@ private fun ToolsPanel(vm: AppViewModel, m: MonitorSettings, onClose: () -> Unit
                 GlassChip(t("RGB Histogram"), m.rgbHistogram, { s.updateMonitor { it.copy(rgbHistogram = !it.rgbHistogram) } })
                 GlassChip(t("Waveform"), m.waveform, { s.updateMonitor { it.withScope(2, !it.waveform) } })
                 GlassChip(t("Vectorscope"), m.vectorscope, { s.updateMonitor { it.withScope(4, !it.vectorscope) } })
-                GlassChip(t("Audio meters"), m.audioMeters, { s.updateMonitor { it.copy(audioMeters = !it.audioMeters) } })
+                GlassChip(t("Audio meters"), m.audioMeters, {
+                    // The camera's USB audio is a recording input: Android requires the microphone permission.
+                    if (!m.audioMeters && ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED)
+                        micPerm.launch(Manifest.permission.RECORD_AUDIO)
+                    s.updateMonitor { it.copy(audioMeters = !it.audioMeters) }
+                })
                 GlassChip(t("Scopes measure") + ": " + t(if (m.scopesSource == ScopesSource.Display) "displayed image" else "camera signal"),
                     m.scopesSource == ScopesSource.Signal,
                     { s.updateMonitor { it.copy(scopesSource = if (it.scopesSource == ScopesSource.Display) ScopesSource.Signal else ScopesSource.Display) } })

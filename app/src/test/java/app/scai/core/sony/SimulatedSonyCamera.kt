@@ -123,6 +123,7 @@ class SimulatedSonyCamera(
     /** Live-view JPEG the camera streams (tests may set a decodable image). */
     @Volatile var liveJpeg: ByteArray = fakeJpeg(3000)
     val liveFramesServed = java.util.concurrent.atomic.AtomicInteger(0)
+    val propertyPolls = java.util.concurrent.atomic.AtomicInteger(0)
     @Volatile private var running = true
 
     /** When set, the PTP/IP handshake is refused with this InitFail reason (e.g. authentication required). */
@@ -195,7 +196,7 @@ class SimulatedSonyCamera(
             PtpOp.SonyGetSdioExtDeviceInfo -> sendData(out, tid, PtpWriter().u16(if (twoEnumLists) 300 else 200)
                 .u32(4).u16(SonyCode.Iso).u16(SonyCode.ShutterSpeed).u16(SonyCode.FNumber).u16(SonyCode.ObjectInMemory)
                 .u32(3).u16(SonyCode.ShutterButton).u16(SonyCode.AutoFocusButton).u16(SonyCode.MovieButton).toByteArray())
-            PtpOp.SonyGetAllDevicePropData -> sendData(out, tid, allProps())
+            PtpOp.SonyGetAllDevicePropData -> { propertyPolls.incrementAndGet(); sendData(out, tid, allProps()) }
             PtpOp.SonySetControlDeviceA -> {
                 val v = ByteBuffer.wrap(data!!).order(ByteOrder.LITTLE_ENDIAN).let { b -> when (data.size) { 1 -> b.get().toLong(); 2 -> b.short.toLong() and 0xFFFF; else -> b.int.toLong() and 0xFFFFFFFFL } }
                 setCalls += p[0] to v

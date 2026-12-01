@@ -33,7 +33,7 @@ class RemoteShootingProtocolTest {
 
     private fun connect(sim: SimulatedSonyCamera, rx: RecordingReceiver): SonyPtpCamera = runBlocking {
         val t = PtpIpTransport.connect("127.0.0.1", UUID.randomUUID(), "SCAI test", port = sim.port)
-        SonyPtpCamera(PtpSession(t), ConnectionKind.WIFI_PTP_IP, rx, scope) { 0x0011 }.also { it.start() }
+        SonyPtpCamera(PtpSession(t), ConnectionKind.WIFI_PTP_IP, rx, scope, { 0x0011 }).also { it.start() }
     }
 
     private fun waitFor(ms: Long, cond: () -> Boolean): Boolean {

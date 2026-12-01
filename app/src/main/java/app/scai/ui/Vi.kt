@@ -13,6 +13,12 @@ object Vi {
         "All" to "Tất cả", "Ready" to "Sẵn sàng", "Loading…" to "Đang tải…", "Play" to "Phát", "Read-only" to "Chỉ đọc", "Increase" to "Tăng",
         "Decrease" to "Giảm", "yes" to "có", "no" to "không", "verified" to "đã kiểm chứng", "paired" to "đã ghép nối", "gateway" to "cổng",
         "not chosen" to "chưa chọn", "Try again" to "Thử lại", "Disconnect" to "Ngắt kết nối", "Connect " to "Kết nối ",
+        // STEP 9-10
+        "Microphone permission is needed to read the camera's USB audio." to "Cần quyền micrô để đọc âm thanh USB của máy ảnh.",
+        "The USB audio input could not be opened (it may be in use by another app)." to "Không mở được đầu vào âm thanh USB (có thể ứng dụng khác đang dùng).",
+        "No USB audio input. Audio meters need the camera in USB Streaming mode." to "Không có đầu vào âm thanh USB. Đồng hồ âm thanh cần máy ảnh ở chế độ USB Streaming.",
+        "link lost" to "mất kết nối",
+        "unconfirmed" to "chưa xác nhận",
         // UI redesign (STEP 8)
         "MODE" to "CHẾ ĐỘ",
         "SHUTTER" to "MÀN TRẬP",

@@ -53,7 +53,7 @@ class PhotoSettingsProtocolTest {
     private fun start() {
         cam = runBlocking {
             SonyPtpCamera(PtpSession(PtpIpTransport.connect("127.0.0.1", UUID.randomUUID(), "SCAI test", port = sim.port)),
-                ConnectionKind.WIFI_PTP_IP, SonyPtpCameraSimulationTest.RecordingReceiver(), scope) { 0x0011 }.also { it.start() }
+                ConnectionKind.WIFI_PTP_IP, SonyPtpCameraSimulationTest.RecordingReceiver(), scope, { 0x0011 }).also { it.start() }
         }
         val session = MutableStateFlow<CameraSession?>(cam)
         val store = CameraStateStore(MutableStateFlow<LinkState>(LinkState.Connected(cam)), session, scope)

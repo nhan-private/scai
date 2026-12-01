@@ -153,10 +153,11 @@ class MediaWriter(private val context: Context) {
         return WriteTarget(
             output = out.buffered(256 * 1024),
             label = "Gallery · $dirUsed/$safeAlbum",
+            // The bytes actually on disk, from the file itself. MediaStore's SIZE column is 0 for a
+            // pending item until it is published and scanned (seen on Android 10), so checking it
+            // rejected every correctly written photo and deleted it.
             sizeOnDisk = {
-                resolver.query(uri, arrayOf(MediaStore.MediaColumns.SIZE), null, null, null)?.use { c ->
-                    if (c.moveToFirst()) c.getLong(0) else -1L
-                } ?: -1L
+                resolver.openFileDescriptor(uri, "r")?.use { it.statSize } ?: -1L
             },
             doPublish = {
                 resolver.update(uri, ContentValues().apply { put(MediaStore.MediaColumns.IS_PENDING, 0) }, null, null)

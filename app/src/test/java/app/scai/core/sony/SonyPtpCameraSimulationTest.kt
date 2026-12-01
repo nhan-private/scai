@@ -52,7 +52,7 @@ class SonyPtpCameraSimulationTest {
 
     private fun connect(sim: SimulatedSonyCamera, receiver: CaptureReceiver, dest: Int = 0x0011): SonyPtpCamera = runBlocking {
         val t = PtpIpTransport.connect("127.0.0.1", UUID.randomUUID(), "SCAI test", port = sim.port)
-        SonyPtpCamera(PtpSession(t), ConnectionKind.WIFI_PTP_IP, receiver, scope) { dest }.also { it.start() }
+        SonyPtpCamera(PtpSession(t), ConnectionKind.WIFI_PTP_IP, receiver, scope, { dest }).also { it.start() }
     }
 
     @Test fun handshakeExposesIdentityPropertiesAndSetsSaveDestination() {
@@ -185,5 +185,22 @@ class SonyPtpCameraSimulationTest {
             assertTrue(rx.files.none { it.req.onlyCopy })
             runBlocking { cam.close() }
         }
+    }
+
+    @Test fun propertyPollIsSlowerInTheBackground() {
+        fun polls(intervalMs: Long): Int = SimulatedSonyCamera().use { sim ->
+            val cam = runBlocking {
+                val t = PtpIpTransport.connect("127.0.0.1", UUID.randomUUID(), "SCAI test", port = sim.port)
+                SonyPtpCamera(PtpSession(t), ConnectionKind.WIFI_PTP_IP, RecordingReceiver(), scope, { 0x0011 }, pollIntervalMs = { intervalMs }).also { it.start() }
+            }
+            val before = sim.propertyPolls.get()
+            Thread.sleep(5000)
+            val n = sim.propertyPolls.get() - before
+            runBlocking { cam.close() }
+            n
+        }
+        val fg = polls(SonyPtpCamera.POLL_FOREGROUND_MS)
+        val bg = polls(SonyPtpCamera.POLL_BACKGROUND_MS)
+        assertTrue("foreground $fg vs background $bg polls in 5 s", bg * 2 < fg && bg >= 1)
     }
 }

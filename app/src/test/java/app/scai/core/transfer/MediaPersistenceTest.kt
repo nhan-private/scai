@@ -101,7 +101,7 @@ class MediaPersistenceTest {
         SimulatedSonyCamera().use { sim ->
             val camera = runBlocking {
                 val t = PtpIpTransport.connect("127.0.0.1", UUID.randomUUID(), "SCAI test", port = sim.port)
-                SonyPtpCamera(PtpSession(t), ConnectionKind.WIFI_PTP_IP, tm, scope) { 0x0011 }.also { it.start() }
+                SonyPtpCamera(PtpSession(t), ConnectionKind.WIFI_PTP_IP, tm, scope, { 0x0011 }).also { it.start() }
             }
             runBlocking { withTimeout(30_000) { camera.capture() } }
             assertEquals(2, sim.delivered.size)

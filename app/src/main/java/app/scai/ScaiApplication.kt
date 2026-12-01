@@ -77,6 +77,7 @@ class ScaiApplication : Application() {
         if (BuildConfig.DEBUG) ScaiLog.minRingLevel = LogLevel.DEBUG
         ScaiLog.i("SCAI", "SCAI ${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE}) on ${Build.MANUFACTURER} ${Build.MODEL}, API ${Build.VERSION.SDK_INT}")
         graph = AppGraph(this)
+        app.scai.core.connection.AppVisibility.install()
     }
 
     /** Crash recovery: the last uncaught exception is kept and shown in Settings → Diagnostics. */

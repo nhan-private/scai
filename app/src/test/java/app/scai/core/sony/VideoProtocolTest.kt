@@ -52,7 +52,7 @@ class VideoProtocolTest {
 
     private fun connect(sim: SimulatedSonyCamera): SonyPtpCamera = runBlocking {
         SonyPtpCamera(PtpSession(PtpIpTransport.connect("127.0.0.1", UUID.randomUUID(), "SCAI test", port = sim.port)),
-            ConnectionKind.WIFI_PTP_IP, SonyPtpCameraSimulationTest.RecordingReceiver(), scope) { 0x0011 }
+            ConnectionKind.WIFI_PTP_IP, SonyPtpCameraSimulationTest.RecordingReceiver(), scope, { 0x0011 })
             .also { it.start(); cams += it }
             .also { c -> scope.launch(start = CoroutineStart.UNDISPATCHED) { c.events.collect { e -> if (e is SessionEvent.Message) messages += e.text } } }
     }

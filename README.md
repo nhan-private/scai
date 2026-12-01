@@ -1,11 +1,13 @@
 # SCAI — Sony camera companion for Android
 
 SCAI is an Android app for monitoring, remote control, direct photo saving and media
-management with Sony cameras. Version **0.4.0** is a full rebuild of SCAI 0.3.0 (Kotlin +
+management with Sony cameras. Version **0.5.0-beta** is a full rebuild of SCAI 0.3.0 (Kotlin +
 Jetpack Compose) with a Liquid Glass–inspired interface.
 
-> **Status:** implemented, built, unit/simulator/UI-render tested. **Not yet tested with a
-> physical Sony camera or on a physical Android device.** See [docs/TESTING.md](docs/TESTING.md).
+> **Status: beta.** Implemented, built, and tested with unit, simulator, integration and UI tests,
+> plus an install-and-workflow run of the release APK on an Android 10 emulator against a
+> simulated camera. **Not yet tested with a physical Sony camera or on a physical phone.** See
+> [docs/RELEASE.md](docs/RELEASE.md).
 
 ## What it does
 
@@ -45,14 +47,16 @@ Without signing material, `assembleRelease` produces an unsigned APK.
 
 ## Install & update
 
-* Enable "Install unknown apps" for your file manager/browser and open the APK.
-* **Updating from 0.3.0:** 0.3.0 was signed with the certificate `CN=SCAI Personal` (SHA-256
-  `3e8579b3…d8a76c`). That key was not available for this build, so the provided release APK is
-  signed with a new key and **cannot install over 0.3.0**. Either uninstall 0.3.0 first (its
-  settings/LUTs are then lost), or rebuild with the original keystore via `keystore.properties`
-  for an in-place update that keeps all 0.3.0 data (SCAI 0.4.0 reads the same preferences and
-  `files/luts` directory).
+* Enable "Install unknown apps" for your file manager/browser and open the APK, or run
+  `adb install SCAI-0.5.0-beta-release.apk`.
+* **Updating from 0.4.0 or 0.3.0:** those builds were signed with other keys (`CN=SCAI Release`
+  and `CN=SCAI Personal`), which were not available. **Uninstall the old version first.** This
+  deletes SCAI's settings, history, LUTs and *private library*; Gallery photos are kept. To
+  update in place, rebuild with the original keystore via `keystore.properties`.
+* Keep the signing key of the build you install: later versions must be signed with the same key
+  to update in place.
 * The debug APK uses `app.scai.debug` and installs next to any release build.
+* Full instructions, the checks done and known issues: [docs/RELEASE.md](docs/RELEASE.md).
 
 ## Project layout
 
@@ -77,6 +81,6 @@ app/src/main/java/app/scai/
                      AppViewModel is a thin facade over domain/
 ```
 
-Documentation: [STEP 0 audit](docs/AUDIT_STEP0.md) · [STEP 1 foundation](docs/STEP1_FOUNDATION.md) · [STEP 2 connectivity](docs/CONNECTIVITY.md) · [STEP 3 live view](docs/LIVE_VIEW.md) · [STEP 4 photo controls](docs/PHOTO_CONTROLS.md) · [STEP 5 video controls](docs/VIDEO_CONTROLS.md) · [STEP 6 monitoring](docs/MONITORING.md) · [STEP 7 shooting & media](docs/MEDIA.md) · [STEP 8 UI design](docs/UI_DESIGN.md) · [STEP 9 integration](docs/INTEGRATION.md) · [0.3.0 audit](docs/AUDIT_0.3.0.md) · [architecture](docs/ARCHITECTURE.md) ·
+Documentation: [STEP 0 audit](docs/AUDIT_STEP0.md) · [STEP 1 foundation](docs/STEP1_FOUNDATION.md) · [STEP 2 connectivity](docs/CONNECTIVITY.md) · [STEP 3 live view](docs/LIVE_VIEW.md) · [STEP 4 photo controls](docs/PHOTO_CONTROLS.md) · [STEP 5 video controls](docs/VIDEO_CONTROLS.md) · [STEP 6 monitoring](docs/MONITORING.md) · [STEP 7 shooting & media](docs/MEDIA.md) · [STEP 8 UI design](docs/UI_DESIGN.md) · [STEP 9 integration](docs/INTEGRATION.md) · [STEP 10 release report](docs/RELEASE.md) · [0.3.0 audit](docs/AUDIT_0.3.0.md) · [architecture](docs/ARCHITECTURE.md) ·
 [compatibility](docs/COMPATIBILITY.md) · [testing](docs/TESTING.md) ·
 [known limitations](docs/KNOWN_LIMITATIONS.md) · [release notes](RELEASE_NOTES.md)

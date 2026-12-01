@@ -40,7 +40,7 @@ class ConnectionStabilityTest {
     private fun connect(sim: SimulatedSonyCamera, trace: ProtocolTrace? = null): SonyPtpCamera = runBlocking {
         val raw = PtpIpTransport.connect("127.0.0.1", guid, "SCAI test", port = sim.port)
         val t = if (trace != null) TracingPtpTransport(raw, trace) else raw
-        SonyPtpCamera(PtpSession(t), ConnectionKind.WIFI_PTP_IP, SonyPtpCameraSimulationTest.RecordingReceiver(), scope) { 0x0011 }
+        SonyPtpCamera(PtpSession(t), ConnectionKind.WIFI_PTP_IP, SonyPtpCameraSimulationTest.RecordingReceiver(), scope, { 0x0011 })
             .also { it.start() }
     }
 
