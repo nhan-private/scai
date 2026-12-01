@@ -177,6 +177,45 @@ class LocalMediaRepository(
         bmp?.also { thumbs.put(m.key, it) }
     }
 
+    /** Thumbnail for a saved file by URI (capture confirmation, last-capture button); RAW uses its embedded preview. */
+    suspend fun thumbnail(uri: Uri, kind: MediaKind?, px: Int = 200): Bitmap? = withContext(Dispatchers.IO) {
+        thumbs.get(uri.toString())?.let { return@withContext it }
+        val bmp = runCatching { resolver.loadThumbnail(uri, Size(px, px), null) }.getOrNull()
+            ?: if (kind == MediaKind.RAW || kind == null) rawPreview(uri) else null
+        bmp?.also { thumbs.put(uri.toString(), it) }
+    }
+
+    data class SaveResult(val saved: Int, val alreadyInGallery: Int, val failed: List<String>)
+
+    /**
+     * Save to Gallery: copies files from SCAI's private library or the chosen folder into the
+     * Gallery album (MediaStore), with the same verification as camera transfers (byte count,
+     * format signature, size stored by Android). The original stays where it was.
+     */
+    suspend fun saveToGallery(items: Collection<LocalMedia>): SaveResult = withContext(Dispatchers.IO) {
+        val writer = app.scai.core.transfer.MediaWriter(context)
+        val s = settings.current.transfer.copy(destination = app.scai.settings.StorageDestination.GALLERY)
+        var saved = 0; var already = 0
+        val failed = ArrayList<String>()
+        for (m in items) {
+            if (m.location == MediaLocation.GALLERY) { already++; continue }
+            val t = runCatching { writer.create(s, m.name, m.kind) }.getOrElse { failed += "${m.name}: ${it.message}"; continue }
+            try {
+                val v = app.scai.core.transfer.VerifyingOutputStream(t.output)
+                (resolver.openInputStream(m.uri) ?: throw java.io.IOException("Cannot read ${m.name}")).use { it.copyTo(v, 256 * 1024) }
+                v.close()
+                app.scai.core.transfer.FormatCheck.check(m.name, v.head, v.tail(), v.count)?.let { throw java.io.IOException(it) }
+                if (m.size > 0 && v.count != m.size) throw java.io.IOException("Copied ${v.count} of ${m.size} bytes")
+                val stored = t.storedSize()
+                if (stored >= 0 && stored != v.count) throw java.io.IOException("Storage reports $stored bytes, expected ${v.count}")
+                t.publish(); saved++
+            } catch (e: Exception) {
+                t.abort(); failed += "${m.name}: ${e.message}"
+            }
+        }
+        SaveResult(saved, already, failed)
+    }
+
     /** RAW (ARW) files carry an embedded JPEG preview; use it when the system cannot thumbnail RAW. */
     private fun rawPreview(uri: Uri): Bitmap? = runCatching {
         resolver.openInputStream(uri)?.use { ExifInterface(it).thumbnailBitmap }

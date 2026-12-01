@@ -63,6 +63,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch { graph.errors.errors.collect { _toasts.tryEmit(it.display) } }
         viewModelScope.launch { graph.monitoring.notices.collect { _toasts.tryEmit(it) } }
         viewModelScope.launch { graph.transfers.saved.collect { _captured.tryEmit(CaptureFeedback(it)) } }
+        viewModelScope.launch { graph.transfers.notices.collect { _toasts.tryEmit(it) } }
     }
 
     fun toast(msg: String) { _toasts.tryEmit(msg) }
@@ -79,6 +80,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     // ------------------------------------------------------------ shooting
     fun capture(timerSeconds: Int = 0) { shooting.capture(timerSeconds) }
     fun continuous(start: Boolean) { shooting.continuous(start) }
+    val bursting: StateFlow<Boolean> = shooting.bursting
     fun toggleRecording() { shooting.toggleRecording() }
     fun halfPress(down: Boolean) { shooting.halfPress(down) }
     fun touchFocus(x: Float, y: Float) { shooting.touchFocus(x, y) }
@@ -105,6 +107,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     val cardLoading: StateFlow<Boolean> = media.cardLoading
     fun loadCard() { media.loadCard() }
     suspend fun cardThumb(item: RemoteMediaItem): ByteArray? = media.cardThumb(item)
+    suspend fun cardItemSaved(item: RemoteMediaItem): Boolean = media.cardItemSaved(item)
 
     fun importFromCard(items: List<RemoteMediaItem>) {
         val n = media.importFromCard(items)
@@ -112,6 +115,18 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun refreshLibrary(all: Boolean) = media.refreshLibrary(all)
+    suspend fun thumbnail(uri: Uri, kind: MediaKind?) = media.thumbnail(uri, kind)
+
+    /** Save to Gallery with an honest result message; [onDone] runs after (e.g. to refresh the library view). */
+    fun saveToGallery(items: Collection<LocalMedia>, onDone: () -> Unit) = media.saveToGallery(items) { r ->
+        val parts = buildList {
+            if (r.saved > 0) add("Saved ${r.saved} to Gallery")
+            if (r.alreadyInGallery > 0) add("${r.alreadyInGallery} already in Gallery")
+            if (r.failed.isNotEmpty()) add("${r.failed.size} failed: ${r.failed.first()}")
+        }
+        toast(parts.joinToString(" · ").ifEmpty { "Nothing to save" })
+        onDone()
+    }
     fun deleteMedia(items: Collection<LocalMedia>, onConfirmNeeded: (android.app.PendingIntent) -> Unit) = media.deleteMedia(items, onConfirmNeeded)
 
     // ------------------------------------------------------------ monitoring

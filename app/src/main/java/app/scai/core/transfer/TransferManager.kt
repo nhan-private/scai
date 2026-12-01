@@ -4,6 +4,8 @@ import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import androidx.exifinterface.media.ExifInterface
 import app.scai.core.camera.CameraSession
+import app.scai.core.camera.Capability
+import app.scai.core.camera.ConnectionKind
 import app.scai.core.camera.CaptureReceiver
 import app.scai.core.camera.IncomingFile
 import app.scai.core.camera.IncomingHandle
@@ -14,6 +16,7 @@ import app.scai.core.log.ScaiLog
 import app.scai.settings.CameraSaveTarget
 import app.scai.settings.FormatFilter
 import app.scai.settings.SettingsRepository
+import app.scai.settings.StorageDestination
 import app.scai.settings.TransferSettings
 import app.scai.settings.TransferSize
 import kotlinx.coroutines.CoroutineScope
@@ -74,7 +77,15 @@ class TransferManager(
     private val wake = Channel<Unit>(Channel.CONFLATED)
     private val cancelled = ConcurrentHashMap.newKeySet<Long>()
     @Volatile var session: CameraSession? = null
-        set(value) { field = value; wake.trySend(Unit) }
+        set(value) {
+            field = value
+            wake.trySend(Unit)
+            if (value != null) scope.launch(Dispatchers.IO) { runCatching { resumeInterrupted(value) }.onFailure { ScaiLog.w(TAG, "Resume failed", it) } }
+        }
+    private val _notices = MutableSharedFlow<String>(extraBufferCapacity = 16)
+    /** User-facing notes about captures that were not saved as configured (skipped, saved elsewhere). */
+    val notices = _notices.asSharedFlow()
+    @Volatile private var lastSkipNotice = 0L
     private var savedThisSession = 0
     @Volatile private var lastEmit = 0L
 
@@ -84,7 +95,9 @@ class TransferManager(
 
     init {
         scope.launch(Dispatchers.IO) {
-            db.failInterrupted(before = startedAt)
+            // Partial files left by a previous run that was killed mid-transfer (never published).
+            runCatching { writer.cleanupOrphans(before = startedAt) }.onFailure { ScaiLog.w(TAG, "Orphan cleanup failed", it) }
+            db.failInterrupted(before = startedAt, reason = INTERRUPTED)
             // In-memory records are always newer than the stored history: a transfer that started
             // while the history was loading must not be overwritten by its older database row.
             db.recent(400).forEach { records.putIfAbsent(it.id, it) }
@@ -148,8 +161,9 @@ class TransferManager(
             retryable = false,
         )
         val (accepted, filterReason) = accepts(request.kind, request.name, s)
+        val isCapture = request.origin == TransferOrigin.REMOTE_CAPTURE || request.origin == TransferOrigin.AUTO_IMPORT
         val skipReason: String? = when {
-            !s.autoTransfer && request.origin == TransferOrigin.AUTO_IMPORT -> "Auto Transfer is off"
+            isCapture && !autoTransferAllowed(s, request.connection) -> autoTransferOffReason(s, request.connection)
             !accepted -> filterReason
             request.kind == MediaKind.RAW && s.size == TransferSize.OPTIMIZED_PREVIEW -> "RAW files are not kept in optimized-preview mode"
             else -> null
@@ -160,6 +174,7 @@ class TransferManager(
         if (skipReason != null) {
             if (!request.onlyCopy) {
                 ScaiLog.i(TAG, "Skipped ${request.name}: $skipReason")
+                if (request.origin == TransferOrigin.REMOTE_CAPTURE) noticeSkipped(skipReason)
                 return Discard(db.insert(base.copy(state = TransferState.SKIPPED, error = skipReason)).also { put(it, false) })
             }
             keptNote = "Saved although \"$skipReason\": the camera kept no copy of this file."
@@ -172,10 +187,45 @@ class TransferManager(
         val record = db.insert(base.copy(error = keptNote))
         put(record, false)
         return try {
-            Live(record, s, forceOriginal = keptNote != null)
+            Live(record, s, forceOriginal = keptNote != null, fallback = isCapture)
         } catch (e: Exception) {
             put(record.copy(state = TransferState.FAILED, error = e.message))
             Discard(record, failed = true)
+        }
+    }
+
+    /** Auto Transfer as configured: master switch, then per link (USB / Wi-Fi). */
+    private fun autoTransferAllowed(s: TransferSettings, link: ConnectionKind?): Boolean = s.autoTransfer && when {
+        link == null -> true
+        link.isUsb -> s.overUsb
+        link.isWifi -> s.overWifi
+        else -> true
+    }
+
+    private fun autoTransferOffReason(s: TransferSettings, link: ConnectionKind?): String =
+        if (!s.autoTransfer) "Auto Transfer is off" else "Auto Transfer is off over ${if (link?.isUsb == true) "USB" else "Wi-Fi"}"
+
+    private fun noticeSkipped(reason: String) {
+        val now = System.currentTimeMillis()
+        if (now - lastSkipNotice < 3000) return // RAW+JPEG / bursts: one notice
+        lastSkipNotice = now
+        _notices.tryEmit("Photo taken but not transferred: $reason. It stays on the camera card.")
+    }
+
+    /**
+     * Opens the configured destination. For captures, if it cannot be opened (folder permission
+     * revoked, OEM MediaStore refusal), the photo is saved to SCAI's private library instead of
+     * being lost: once drained from the camera's buffer there may be no other copy.
+     */
+    private fun createTarget(s: TransferSettings, name: String, kind: MediaKind, fallback: Boolean): Pair<WriteTarget, String?> {
+        return try {
+            writer.create(s, name, kind) to null
+        } catch (e: Exception) {
+            if (!fallback || s.destination == StorageDestination.SCAI_PRIVATE) throw e
+            ScaiLog.w(TAG, "Destination failed for $name; saving to SCAI library instead", e)
+            val note = "Saved to the SCAI library because the chosen destination failed: ${e.message}"
+            _notices.tryEmit(note)
+            writer.create(s.copy(destination = StorageDestination.SCAI_PRIVATE), name, kind) to note
         }
     }
 
@@ -195,17 +245,22 @@ class TransferManager(
         private var record: TransferRecord,
         private val s: TransferSettings,
         forceOriginal: Boolean = false,
+        private val fallback: Boolean = false,
     ) : IncomingHandle {
         private val previewMode = !forceOriginal && s.size == TransferSize.OPTIMIZED_PREVIEW && record.kind == MediaKind.PHOTO
         private val temp: File? = if (previewMode) writer.tempFile(record.name) else null
-        private val target: WriteTarget? = if (previewMode) null else writer.create(s, record.name, record.kind)
+        private val opened: Pair<WriteTarget, String?>? = if (previewMode) null else createTarget(s, record.name, record.kind, fallback)
+        private val target: WriteTarget? = opened?.first
         private val verifying = VerifyingOutputStream(temp?.let { FileOutputStream(it).buffered(256 * 1024) } ?: target!!.output)
         override val keep = true
         override val output: OutputStream get() = verifying
         private var t0 = System.nanoTime()
         private var lastBytes = 0L
 
-        init { record = record.copy(destLabel = target?.label); put(record, false) }
+        init {
+            val note = listOfNotNull(record.error, opened?.second).joinToString(" ").ifEmpty { null }
+            record = record.copy(destLabel = target?.label, error = note); put(record, false)
+        }
 
         override fun progress(bytes: Long, total: Long) {
             val now = System.nanoTime()
@@ -217,7 +272,7 @@ class TransferManager(
         }
 
         override fun complete(bytesWritten: Long) {
-            record = finishVerification(record, verifying, target, temp, s)
+            record = finishVerification(record, verifying, target, temp, s, fallback)
         }
 
         override fun fail(reason: String) {
@@ -234,6 +289,7 @@ class TransferManager(
 
     private fun finishVerification(
         rec: TransferRecord, v: VerifyingOutputStream, target: WriteTarget?, temp: File?, s: TransferSettings,
+        fallback: Boolean = false,
     ): TransferRecord {
         var record = rec.copy(state = TransferState.VERIFYING, bytes = v.count)
         put(record, false)
@@ -251,7 +307,7 @@ class TransferManager(
                 put(record); return record
             }
             val (uri, label, name) = if (temp != null) {
-                savePreview(temp, record, s)
+                savePreview(temp, record, s, fallback)
             } else {
                 val stored = target!!.storedSize()
                 if (stored >= 0 && stored != v.count) throw IllegalStateException("Storage reports $stored bytes, expected ${v.count}")
@@ -278,7 +334,7 @@ class TransferManager(
     }
 
     /** Optimized preview: verified original (in cache) → 2048 px JPEG with EXIF → destination. */
-    private fun savePreview(temp: File, rec: TransferRecord, s: TransferSettings): Triple<String, String, String> {
+    private fun savePreview(temp: File, rec: TransferRecord, s: TransferSettings, fallback: Boolean = false): Triple<String, String, String> {
         try {
             val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
             BitmapFactory.decodeFile(temp.path, bounds)
@@ -299,7 +355,7 @@ class TransferManager(
                 dst.saveAttributes()
             }
             val name = rec.name.substringBeforeLast('.') + "_preview.jpg"
-            val t = writer.create(s, name, MediaKind.PHOTO)
+            val t = createTarget(s, name, MediaKind.PHOTO, fallback).first
             val v = VerifyingOutputStream(t.output)
             try {
                 out.inputStream().use { it.copyTo(v, 256 * 1024) }
@@ -316,13 +372,17 @@ class TransferManager(
 
     // ------------------------------------------------------------------ card imports (queue)
 
+    /** True when [item] from camera [serial] was saved before and the saved copy still exists. */
+    fun wasSaved(serial: String, item: RemoteMediaItem): Boolean =
+        db.findSaved(serial, item.name, item.size, cardSourceId(item))?.let { writer.exists(it.destUri) } == true
+
     /** Queues files on the camera card for import. Returns the number queued (duplicates excluded). */
     fun enqueue(items: List<RemoteMediaItem>, origin: TransferOrigin): Int {
         val cam = session?.identity ?: return 0
         val s = settings
         var n = 0
         for (item in items) {
-            val sourceId = "card:${item.name}:${item.dateMillis ?: 0}"
+            val sourceId = cardSourceId(item)
             val (ok, why) = accepts(item.kind, item.name, s)
             if (!ok && origin != TransferOrigin.CARD_IMPORT) continue
             val prev = db.findSaved(cam.serial, item.name, item.size, sourceId)
@@ -358,7 +418,7 @@ class TransferManager(
                 if (job.recordId in cancelled) { put(rec.copy(state = TransferState.CANCELLED)); cancelled.remove(job.recordId); continue }
                 val sess = session
                 if (sess == null || sess.identity.serial != job.serial) {
-                    put(rec.copy(state = TransferState.FAILED, error = "Camera disconnected. Reconnect it and tap Retry."))
+                    put(rec.copy(state = TransferState.FAILED, error = DISCONNECTED))
                     continue
                 }
                 runJob(sess, job, rec)
@@ -394,6 +454,9 @@ class TransferManager(
             when {
                 job.recordId in cancelled -> { cancelled.remove(job.recordId); put(rec.copy(state = TransferState.CANCELLED, error = null)) }
                 settings.paused -> { put(rec.copy(state = TransferState.QUEUED, bytes = 0, error = "Paused")); queue.addFirst(job) }
+                // The link dropped: keep the job for automatic resume on reconnect (no retry used).
+                session?.identity?.serial != job.serial || session !== sess ->
+                    put(rec.copy(state = TransferState.FAILED, bytes = 0, attempts = rec.attempts - 1, error = DISCONNECTED))
                 rec.attempts < s.maxRetries -> {
                     put(rec.copy(state = TransferState.QUEUED, error = "Retrying: ${e.message}"))
                     delay(1500L * rec.attempts)
@@ -408,11 +471,64 @@ class TransferManager(
         val rec = records[id] ?: return
         val job = jobsById[id]
         if (job == null) {
-            put(rec.copy(error = (rec.error ?: "") + " — Retry is only possible for files still on the camera card; import it from Library → Camera."))
+            // Job lost (app restarted): look the file up on the card again.
+            if (rec.retryable) {
+                scope.launch(Dispatchers.IO) {
+                    val sess = session
+                    val n = if (sess != null) runCatching { requeueFromCard(sess, listOf(rec)) }.getOrDefault(0) else 0
+                    if (n == 0) put(rec.copy(error = NOT_ON_CARD))
+                }
+            } else {
+                put(rec.copy(error = (rec.error ?: "") + " — Retry is only possible for files still on the camera card; import it from Library → Camera."))
+            }
             return
         }
         put(rec.copy(state = TransferState.QUEUED, attempts = 0, error = null, bytes = 0))
         queue.add(job); wake.trySend(Unit)
+    }
+
+    /**
+     * Interrupted-transfer recovery: when a camera (re)connects, card transfers that were cut off
+     * by a disconnect or by the app being closed are queued again (once per reconnect). Jobs from
+     * this run are re-queued directly; jobs from a previous run are found on the card again by
+     * name, date and size. Only files from the last [RESUME_WINDOW_MS] are resumed.
+     */
+    internal suspend fun resumeInterrupted(sess: CameraSession): Int {
+        val serial = sess.identity.serial
+        val since = System.currentTimeMillis() - RESUME_WINDOW_MS
+        val candidates = records.values.filter {
+            it.state == TransferState.FAILED && it.retryable && it.cameraSerial == serial &&
+                it.updatedAt >= since && (it.error == DISCONNECTED || it.error == INTERRUPTED)
+        }
+        if (candidates.isEmpty()) return 0
+        var n = 0
+        val lost = ArrayList<TransferRecord>()
+        for (rec in candidates) {
+            val job = jobsById[rec.id]
+            if (job != null && job.serial == serial) {
+                put(rec.copy(state = TransferState.QUEUED, error = "Resuming after reconnect", bytes = 0))
+                queue.add(job); n++
+            } else lost += rec
+        }
+        if (lost.isNotEmpty() && Capability.CONTENT_TRANSFER in sess.capabilities.value) n += requeueFromCard(sess, lost)
+        wake.trySend(Unit)
+        if (n > 0) { ScaiLog.i(TAG, "Resuming $n interrupted transfer(s)"); _notices.tryEmit("Resuming $n interrupted transfer(s)") }
+        return n
+    }
+
+    private suspend fun requeueFromCard(sess: CameraSession, recs: List<TransferRecord>): Int {
+        if (Capability.CONTENT_TRANSFER !in sess.capabilities.value) return 0
+        val card = sess.listMedia().associateBy { cardSourceId(it) }
+        var n = 0
+        for (rec in recs) {
+            val item = card[rec.sourceId]?.takeIf { rec.expectedSize <= 0 || it.size == rec.expectedSize } ?: continue
+            val job = CardJob(rec.id, item, sess.identity.serial)
+            jobsById[rec.id] = job
+            put(rec.copy(state = TransferState.QUEUED, attempts = 0, error = "Resuming after reconnect", bytes = 0))
+            queue.add(job); n++
+        }
+        wake.trySend(Unit)
+        return n
     }
 
     fun retryAllFailed() = records.values.filter { it.state == TransferState.FAILED && it.retryable }.forEach { retry(it.id) }
@@ -435,5 +551,14 @@ class TransferManager(
 
     fun remove(id: Long) { db.delete(id); records.remove(id); emit(force = true) }
 
-    companion object { private const val TAG = "TransferManager" }
+    companion object {
+        private const val TAG = "TransferManager"
+        const val DISCONNECTED = "Camera disconnected. The transfer resumes when the camera reconnects (or tap Retry)."
+        const val INTERRUPTED = "Interrupted (app was closed during transfer). It resumes when the camera reconnects (or tap Retry)."
+        const val NOT_ON_CARD = "Could not find this file on the connected camera's card. Reconnect the camera that took it, or import it from Library → Camera."
+        const val RESUME_WINDOW_MS = 7L * 24 * 3600 * 1000
+
+        /** Stable identity of a card file across sessions (object handles change on reconnect). */
+        fun cardSourceId(item: RemoteMediaItem) = "card:${item.name}:${item.dateMillis ?: 0}"
+    }
 }

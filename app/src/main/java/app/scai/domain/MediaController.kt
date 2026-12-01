@@ -44,12 +44,38 @@ class MediaController(
         } finally { _cardLoading.value = false }
     }
 
-    suspend fun cardThumb(item: RemoteMediaItem): ByteArray? = store.session.value?.thumbnail(item)
+    /** Card thumbnails are cached per camera so scrolling does not re-read them over USB/Wi-Fi. */
+    private val thumbCache = object : android.util.LruCache<String, ByteArray>(8 * 1024 * 1024) {
+        override fun sizeOf(key: String, value: ByteArray) = value.size
+    }
+
+    suspend fun cardThumb(item: RemoteMediaItem): ByteArray? {
+        val s = store.session.value ?: return null
+        val key = "${s.identity.serial}/${TransferManager.cardSourceId(item)}"
+        thumbCache.get(key)?.let { return it }
+        return s.thumbnail(item)?.also { thumbCache.put(key, it) }
+    }
+
+    /** True when this card file was already saved and the saved copy still exists. */
+    suspend fun cardItemSaved(item: RemoteMediaItem): Boolean = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+        val serial = store.session.value?.identity?.serial ?: return@withContext false
+        transfers.wasSaved(serial, item)
+    }
 
     /** Queues card files for verified import. Returns how many were queued (duplicates excluded). */
     fun importFromCard(items: List<RemoteMediaItem>): Int = transfers.enqueue(items, TransferOrigin.CARD_IMPORT)
 
     fun refreshLibrary(all: Boolean): Job = scope.launch { errors.guard("Library") { library.refresh(all) } }
+
+    /** Copies private-library / folder items into the Gallery (verified). Reports the outcome. */
+    fun saveToGallery(items: Collection<LocalMedia>, onResult: (LocalMediaRepository.SaveResult) -> Unit): Job = scope.launch {
+        errors.guard("Save to Gallery") {
+            val r = library.saveToGallery(items)
+            onResult(r)
+        }
+    }
+
+    suspend fun thumbnail(uri: android.net.Uri, kind: app.scai.core.camera.MediaKind?) = library.thumbnail(uri, kind)
 
     fun deleteMedia(items: Collection<LocalMedia>, onConfirmNeeded: (PendingIntent) -> Unit): Job = scope.launch {
         errors.guard("Delete") { library.delete(items)?.let(onConfirmNeeded) }

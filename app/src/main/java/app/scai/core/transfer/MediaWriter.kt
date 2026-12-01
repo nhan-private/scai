@@ -144,13 +144,15 @@ class MediaWriter(private val context: Context) {
             })
         }.getOrNull()
         // Some OEM MediaProviders reject RAW mime types in Pictures; fall back to Downloads/<album>.
+        var dirUsed = base
         val uri = insert(collection, base, mime)
             ?: insert(MediaStore.Downloads.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY), Environment.DIRECTORY_DOWNLOADS, mime)
+                ?.also { dirUsed = Environment.DIRECTORY_DOWNLOADS }
             ?: throw IOException("Android storage refused to create $name (storage full or unavailable)")
         val out = resolver.openOutputStream(uri, "w") ?: run { resolver.delete(uri, null, null); throw IOException("Cannot open $name for writing") }
         return WriteTarget(
             output = out.buffered(256 * 1024),
-            label = "Gallery · $base/$safeAlbum",
+            label = "Gallery · $dirUsed/$safeAlbum",
             sizeOnDisk = {
                 resolver.query(uri, arrayOf(MediaStore.MediaColumns.SIZE), null, null, null)?.use { c ->
                     if (c.moveToFirst()) c.getLong(0) else -1L
@@ -221,6 +223,51 @@ class MediaWriter(private val context: Context) {
     companion object {
         /** SCAI's private library (internal app storage; hidden from gallery apps). */
         fun privateDir(context: Context): File = File(context.filesDir, "Library").apply { mkdirs() }
+    }
+
+    /**
+     * Removes partial files left by a run that was killed mid-transfer (created before [before]):
+     * private-library `.part` files, preview temp files, and SCAI's own still-pending MediaStore
+     * items (never published, invisible in the gallery). Published files are never touched.
+     * @return number of items removed
+     */
+    fun cleanupOrphans(before: Long): Int {
+        var n = 0
+        privateDir.listFiles()?.filter { it.name.startsWith(".") && it.name.endsWith(".part") && it.lastModified() < before }
+            ?.forEach { if (it.delete()) n++ }
+        File(context.cacheDir, "transfer").listFiles()?.filter { it.lastModified() < before }?.forEach { if (it.delete()) n++ }
+        n += cleanupPendingMediaStore(before)
+        return n
+    }
+
+    private fun cleanupPendingMediaStore(before: Long): Int {
+        var n = 0
+        val beforeSec = (before / 1000).toString()
+        for (base in listOf(MediaStore.Images.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY),
+            MediaStore.Video.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY),
+            MediaStore.Downloads.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY))) {
+            runCatching {
+                val sel = "${MediaStore.MediaColumns.IS_PENDING}=1 AND ${MediaStore.MediaColumns.DATE_ADDED}<?"
+                // Only this app's own pending items are visible to it.
+                val cursor = if (android.os.Build.VERSION.SDK_INT >= 30) {
+                    resolver.query(base, arrayOf(MediaStore.MediaColumns._ID), android.os.Bundle().apply {
+                        putString(ContentResolver.QUERY_ARG_SQL_SELECTION, sel)
+                        putStringArray(ContentResolver.QUERY_ARG_SQL_SELECTION_ARGS, arrayOf(beforeSec))
+                        putInt(MediaStore.QUERY_ARG_MATCH_PENDING, MediaStore.MATCH_ONLY)
+                    }, null)
+                } else {
+                    @Suppress("DEPRECATION")
+                    resolver.query(MediaStore.setIncludePending(base), arrayOf(MediaStore.MediaColumns._ID), sel, arrayOf(beforeSec), null)
+                }
+                cursor?.use { c ->
+                    while (c.moveToNext()) {
+                        val uri = android.content.ContentUris.withAppendedId(base, c.getLong(0))
+                        if (runCatching { resolver.delete(uri, null, null) }.getOrDefault(0) > 0) n++
+                    }
+                }
+            }
+        }
+        return n
     }
 
     fun tempFile(name: String): File = File(context.cacheDir, "transfer").apply { mkdirs() }.let { File(it, "${System.nanoTime()}_$name") }

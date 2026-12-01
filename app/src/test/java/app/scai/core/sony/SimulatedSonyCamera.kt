@@ -108,6 +108,15 @@ class SimulatedSonyCamera(
     fun cameraRec(on: Boolean) { recording = on }
     /** What the next shutter release produces. */
     @Volatile var produceRawPlusJpeg = true
+    /** Refuse the shutter button (e.g. camera busy / in a menu). */
+    @Volatile var refuseShutter = false
+    /** The next N GetObject requests for the in-memory object fail (object stays in the buffer). */
+    val failGetObject = java.util.concurrent.atomic.AtomicInteger(0)
+    val getObjectCalls = java.util.concurrent.atomic.AtomicInteger(0)
+    @Volatile var shutterHeld = false
+    /** Interval between frames of a multi-frame drive mode (camera writing its buffer). */
+    @Volatile var frameIntervalMs = 300L
+    private fun drive() = SonyDrive.plan(props.firstOrNull { it.code == SonyCode.DriveMode }?.current)
     private var shotNo = 1
     val liveJpeg: ByteArray = fakeJpeg(3000)
     @Volatile private var running = true
@@ -200,7 +209,8 @@ class SimulatedSonyCamera(
                 }
                 val v = ByteBuffer.wrap(data!!).order(ByteOrder.LITTLE_ENDIAN).short.toInt()
                 buttonCalls += p[0] to v
-                if (p[0] == SonyCode.ShutterButton && v == 1 && (saveDest and 0x0001L) != 0L) shoot()
+                if (p[0] == SonyCode.ShutterButton && refuseShutter) return respond(out, tid, PtpRc.AccessDenied)
+                if (p[0] == SonyCode.ShutterButton) shutter(v == 2)
                 if (p[0] == SonyCode.MovieButton) {
                     if (movieButtonToggles) { if (v == 2) recording = !recording } else recording = v == 2
                 }
@@ -214,6 +224,8 @@ class SimulatedSonyCamera(
             }
             PtpOp.GetObject -> when (p[0]) {
                 0xFFFFC001.toInt() -> {
+                    getObjectCalls.incrementAndGet()
+                    if (failGetObject.get() > 0) { failGetObject.decrementAndGet(); return respond(out, tid, PtpRc.GeneralError) }
                     val f = pending.pollFirst() ?: return respond(out, tid, PtpRc.InvalidObjectHandle)
                     sendData(out, tid, f.bytes, chunk = 4096)
                     delivered += f
@@ -226,7 +238,38 @@ class SimulatedSonyCamera(
         respond(out, tid, PtpRc.OK)
     }
 
+    /**
+     * Shutter semantics as documented for Sony bodies: a single frame on release; a continuous
+     * exposure bracket shoots its set only while the shutter is held and stops after the set;
+     * WB/DRO brackets and multi self-timers record several images for one press (written to the
+     * buffer one after another). Images reach the PC buffer only if the save destination includes it.
+     */
+    private fun shutter(down: Boolean) {
+        val plan = drive()
+        if (down) {
+            shutterHeld = true
+            if (plan.holdShutter) thread(isDaemon = true) {
+                var n = 0
+                while (shutterHeld && n < plan.frames) { Thread.sleep(frameIntervalMs); if (!shutterHeld) break; shoot(); n++ }
+            }
+            // Continuous drive: frames while the shutter is held.
+            if (plan.kind == DrivePlan.Kind.CONTINUOUS) thread(isDaemon = true) {
+                while (shutterHeld) { shoot(); Thread.sleep(frameIntervalMs) }
+            }
+            return
+        }
+        val wasHeld = shutterHeld
+        shutterHeld = false
+        if (!wasHeld || plan.holdShutter || plan.kind == DrivePlan.Kind.CONTINUOUS) return
+        if (plan.frames <= 1) shoot()
+        else thread(isDaemon = true) { repeat(plan.frames) { i -> if (i > 0) Thread.sleep(frameIntervalMs); shoot() } }
+    }
+
+    /** The shutter button on the camera body (not through SCAI). */
+    fun bodyShutter() = shoot()
+
     private fun shoot() {
+        if ((saveDest and 0x0001L) == 0L) return
         val n = "DSC%05d".format(shotNo++)
         if (produceRawPlusJpeg) pending += StoredFile("$n.ARW", fakeArw(250_000))
         pending += StoredFile("$n.JPG", fakeJpeg(180_000))

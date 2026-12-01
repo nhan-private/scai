@@ -357,7 +357,12 @@ class RemoteApiCamera(
             urls = runCatching { client.camera("awaitTakePicture", timeoutMs = 40_000) }
         }
         val arr = urls.getOrThrow().optJSONArray(0) ?: JSONArray()
-        for (i in 0 until arr.length()) downloadPostview(arr.getString(i), TransferOrigin.REMOTE_CAPTURE)
+        // Download every image even if one fails (each failure is recorded in transfer history).
+        var firstError: Exception? = null
+        for (i in 0 until arr.length()) {
+            try { downloadPostview(arr.getString(i), TransferOrigin.REMOTE_CAPTURE) } catch (e: Exception) { if (firstError == null) firstError = e }
+        }
+        if (firstError != null) throw firstError
     }
 
     private fun downloadPostview(url: String, origin: TransferOrigin) {
@@ -369,7 +374,7 @@ class RemoteApiCamera(
                 if (it.contains('.')) it else "SCAI_${System.currentTimeMillis()}.JPG"
             }
             val reduced = !postviewOriginal
-            val handle = receiver.open(IncomingFile(name, len, MediaKind.fromName(name), origin, identity, "http:$url", reducedPostview = reduced))
+            val handle = receiver.open(IncomingFile(name, len, MediaKind.fromName(name), origin, identity, "http:$url", reducedPostview = reduced, connection = kind))
             try {
                 var written = 0L
                 c.inputStream.use { input ->

@@ -272,11 +272,7 @@ private fun CaptureConfirmation(vm: AppViewModel, modifier: Modifier) {
             val r = fb.record ?: return@collect
             rec = r; thumb = null
             scope.launch {
-                thumb = runCatching {
-                    kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-                        context.contentResolver.loadThumbnail(android.net.Uri.parse(r.destUri), android.util.Size(160, 160), null)
-                    }
-                }.getOrNull()
+                thumb = r.destUri?.let { vm.thumbnail(android.net.Uri.parse(it), r.kind) }
             }
             delay(3500)
             if (rec?.id == r.id) rec = null

@@ -13,6 +13,15 @@ object Vi {
         "All" to "Tất cả", "Ready" to "Sẵn sàng", "Loading…" to "Đang tải…", "Play" to "Phát", "Read-only" to "Chỉ đọc", "Increase" to "Tăng",
         "Decrease" to "Giảm", "yes" to "có", "no" to "không", "verified" to "đã kiểm chứng", "paired" to "đã ghép nối", "gateway" to "cổng",
         "not chosen" to "chưa chọn", "Try again" to "Thử lại", "Disconnect" to "Ngắt kết nối", "Connect " to "Kết nối ",
+        // Remote shooting & media (STEP 7)
+        "Save to Gallery" to "Lưu vào Thư viện ảnh",
+        "Burst: shutter held — release to stop" to "Chụp liên tiếp: đang giữ màn trập — thả ra để dừng",
+        "Continuous bracket: SCAI holds the shutter until the camera has taken the whole set" to "Bracket liên tục: SCAI giữ màn trập cho đến khi máy chụp xong cả bộ",
+        "Single bracket: the camera takes one frame of the set per shutter press" to "Bracket đơn: mỗi lần bấm máy chụp một khung của bộ",
+        "Bracket: one press records three images" to "Bracket: một lần bấm ghi ba ảnh",
+        "Camera thumbnail (low resolution). Import the file to see it in full." to "Ảnh thu nhỏ từ máy (độ phân giải thấp). Nhập tệp để xem đầy đủ.",
+        "The camera provides no thumbnail for this file." to "Máy ảnh không cung cấp ảnh thu nhỏ cho tệp này.",
+        "Already saved on this phone" to "Đã lưu trên điện thoại này",
         // Monitoring tools (STEP 6)
         "RGB Histogram" to "Histogram RGB", "Scopes measure" to "Biểu đồ đo", "displayed image" to "hình đang hiển thị",
         "camera signal" to "tín hiệu máy ảnh", "Manage LUTs" to "Quản lý LUT", "Delete LUT" to "Xóa LUT", "LUT deleted" to "Đã xóa LUT",

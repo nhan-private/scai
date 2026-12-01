@@ -64,6 +64,9 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.Videocam
+import androidx.compose.material.icons.rounded.Image
+import androidx.compose.material.icons.rounded.AddPhotoAlternate
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.CreateNewFolder
 import androidx.compose.material.icons.rounded.Delete
@@ -282,6 +285,9 @@ private fun PhoneLibrary(vm: AppViewModel) {
                     GlassIconButton(Icons.Rounded.CreateNewFolder, t("Add to album"), { albumPicker = true }, size = 40.dp)
                     GlassIconButton(Icons.Rounded.Share, t("Share"), { share(context, chosen) }, size = 40.dp)
                     GlassIconButton(Icons.Rounded.Download, t("Export to folder"), { exportLauncher.launch(null) }, size = 40.dp)
+                    if (chosen.any { it.location != MediaLocation.GALLERY }) GlassIconButton(Icons.Rounded.AddPhotoAlternate, t("Save to Gallery"), {
+                        vm.saveToGallery(chosen) { vm.refreshLibrary(all) }; selected.clear()
+                    }, size = 40.dp)
                     GlassIconButton(Icons.Rounded.Delete, t("Delete"), {
                         vm.deleteMedia(chosen) { pi -> deleteLauncher.launch(IntentSenderRequest.Builder(pi.intentSender).build()) }
                         selected.clear()
@@ -425,6 +431,7 @@ private fun Viewer(vm: AppViewModel, items: List<LocalMedia>, start: Int, favori
                 GlassIconButton(if (fav) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder, t("Favourite"), { vm.graph.media.setFavorite(listOf(cur), !fav) }, active = fav, activeColor = ScaiColors.Rec)
                 GlassIconButton(Icons.Rounded.Info, t("Info"), { info = !info }, active = info)
                 GlassIconButton(Icons.Rounded.Share, t("Share"), { share(context, listOf(cur)) })
+                if (cur.location != MediaLocation.GALLERY) GlassIconButton(Icons.Rounded.AddPhotoAlternate, t("Save to Gallery"), { vm.saveToGallery(listOf(cur)) { vm.refreshLibrary(false) } })
                 GlassIconButton(Icons.Rounded.Delete, t("Delete"), { onDelete(cur); onClose() })
             }
             AnimatedVisibility(info, Modifier.align(Alignment.BottomCenter).windowInsetsPadding(WindowInsets.safeDrawing).padding(start = 12.dp, end = 12.dp, bottom = 80.dp),
@@ -505,6 +512,7 @@ private fun CameraCard(vm: AppViewModel) {
     val items by vm.cardItems.collectAsState()
     val loading by vm.cardLoading.collectAsState()
     val selected = remember { mutableStateListOf<String>() }
+    var preview by remember { mutableStateOf<RemoteMediaItem?>(null) }
     if (Capability.CONTENT_BROWSE !in caps) {
         GlassSurface(Modifier.padding(16.dp).fillMaxWidth(), shape = RoundedCornerShape(26.dp)) {
             EmptyState(Icons.Rounded.SdCard, t("Card browsing unavailable"),
@@ -524,7 +532,8 @@ private fun CameraCard(vm: AppViewModel) {
                 }
             }
             items(items, key = { it.id }) { item ->
-                CardThumb(vm, item, item.id in selected) { if (item.id in selected) selected.remove(item.id) else selected.add(item.id) }
+                fun toggle() { if (item.id in selected) selected.remove(item.id) else selected.add(item.id) }
+                CardThumb(vm, item, item.id in selected, onClick = { if (selected.isNotEmpty()) toggle() else preview = item }, onLongClick = { toggle() })
             }
         }
         AnimatedVisibility(selected.isNotEmpty(), Modifier.align(Alignment.BottomCenter).padding(12.dp), enter = slideInVertically { it } + fadeIn(), exit = slideOutVertically { it } + fadeOut()) {
@@ -537,15 +546,53 @@ private fun CameraCard(vm: AppViewModel) {
             }
         }
     }
+    preview?.let { p -> CardPreview(vm, p, onImport = { vm.importFromCard(listOf(p)); preview = null }, onDismiss = { preview = null }) }
 }
 
+/**
+ * Preview of a file on the camera card. Only the camera's own embedded thumbnail is available
+ * without transferring the file, so it is labelled as such; import shows the full image.
+ */
 @Composable
-private fun CardThumb(vm: AppViewModel, item: RemoteMediaItem, selected: Boolean, onClick: () -> Unit) {
+private fun CardPreview(vm: AppViewModel, item: RemoteMediaItem, onImport: () -> Unit, onDismiss: () -> Unit) {
     val bmp by produceState<Bitmap?>(null, item.id) {
         value = vm.cardThumb(item)?.let { b -> withContext(Dispatchers.Default) { BitmapFactory.decodeByteArray(b, 0, b.size) } }
     }
+    val saved by produceState<Boolean?>(null, item.id) { value = vm.cardItemSaved(item) }
+    Dialog(onDismissRequest = onDismiss) {
+        GlassSurface(Modifier.fillMaxWidth(), shape = RoundedCornerShape(28.dp), tone = GlassTone.Thick) {
+            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Box(Modifier.fillMaxWidth().aspectRatio(1.5f).clip(RoundedCornerShape(16.dp)).background(Color.Black), contentAlignment = Alignment.Center) {
+                    bmp?.let { Image(it.asImageBitmap(), item.name, Modifier.fillMaxSize(), contentScale = ContentScale.Fit) }
+                        ?: Icon(if (item.kind == MediaKind.VIDEO) Icons.Rounded.Videocam else Icons.Rounded.Image, null, tint = ScaiColors.TextTertiary, modifier = Modifier.size(40.dp))
+                }
+                Text(item.name, style = ScaiType.headline, color = ScaiColors.TextPrimary)
+                val facts = listOfNotNull(
+                    item.kind.name.lowercase().replaceFirstChar { it.uppercase() },
+                    item.size.takeIf { it > 0 }?.let { LocalMediaRepository.formatBytes(it) },
+                    item.dateMillis?.let { DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT).format(Date(it)) },
+                    if (item.width > 0) "${item.width} × ${item.height}" else null,
+                )
+                Text(facts.joinToString(" · "), style = ScaiType.caption, color = ScaiColors.TextSecondary)
+                Text(t(if (bmp != null) "Camera thumbnail (low resolution). Import the file to see it in full." else "The camera provides no thumbnail for this file."),
+                    style = ScaiType.caption, color = ScaiColors.TextTertiary)
+                if (saved == true) StatusPill(t("Already saved on this phone"), ScaiColors.Good, icon = Icons.Rounded.CheckCircle)
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    GlassButton(t("Close"), onDismiss)
+                    GlassButton(t("Import"), onImport, icon = Icons.Rounded.Download, prominent = true, enabled = saved != true)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun CardThumb(vm: AppViewModel, item: RemoteMediaItem, selected: Boolean, onClick: () -> Unit, onLongClick: () -> Unit) {
+    val bmp by produceState<Bitmap?>(null, item.id) {
+        if (item.thumbnailAvailable) value = vm.cardThumb(item)?.let { b -> withContext(Dispatchers.Default) { BitmapFactory.decodeByteArray(b, 0, b.size) } }
+    }
     val scale by animateFloatAsState(if (selected) 0.88f else 1f, Motion.bouncy(), label = "csel")
-    Box(Modifier.aspectRatio(1f).graphicsLayer { scaleX = scale; scaleY = scale }.clip(RoundedCornerShape(10.dp)).background(Color.White.copy(alpha = 0.05f)).clickable(onClick = onClick)) {
+    Box(Modifier.aspectRatio(1f).graphicsLayer { scaleX = scale; scaleY = scale }.clip(RoundedCornerShape(10.dp)).background(Color.White.copy(alpha = 0.05f)).combinedClickable(onClick = onClick, onLongClick = onLongClick)) {
         bmp?.let { Image(it.asImageBitmap(), item.name, Modifier.fillMaxSize(), contentScale = ContentScale.Crop) }
             ?: Text(item.name, style = ScaiType.caption, color = ScaiColors.TextTertiary, modifier = Modifier.align(Alignment.Center).padding(6.dp))
         Row(Modifier.align(Alignment.BottomStart).padding(5.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {

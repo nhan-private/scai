@@ -85,6 +85,7 @@ import app.scai.core.camera.Capability
 import app.scai.core.camera.ConnectionKind
 import app.scai.core.camera.MediaKind
 import app.scai.core.camera.PropId
+import app.scai.core.camera.ValueTag
 import app.scai.core.connection.LinkState
 import app.scai.core.media.LocalMediaRepository
 import app.scai.core.transfer.TransferState
@@ -192,7 +193,7 @@ private fun Controls(vm: AppViewModel, video: Boolean, setVideo: (Boolean) -> Un
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 // last capture
                 val last = items.firstOrNull { it.state == TransferState.SAVED }
-                LastCaptureThumb(last?.destUri, last?.kind, Modifier.weight(1f), onOpenLibrary)
+                LastCaptureThumb(vm, last?.destUri, last?.kind, Modifier.weight(1f), onOpenLibrary)
                 ShutterButton(
                     video = video, recording = status.recording, busy = capturing,
                     enabled = if (video) canVideo else canPhoto,
@@ -211,7 +212,20 @@ private fun Controls(vm: AppViewModel, video: Boolean, setVideo: (Boolean) -> Un
                 }
             }
             if (!video && timer > 0) Text(t("Self-timer %d s", timer), style = ScaiType.caption, color = ScaiColors.Accent, modifier = Modifier.padding(top = 6.dp))
-            if (!video && Capability.CONTINUOUS_SHOOTING in caps) Text(t("Hold the shutter for burst shooting"), style = ScaiType.caption, color = ScaiColors.TextTertiary, modifier = Modifier.padding(top = 6.dp))
+            val bursting by vm.bursting.collectAsState()
+            if (!video && bursting) Text(t("Burst: shutter held — release to stop"), style = ScaiType.caption, color = ScaiColors.Rec, modifier = Modifier.padding(top = 6.dp))
+            else if (!video && Capability.CONTINUOUS_SHOOTING in caps) Text(t("Hold the shutter for burst shooting"), style = ScaiType.caption, color = ScaiColors.TextTertiary, modifier = Modifier.padding(top = 6.dp))
+            // Bracketing follows the camera's own drive mode (set it in the Drive mode chip below).
+            val driveTag = props.firstOrNull { it.id == PropId.DRIVE_MODE }?.currentTag
+            val driveLabel = props.firstOrNull { it.id == PropId.DRIVE_MODE }?.valueLabel.orEmpty()
+            val bracketHint = when {
+                video -> null
+                driveTag == ValueTag.DRIVE_BRACKET_EXPOSURE && driveLabel.startsWith("Bracket C") -> "Continuous bracket: SCAI holds the shutter until the camera has taken the whole set"
+                driveTag == ValueTag.DRIVE_BRACKET_EXPOSURE -> "Single bracket: the camera takes one frame of the set per shutter press"
+                driveTag == ValueTag.DRIVE_BRACKET_WB || driveTag == ValueTag.DRIVE_BRACKET_DRO -> "Bracket: one press records three images"
+                else -> null
+            }
+            bracketHint?.let { Text(t(it), style = ScaiType.caption, color = ScaiColors.Info, modifier = Modifier.padding(top = 6.dp)) }
             Spacer(Modifier.height(14.dp))
             // Quick capture settings from the camera itself
             val quick = listOf(PropId.DRIVE_MODE, PropId.IMAGE_QUALITY, PropId.SHOOT_MODE, PropId.SAVE_DESTINATION, PropId.POSTVIEW_SIZE, PropId.MOVIE_FORMAT, PropId.MOVIE_QUALITY)
@@ -275,16 +289,10 @@ private fun ShutterButton(video: Boolean, recording: Boolean, busy: Boolean, ena
 }
 
 @Composable
-private fun LastCaptureThumb(uri: String?, kind: MediaKind?, modifier: Modifier, onOpen: () -> Unit) {
-    val context = LocalContext.current
+private fun LastCaptureThumb(vm: AppViewModel, uri: String?, kind: MediaKind?, modifier: Modifier, onOpen: () -> Unit) {
     var bmp by remember(uri) { mutableStateOf<android.graphics.Bitmap?>(null) }
-    LaunchedEffect(uri) {
-        bmp = uri?.let { u ->
-            kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-                runCatching { context.contentResolver.loadThumbnail(android.net.Uri.parse(u), android.util.Size(200, 200), null) }.getOrNull()
-            }
-        }
-    }
+    // Same thumbnail path as the library: RAW-only captures use the embedded preview.
+    LaunchedEffect(uri) { bmp = uri?.let { u -> vm.thumbnail(android.net.Uri.parse(u), kind) } }
     Box(modifier, contentAlignment = Alignment.Center) {
         Box(Modifier.size(54.dp).clip(RoundedCornerShape(14.dp)).background(Color.White.copy(alpha = 0.08f))
             .border(1.dp, Color.White.copy(alpha = 0.25f), RoundedCornerShape(14.dp)).clickable(onClick = onOpen),
@@ -295,7 +303,6 @@ private fun LastCaptureThumb(uri: String?, kind: MediaKind?, modifier: Modifier,
             }
         }
     }
-    @Suppress("UNUSED_EXPRESSION") kind
 }
 
 @Composable

@@ -310,16 +310,39 @@ class SonyPtpCamera(
         refreshSignal.trySend(Unit)
     }
 
+    /** Best-effort release of shutter and AF, so a failed command never leaves the shutter pressed. */
+    private suspend fun releaseButtons() {
+        runCatching {
+            session.exclusive {
+                runCatching { button(SonyCode.ShutterButton, 1) }
+                runCatching { button(SonyCode.AutoFocusButton, 1) }
+            }
+        }.onFailure { ScaiLog.w(TAG, "Could not release the shutter buttons", it) }
+    }
+
+    /** What one press does in the camera's current drive mode (only the camera's own value is used). */
+    internal fun drivePlan(): DrivePlan = SonyDrive.plan(descs[SonyCode.DriveMode]?.current?.asLong)
+
+    private fun quietMs(): Long = SonyDrive.quietMs(SonyDrive.exposureMs(descs[SonyCode.ShutterSpeed]?.current?.asLong))
+
     override suspend fun capture() {
         captureInProgress = true
         try {
-            session.exclusive {
-                button(SonyCode.AutoFocusButton, 2)
-                button(SonyCode.ShutterButton, 2)
-                button(SonyCode.ShutterButton, 1)
-                button(SonyCode.AutoFocusButton, 1)
+            val plan = drivePlan()
+            try {
+                session.exclusive {
+                    button(SonyCode.AutoFocusButton, 2)
+                    button(SonyCode.ShutterButton, 2)
+                    if (!plan.holdShutter) {
+                        button(SonyCode.ShutterButton, 1)
+                        button(SonyCode.AutoFocusButton, 1)
+                    }
+                }
+            } catch (e: Exception) {
+                releaseButtons(); throw e
             }
             _events.tryEmit(SessionEvent.ShutterReleased)
+            if (plan.holdShutter) holdUntilSetComplete(plan.frames)
             // Long exposures can take a while; wait for the first object then drain everything.
             val first = withTimeoutOrNull(CAPTURE_TIMEOUT_MS) {
                 while (isActive) {
@@ -331,29 +354,68 @@ class SonyPtpCamera(
             if (!first) {
                 _events.tryEmit(SessionEvent.Message("The camera did not deliver an image. Check that the save destination includes the phone (PC) and that a card/RAM buffer is available."))
             }
-            drain(TransferOrigin.REMOTE_CAPTURE)
+            // Multi-frame drive modes (multi self-timer, WB/DRO bracket) deliver several images.
+            drain(TransferOrigin.REMOTE_CAPTURE, expectFrames = plan.frames, quietMs = if (plan.frames > 1) quietMs() else 250)
         } finally {
             captureInProgress = false
         }
     }
 
+    /**
+     * Continuous exposure bracket: the camera completes the set only while the shutter is held.
+     * Holds until at least [frames] images are waiting and no new image arrived for [quietMs]
+     * (RAW+JPEG gives two per frame, so the count alone is not enough), then releases. Holding a
+     * little longer than needed is harmless: the camera stops after the set.
+     */
+    private suspend fun holdUntilSetComplete(frames: Int) {
+        try {
+            val quiet = quietMs()
+            val t0 = System.currentTimeMillis()
+            var last = 0; var lastChange = t0
+            while (System.currentTimeMillis() - t0 < BRACKET_HOLD_MAX_MS) {
+                val n = pendingObjects()
+                val now = System.currentTimeMillis()
+                if (n != last) { last = n; lastChange = now }
+                val idle = now - lastChange
+                if (n >= frames && idle >= quiet) break
+                if (n > 0 && idle >= 4 * quiet) break // the camera stopped early (e.g. buffer full)
+                if (n == 0 && now - t0 >= CAPTURE_TIMEOUT_MS) break
+                objectSignalOrDelay(150)
+            }
+        } finally {
+            releaseButtons()
+        }
+    }
+
     override suspend fun startContinuous() {
         captureInProgress = true
-        session.exclusive {
-            button(SonyCode.AutoFocusButton, 2)
-            button(SonyCode.ShutterButton, 2)
+        try {
+            session.exclusive {
+                button(SonyCode.AutoFocusButton, 2)
+                button(SonyCode.ShutterButton, 2)
+            }
+        } catch (e: Exception) {
+            // Without this the poll/auto-transfer loops stayed paused for the rest of the session.
+            releaseButtons()
+            captureInProgress = false
+            throw e
         }
         _events.tryEmit(SessionEvent.ShutterReleased)
     }
 
     override suspend fun stopContinuous() {
         try {
-            session.exclusive {
-                button(SonyCode.ShutterButton, 1)
-                button(SonyCode.AutoFocusButton, 1)
+            try {
+                session.exclusive {
+                    button(SonyCode.ShutterButton, 1)
+                    button(SonyCode.AutoFocusButton, 1)
+                }
+            } catch (e: Exception) {
+                releaseButtons(); throw e
             }
             delay(300)
-            drain(TransferOrigin.REMOTE_CAPTURE)
+            // The camera keeps writing its buffer after the shutter is released.
+            drain(TransferOrigin.REMOTE_CAPTURE, expectFrames = 1, quietMs = quietMs())
         } finally {
             captureInProgress = false
         }
@@ -370,16 +432,24 @@ class SonyPtpCamera(
         return if (v > 0x8000L) (v - 0x8000L).toInt() else 0
     }
 
-    /** Downloads every object waiting in the camera's transfer buffer. */
-    private suspend fun drain(origin: TransferOrigin) = drainMutex.withLock {
+    /**
+     * Downloads every object waiting in the camera's transfer buffer. When the buffer is empty it
+     * waits up to [quietMs] for more (RAW+JPEG's second object, the next frame of a multi-frame
+     * drive mode) until at least [expectFrames] objects were downloaded, then 250 ms.
+     */
+    private suspend fun drain(origin: TransferOrigin, expectFrames: Int = 1, quietMs: Long = 250) = drainMutex.withLock {
         var guard = 0
-        while (guard++ < 64 && !closed) {
+        var downloaded = 0
+        while (guard++ < MAX_DRAIN_OBJECTS && !closed) {
             if (pendingObjects() <= 0) {
-                // RAW+JPEG: the second object may appear a moment later.
-                delay(250)
-                if (pendingObjects() <= 0) break
+                val wait = if (downloaded < expectFrames) quietMs else 250L
+                val end = System.currentTimeMillis() + wait
+                var more = false
+                while (!more && System.currentTimeMillis() < end) { delay(minOf(250L, wait)); more = pendingObjects() > 0 }
+                if (!more) break
             }
             downloadInMemoryObject(origin)
+            downloaded++
         }
         publishProperties()
     }
@@ -392,7 +462,7 @@ class SonyPtpCamera(
             val onlyCopy = descs[SonyCode.StillImageSaveDestination]?.current?.asLong == SAVE_PHONE_ONLY
             val handle = receiver.open(
                 IncomingFile(name, info.compressedSize, MediaKind.fromName(name), origin, identity,
-                    "ptp:$IN_MEMORY_HANDLE:$name:${info.captureDate}", onlyCopy = onlyCopy)
+                    "ptp:$IN_MEMORY_HANDLE:$name:${info.captureDate}", onlyCopy = onlyCopy, connection = kind)
             )
             val out = if (handle.keep) handle.output else NullOutput
             val sink = StreamSink(out, onProgress = { w, t -> handle.progress(w, if (t > 0) t else info.compressedSize) })
@@ -521,12 +591,28 @@ class SonyPtpCamera(
         }
     }
 
-    /** Drains photos taken with the camera's own shutter button while tethered. */
+    /**
+     * Drains photos taken with the camera's own shutter button while tethered. A download that
+     * keeps failing is retried with a growing pause (instead of every poll, which created a new
+     * failed transfer every 0.7 s), and the user is told once.
+     */
     private suspend fun drainLoop() {
+        var failures = 0
         while (scope.isActive && !closed) {
             objectSignal.receive()
             if (captureInProgress) continue
-            runCatching { drain(TransferOrigin.AUTO_IMPORT) }.onFailure { ScaiLog.w(TAG, "Auto drain failed", it) }
+            runCatching { drain(TransferOrigin.AUTO_IMPORT) }
+                .onSuccess { failures = 0 }
+                .onFailure {
+                    failures++
+                    ScaiLog.w(TAG, "Auto drain failed ($failures)", it)
+                    if (failures == DRAIN_FAILURES_BEFORE_BACKOFF) {
+                        _events.tryEmit(SessionEvent.Message("A photo could not be downloaded from the camera (${it.message}). SCAI keeps retrying; it stays in the camera's buffer until then."))
+                    }
+                    if (failures >= DRAIN_FAILURES_BEFORE_BACKOFF) {
+                        delay(minOf(5_000L shl minOf(failures - DRAIN_FAILURES_BEFORE_BACKOFF, 6), 300_000L))
+                    }
+                }
         }
     }
 
@@ -565,6 +651,9 @@ class SonyPtpCamera(
         const val LIVE_VIEW_HANDLE = 0xFFFFC002L
         const val SAVE_PHONE_ONLY = 0x0001L
         private const val CAPTURE_TIMEOUT_MS = 35_000L
+        private const val BRACKET_HOLD_MAX_MS = 90_000L
+        private const val MAX_DRAIN_OBJECTS = 256
+        private const val DRAIN_FAILURES_BEFORE_BACKOFF = 3
         const val MOVIE_TRANSFER_NOTE =
             "Movie saved to the camera card. Sony PC Remote mode cannot transfer movies; switch the camera's USB mode to MTP (or use Wi-Fi contents transfer) and SCAI will import it with verification."
     }

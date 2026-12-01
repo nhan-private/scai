@@ -1,5 +1,6 @@
 package app.scai.domain
 
+import app.scai.core.camera.CameraSession
 import app.scai.core.camera.Capability
 import app.scai.core.camera.ConnectionKind
 import app.scai.core.camera.UnsupportedByCameraException
@@ -8,11 +9,14 @@ import app.scai.core.log.ScaiLog
 import app.scai.core.remoteapi.RemoteApiCamera
 import app.scai.settings.SettingsRepository
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 
 /**
  * Remote shooting: shutter (single, self-timer, burst), movie recording and focus actions.
@@ -57,9 +61,39 @@ class ShootingController(
         }
     }
 
-    fun continuous(start: Boolean) = launch("Burst") {
-        val s = store.requireCapability(Capability.CONTINUOUS_SHOOTING, "Burst shooting")
-        if (start) s.startContinuous() else s.stopContinuous()
+    private val burstLock = Mutex()
+    @Volatile private var burstSession: CameraSession? = null
+    private val _bursting = MutableStateFlow(false)
+    /** True while SCAI holds the camera's shutter for burst shooting. */
+    val bursting: StateFlow<Boolean> = _bursting
+
+    init {
+        // A burst cannot outlive its session: after a disconnect the next press must start a new one.
+        scope.launch { store.session.collect { if (it !== burstSession) { burstSession = null; _bursting.value = false } } }
+    }
+
+    /**
+     * Burst: press (start) and release (stop) the shutter. Commands run strictly in call order
+     * (UNDISPATCHED + a fair mutex): a quick release can no longer overtake the press and leave
+     * the shutter held. Stop never re-checks capabilities, so the shutter is always released on the
+     * session that pressed it, even if the drive mode changed meanwhile.
+     */
+    fun continuous(start: Boolean): Job = scope.launch(start = CoroutineStart.UNDISPATCHED) {
+        burstLock.withLock {
+            errors.guard("Burst") {
+                if (start) {
+                    if (burstSession == null) {
+                        val s = store.requireCapability(Capability.CONTINUOUS_SHOOTING, "Burst shooting")
+                        s.startContinuous()
+                        burstSession = s; _bursting.value = true
+                    }
+                } else {
+                    val s = burstSession
+                    burstSession = null; _bursting.value = false
+                    s?.stopContinuous()
+                }
+            }
+        }
     }
 
     fun toggleRecording(): Job? = video.toggle()

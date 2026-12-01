@@ -52,6 +52,10 @@ class TestCameraSession(
     override suspend fun stepProperty(id: PropId, code: String, delta: Int) { calls += "step $code $delta" }
     override suspend fun halfPress(pressed: Boolean) { calls += "half $pressed" }
     override suspend fun capture() { calls += "capture"; delay(captureDelayMs); captures.incrementAndGet() }
+    /** Time the camera takes to accept the burst press (USB/Wi-Fi round trips). */
+    var continuousDelayMs: Long = 0
+    override suspend fun startContinuous() { calls += "burst press"; delay(continuousDelayMs); calls += "burst pressed" }
+    override suspend fun stopContinuous() { calls += "burst release" }
     override suspend fun startRecording() { calls += "rec start"; status.update { it.copy(recording = true) } }
     override suspend fun stopRecording() { calls += "rec stop"; status.update { it.copy(recording = false) } }
     override suspend fun touchFocus(x: Float, y: Float) { calls += "touch $x,$y" }

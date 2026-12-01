@@ -225,6 +225,8 @@ data class IncomingFile(
      * Such a file must never be discarded by transfer filters: it would be lost.
      */
     val onlyCopy: Boolean = false,
+    /** Link the file arrives over; Auto Transfer can be limited to USB or Wi-Fi. Null = unknown. */
+    val connection: ConnectionKind? = null,
 )
 
 interface IncomingHandle {
