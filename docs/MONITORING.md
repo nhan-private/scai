@@ -159,14 +159,24 @@ R, G and B spikes at 0 and 191 that coincide, so they draw white; a straight dia
 for the ramp; parade levels at 0 % and 75 %; each bar's vectorscope dot inside its target box;
 and +0.9 EV for a linear 0–255 ramp.
 
-**Bugs these tests found and fixed:**
+## Bugs (STEP 6)
 
-* Luma was truncated (up to 1.2 codes low). It now rounds.
-* The exposure caption `"vs 18% grey (%s…)"` parsed `% g` as a format specifier. That would
-  have **crashed the Monitor screen whenever the exposure meter was on**. The `%` is now escaped,
-  and a test checks every translated format string.
-* The RGB histogram scaled each channel to its own peak and hid overlapping channels. Channels
-  now share one scale and draw additively.
+| Severity | Bug | Root cause | Status |
+|---|---|---|---|
+| **Critical** | The Monitor screen crashed whenever the exposure meter was on | The caption `"vs 18% grey (%s…)"` was passed to `String.format`, which reads `% g` as a format specifier (`IllegalFormatConversionException`) | Fixed: the `%` is escaped. `TranslationFormatTest` checks every translated format string, and `ScopesRenderTest` renders the meter |
+| Medium | Luma read up to 1.2 codes low | The fixed-point BT.709 luma truncated instead of rounding | Fixed: 16-bit coefficients with rounding, within ±0.51 of exact (tested) |
+| Medium | The exposure meter read too low on mixed-brightness frames | It averaged code values and then linearised the average; the transfer curve is non-linear | Fixed: each level is linearised before averaging (tested against the exact mean) |
+| Low | The RGB histogram was misleading | Each channel was scaled to its own peak, and overlapping channels hid each other | Fixed: one shared scale, additive drawing |
+| Low | A false-colour label could be misread as a format string | The label `"18 % grey"` contains `% g` | Fixed: renamed to "Mid grey (18 %)" |
+
+## Unresolved issues
+
+| Severity | Issue | Cause |
+|---|---|---|
+| — (verification gap) | No tool has been tested with a camera or on a phone | No FX30 or Android device is attached to the build environment. Accuracy is proven only on synthetic test images; real live-view size, JPEG quality and phone timings are unknown (see the checklist below) |
+| Low | Some Monitor strings from STEP 3 (live-view paused / restarting / stopped) have no Vietnamese translation | They were added in STEP 3 without table entries. They show in English and do not crash, because they pass `TranslationFormatTest` |
+| Low | Signal-mode exposure needs the input profile set by hand | SCAI cannot read the camera's picture profile over every protocol, so a wrong setting gives a wrong EV. The caption names the curve it used |
+| Info | Lint: 0 errors, 50 warnings (whole project) | Not triaged in this step. None is an error |
 
 ## FX30 hardware checklist (not yet done)
 
