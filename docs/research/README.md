@@ -15,6 +15,8 @@
 | [SCAI_CURRENT_COMPATIBILITY_GAP_ANALYSIS.md](SCAI_CURRENT_COMPATIBILITY_GAP_ANALYSIS.md) | 17 findings in the current code, FX30 hypotheses, what to collect |
 | [RECOMMENDED_SCAI_ARCHITECTURE.md](RECOMMENDED_SCAI_ARCHITECTURE.md) | Targeted changes, SDK options, testing strategy |
 | [RESEARCH_LIMITATIONS_AND_UNVERIFIED_FEATURES.md](RESEARCH_LIMITATIONS_AND_UNVERIFIED_FEATURES.md) | What could not be confirmed |
+| [VALIDATION_REPORT.md](VALIDATION_REPORT.md) | **Post-research validation**: every key claim re-fetched; corrections; code claims re-checked |
+| [CORRECTION_PLAN.md](CORRECTION_PLAN.md) | **Prioritised correction plan** with phases, acceptance criteria and hardware tests |
 
 ## What the research established
 
