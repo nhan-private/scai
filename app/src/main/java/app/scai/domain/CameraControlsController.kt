@@ -17,6 +17,8 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withTimeoutOrNull
 
 /**
@@ -69,11 +71,34 @@ class CameraControlsController(
             if (t is kotlinx.coroutines.CancellationException) throw t
             errors.report(t, p.label, TAG)?.let { e -> _feedback.update { it + (p.code to e.message) } }
         } finally {
-            _pending.update { it - p.code }
+            // A newer request for the same setting keeps the spinner on.
+            _pending.update { if (wanted.containsKey(p.code)) it else it - p.code }
         }
     }
 
-    fun setProperty(p: CameraProp, key: String): Job = scope.launch { tracked(p) { setAndVerify(p, key) } }
+    /** Latest value the user asked for, per property code, until the camera has handled it. */
+    private val wanted = java.util.concurrent.ConcurrentHashMap<String, String>()
+    private val locks = java.util.concurrent.ConcurrentHashMap<String, Mutex>()
+
+    /**
+     * Sets a value. Requests for the same setting run one at a time and the latest wins: a request
+     * overtaken by a newer one before it reached the camera is dropped (not reported as a
+     * failure), so quick taps can never leave the camera on an older choice.
+     */
+    fun setProperty(p: CameraProp, key: String): Job {
+        wanted[p.code] = key
+        _pending.update { it + p.code }
+        return scope.launch {
+            locks.getOrPut(p.code) { Mutex() }.withLock {
+                try {
+                    if (wanted[p.code] == key) tracked(p) { setAndVerify(p, key) }
+                } finally {
+                    wanted.remove(p.code, key)
+                    if (!wanted.containsKey(p.code)) _pending.update { it - p.code }
+                }
+            }
+        }
+    }
 
     fun stepProperty(p: CameraProp, delta: Int): Job = scope.launch {
         tracked(p) {
@@ -87,7 +112,9 @@ class CameraControlsController(
     fun step(c: PhotoControl, delta: Int): Job? {
         if (!c.adjustable) return null
         if (c.prop.stepOnly) return stepProperty(c.prop, delta)
-        val target = c.scale.getOrNull(c.index + delta) ?: return null
+        // Step from the value already on its way to the camera, so three quick taps move three stops.
+        val base = wanted[c.code]?.let { k -> c.scale.indexOfFirst { it.key == k } }?.takeIf { it >= 0 } ?: c.index
+        val target = c.scale.getOrNull(base + delta) ?: return null
         return setProperty(c.prop, target.key)
     }
 

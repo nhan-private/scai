@@ -1,5 +1,6 @@
 package app.scai.ui.screens
 
+import app.scai.ui.HoldLiveView
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.spring
@@ -101,7 +102,7 @@ private fun groupLabel(g: PropGroup) = when (g) {
 
 @Composable
 fun ControlScreen(vm: AppViewModel, contentPadding: Modifier) {
-    DisposableEffect(Unit) { vm.acquireLiveView(); onDispose { vm.releaseLiveView() } }
+    HoldLiveView(vm)
     val props by vm.props.collectAsState()
     val caps by vm.caps.collectAsState()
     val link by vm.link.collectAsState()

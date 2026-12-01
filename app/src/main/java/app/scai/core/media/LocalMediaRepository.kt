@@ -61,7 +61,8 @@ class LocalMediaRepository(
     val albums: StateFlow<List<TransferDatabase.Album>> = _albums
     private val _loading = MutableStateFlow(false)
     val loading: StateFlow<Boolean> = _loading
-    private val thumbs = object : LruCache<String, Bitmap>(48 * 1024 * 1024) {
+    // At most 1/8 of the app's heap (48 MB cap): a fixed 48 MB was a third of a small device's heap.
+    private val thumbs = object : LruCache<String, Bitmap>(minOf(48L * 1024 * 1024, Runtime.getRuntime().maxMemory() / 8).toInt()) {
         override fun sizeOf(key: String, value: Bitmap) = value.allocationByteCount
     }
 

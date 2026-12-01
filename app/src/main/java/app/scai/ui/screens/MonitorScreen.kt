@@ -1,7 +1,9 @@
 package app.scai.ui.screens
 
+import app.scai.ui.HoldLiveView
 import app.scai.ui.components.ExposureStrip
 import app.scai.ui.components.AdjustmentPanel
+import app.scai.ui.components.RecTally
 import app.scai.core.camera.ValueTag
 import app.scai.domain.PhotoSetting
 import androidx.compose.ui.layout.boundsInRoot
@@ -64,7 +66,7 @@ import androidx.compose.material.icons.rounded.Fullscreen
 import androidx.compose.material.icons.rounded.FullscreenExit
 import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.GridOn
-import androidx.compose.material.icons.rounded.Input
+import androidx.compose.material.icons.automirrored.rounded.Input
 import androidx.compose.material.icons.rounded.Link
 import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.SdCard
@@ -168,7 +170,7 @@ import java.util.Locale
 
 @Composable
 fun MonitorScreen(vm: AppViewModel, immersive: Boolean, onImmersive: (Boolean) -> Unit, contentPadding: Modifier) {
-    DisposableEffect(Unit) { vm.acquireLiveView(); onDispose { vm.releaseLiveView() } }
+    HoldLiveView(vm)
     // Frames are read only where they are drawn (draw phase / scopes), so a new frame does not
     // recompose the whole screen.
     val frameState = vm.frames.collectAsState()
@@ -307,7 +309,7 @@ fun MonitorScreen(vm: AppViewModel, immersive: Boolean, onImmersive: (Boolean) -
                                 GlassIconButton(Icons.Rounded.ZoomOut, t("Lens zoom out"), { vm.zoom(false) })
                                 GlassIconButton(Icons.Rounded.ZoomIn, t("Lens zoom in"), { vm.zoom(true) })
                             }
-                            GlassIconButton(Icons.Rounded.Input, t("Video source"), { sourceOpen = true }, active = source == MonitorSourceKind.VIDEO_DEVICE)
+                            GlassIconButton(Icons.AutoMirrored.Rounded.Input, t("Video source"), { sourceOpen = true }, active = source == MonitorSourceKind.VIDEO_DEVICE)
                         }
                         if (portrait && hasCapture) { Spacer(Modifier.width(10.dp)); CaptureCluster(vm, caps, status, capturing, vertical = false) }
                     }
@@ -463,14 +465,19 @@ private fun UvcTexture(vm: AppViewModel, id: String, modifier: Modifier) {
     val context = LocalContext.current
     val hasPerm = ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED
     if (!hasPerm) return
-    DisposableEffect(id) { onDispose { vm.closeVideoDevice() } }
+    // The device is open only while the surface exists AND the app is in the foreground: Android
+    // takes the camera away from background apps, and nothing reopened it on return.
+    var surface by remember(id) { mutableStateOf<SurfaceTexture?>(null) }
+    var started by remember { mutableStateOf(false) }
+    androidx.lifecycle.compose.LifecycleStartEffect(id) { started = true; onStopOrDispose { started = false; vm.closeVideoDevice() } }
+    LaunchedEffect(surface, started) { val st = surface; if (st != null && started) vm.openVideoDevice(id, st) }
     AndroidView(
         factory = { ctx ->
             TextureView(ctx).apply {
                 surfaceTextureListener = object : TextureView.SurfaceTextureListener {
-                    override fun onSurfaceTextureAvailable(st: SurfaceTexture, w: Int, h: Int) = vm.openVideoDevice(id, st)
+                    override fun onSurfaceTextureAvailable(st: SurfaceTexture, w: Int, h: Int) { surface = st }
                     override fun onSurfaceTextureSizeChanged(st: SurfaceTexture, w: Int, h: Int) {}
-                    override fun onSurfaceTextureDestroyed(st: SurfaceTexture): Boolean { vm.closeVideoDevice(); return true }
+                    override fun onSurfaceTextureDestroyed(st: SurfaceTexture): Boolean { surface = null; vm.closeVideoDevice(); return true }
                     override fun onSurfaceTextureUpdated(st: SurfaceTexture) {}
                 }
             }
@@ -520,11 +527,12 @@ private fun DrawScope.drawAfMarker(p: Offset, focus: FocusState) {
 
 /** Record and shutter buttons, shown only for what the camera reports it can do. */
 @Composable
-private fun CaptureCluster(vm: AppViewModel, caps: Set<Capability>, status: app.scai.core.camera.CameraStatus, capturing: Boolean, vertical: Boolean) {
+private fun CaptureCluster(vm: AppViewModel, caps: Set<Capability>, @Suppress("UNUSED_PARAMETER") status: app.scai.core.camera.CameraStatus, capturing: Boolean, vertical: Boolean) {
     val canVideo = Capability.MOVIE_RECORD in caps
     val canPhoto = Capability.STILL_CAPTURE in caps
+    val rec by vm.recording.collectAsState()
     val buttons: @Composable () -> Unit = {
-        if (canVideo) ShutterButton(video = true, recording = status.recording, busy = false, enabled = true,
+        if (canVideo) ShutterButton(video = true, recording = rec.recording, busy = false, enabled = true,
             onTap = { vm.toggleRecording() }, onHold = {}, buttonSize = 56.dp)
         if (canPhoto) ShutterButton(video = false, recording = false, busy = capturing, enabled = true,
             onTap = { vm.capture(0) }, onHold = { down -> if (Capability.CONTINUOUS_SHOOTING in caps) vm.continuous(down) }, buttonSize = 64.dp)
@@ -540,17 +548,10 @@ private fun InfoBar(
     vm: AppViewModel, frameState: State<MonitorFrame?>, live: LiveViewStatus, status: app.scai.core.camera.CameraStatus, model: String?, kind: ConnectionKind?,
     source: MonitorSourceKind, uvcFps: Float, modifier: Modifier,
 ) {
-    var now by remember { mutableStateOf(System.currentTimeMillis()) }
-    LaunchedEffect(status.recording) { while (status.recording) { now = System.currentTimeMillis(); delay(250) } }
+    val rec by vm.recording.collectAsState()
     GlassSurface(modifier.heightIn(min = 44.dp), shape = RoundedCornerShape(22.dp), tone = GlassTone.Regular, elevation = 10.dp) {
         Row(Modifier.padding(horizontal = 12.dp, vertical = 8.dp).horizontalScroll(rememberScrollState()), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            if (status.recording) {
-                val pulse = remember { Animatable(1f) }
-                LaunchedEffect(Unit) { while (true) { pulse.animateTo(0.3f, tween(600)); pulse.animateTo(1f, tween(600)) } }
-                Box(Modifier.size(10.dp).graphicsLayer { alpha = pulse.value }.clip(CircleShape).background(ScaiColors.Rec))
-                val secs = ((now - (status.recordingSinceMillis ?: now)) / 1000).coerceAtLeast(0)
-                Text("REC %02d:%02d:%02d".format(secs / 3600, (secs / 60) % 60, secs % 60), style = ScaiType.mono, color = ScaiColors.Rec)
-            }
+            RecTally(rec)
             val icon = when { source == MonitorSourceKind.VIDEO_DEVICE || kind?.isUsb == true -> Icons.Rounded.Usb; kind?.isWifi == true -> Icons.Rounded.Wifi; else -> Icons.Rounded.Link }
             Icon(icon, null, Modifier.size(16.dp), tint = ScaiColors.TextSecondary)
             Text(if (source == MonitorSourceKind.VIDEO_DEVICE) t("Video device") else model ?: t("No camera"), style = ScaiType.caption, color = ScaiColors.TextPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -929,7 +930,7 @@ private fun MonitorEmpty(vm: AppViewModel, link: LinkState, live: LiveViewStatus
             link is LinkState.Connected -> EmptyState(Icons.Rounded.VideocamOff, t("No live view on this connection"), t("This camera/connection does not provide live view."))
             else -> EmptyState(Icons.Rounded.VideocamOff, t("No video source"),
                 t("Connect a camera (USB PC Remote or Wi-Fi) in Connect, or plug in a camera in USB Streaming mode / an HDMI capture card and choose it as the video source.")) {
-                GlassButton(t("Choose video source"), onSource, icon = Icons.Rounded.Input)
+                GlassButton(t("Choose video source"), onSource, icon = Icons.AutoMirrored.Rounded.Input)
             }
         }
     }

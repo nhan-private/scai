@@ -1,5 +1,6 @@
 package app.scai.ui.screens
 
+import app.scai.ui.HoldLiveView
 import android.content.res.Configuration
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
@@ -110,7 +111,7 @@ import kotlinx.coroutines.launch
 
 @Composable
 fun CaptureScreen(vm: AppViewModel, contentPadding: Modifier, onOpenLibrary: () -> Unit) {
-    DisposableEffect(Unit) { vm.acquireLiveView(); onDispose { vm.releaseLiveView() } }
+    HoldLiveView(vm)
     val landscape = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
     var video by rememberSaveable { mutableStateOf(false) }
     var timer by rememberSaveable { mutableStateOf(0) }
@@ -159,12 +160,10 @@ private fun Preview(vm: AppViewModel, modifier: Modifier, flash: Float) {
                 drawImage(b.asImageBitmap(), dstOffset = IntOffset(((size.width - w) / 2).toInt(), ((size.height - h) / 2).toInt()), dstSize = IntSize(w.toInt(), h.toInt()))
             }
         } ?: Text(t("Live view appears here when a camera is connected"), style = ScaiType.caption, color = ScaiColors.TextTertiary, modifier = Modifier.align(Alignment.Center).padding(24.dp))
-        if (status.recording) {
-            var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
-            LaunchedEffect(Unit) { while (true) { now = System.currentTimeMillis(); delay(250) } }
-            val secs = ((now - (status.recordingSinceMillis ?: now)) / 1000).coerceAtLeast(0)
-            Box(Modifier.align(Alignment.TopCenter).padding(10.dp)) {
-                StatusPill("REC %02d:%02d:%02d".format(secs / 3600, (secs / 60) % 60, secs % 60), ScaiColors.Rec)
+        val rec by vm.recording.collectAsState()
+        if (rec.recording) {
+            app.scai.ui.glass.GlassSurface(Modifier.align(Alignment.TopCenter).padding(10.dp), shape = androidx.compose.foundation.shape.RoundedCornerShape(16.dp)) {
+                app.scai.ui.components.RecTally(rec, Modifier.padding(horizontal = 12.dp, vertical = 6.dp))
             }
         }
         if (flash > 0f) Box(Modifier.fillMaxSize().background(Color.White.copy(alpha = flash)))
@@ -195,7 +194,7 @@ private fun Controls(vm: AppViewModel, video: Boolean, setVideo: (Boolean) -> Un
                 val last = items.firstOrNull { it.state == TransferState.SAVED }
                 LastCaptureThumb(vm, last?.destUri, last?.kind, Modifier.weight(1f), onOpenLibrary)
                 ShutterButton(
-                    video = video, recording = status.recording, busy = capturing,
+                    video = video, recording = vm.recording.collectAsState().value.recording, busy = capturing,
                     enabled = if (video) canVideo else canPhoto,
                     onTap = {
                         when {

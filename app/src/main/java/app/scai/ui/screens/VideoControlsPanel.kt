@@ -109,8 +109,7 @@ private fun RecordingCard(rec: RecordingState, onRecord: () -> Unit) {
                     Text(phaseTitle(rec), style = ScaiType.title, color = if (rec.recording) ScaiColors.Rec else ScaiColors.TextPrimary)
                     val start = rec.startedAtMillis
                     if (rec.recording && start != null) {
-                        val secs = ((now - start) / 1000).coerceAtLeast(0)
-                        Text("%02d:%02d:%02d".format(secs / 3600, (secs / 60) % 60, secs % 60), style = ScaiType.mono, color = ScaiColors.TextPrimary)
+                        Text(app.scai.ui.components.Timecode.format(now - start), style = ScaiType.mono, color = ScaiColors.TextPrimary)
                     }
                     Text(t(confirmationText(rec)), style = ScaiType.caption, color = if (rec.confirmed) ScaiColors.Good else ScaiColors.TextSecondary)
                 }

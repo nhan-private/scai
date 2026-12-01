@@ -31,8 +31,10 @@ class SimulatedSonyCamera(
     val recordingStateProp: Boolean = false,
     /** Adds video properties (movie/S&Q modes, movie format, recording setting, picture profile, AF tracking). */
     videoProps: Boolean = false,
+    /** 0 = any free port; 15740 lets the real ConnectionManager connect as to a real camera. */
+    listenPort: Int = 0,
 ) : AutoCloseable {
-    private val server = ServerSocket(0)
+    private val server = ServerSocket().apply { reuseAddress = true; bind(java.net.InetSocketAddress(listenPort)) }
     val port: Int get() = server.localPort
 
     data class StoredFile(val name: String, val bytes: ByteArray)
@@ -118,7 +120,9 @@ class SimulatedSonyCamera(
     @Volatile var frameIntervalMs = 300L
     private fun drive() = SonyDrive.plan(props.firstOrNull { it.code == SonyCode.DriveMode }?.current)
     private var shotNo = 1
-    val liveJpeg: ByteArray = fakeJpeg(3000)
+    /** Live-view JPEG the camera streams (tests may set a decodable image). */
+    @Volatile var liveJpeg: ByteArray = fakeJpeg(3000)
+    val liveFramesServed = java.util.concurrent.atomic.AtomicInteger(0)
     @Volatile private var running = true
 
     /** When set, the PTP/IP handshake is refused with this InitFail reason (e.g. authentication required). */
@@ -230,7 +234,7 @@ class SimulatedSonyCamera(
                     sendData(out, tid, f.bytes, chunk = 4096)
                     delivered += f
                 }
-                0xFFFFC002.toInt() -> sendData(out, tid, PtpWriter().u32(16).u32(liveJpeg.size.toLong()).u32(0).u32(0).bytes(liveJpeg).toByteArray())
+                0xFFFFC002.toInt() -> liveFramesServed.incrementAndGet().let { sendData(out, tid, PtpWriter().u32(16).u32(liveJpeg.size.toLong()).u32(0).u32(0).bytes(liveJpeg).toByteArray()) }
                 else -> return respond(out, tid, PtpRc.InvalidObjectHandle)
             }
             else -> return respond(out, tid, PtpRc.OperationNotSupported)

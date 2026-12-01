@@ -142,3 +142,16 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         fun isPhotoKind(k: MediaKind) = k == MediaKind.PHOTO || k == MediaKind.RAW
     }
 }
+
+/**
+ * Holds live view while this screen is shown AND the app is in the foreground (STARTED). Going to
+ * the background releases it, so the camera stops streaming and nothing is decoded or analysed
+ * behind the home screen; transfers keep running in the foreground service.
+ */
+@androidx.compose.runtime.Composable
+fun HoldLiveView(vm: AppViewModel) {
+    androidx.lifecycle.compose.LifecycleStartEffect(vm) {
+        vm.acquireLiveView()
+        onStopOrDispose { vm.releaseLiveView() }
+    }
+}

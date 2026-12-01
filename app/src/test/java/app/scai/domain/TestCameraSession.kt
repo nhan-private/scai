@@ -28,6 +28,8 @@ class TestCameraSession(
     /** When false, setProperty "succeeds" on the wire but the camera keeps its old value. */
     var applySets: Boolean = true,
     var captureDelayMs: Long = 0,
+    /** Time until the camera reports a set value (per value: links are not always in order). */
+    var setLatencyMs: (String) -> Long = { 30 },
     /** Live view stream returned by [liveView] (a new flow per call). */
     var liveFrames: () -> Flow<LiveFrame> = { emptyFlow() },
 ) : CameraSession {
@@ -45,7 +47,7 @@ class TestCameraSession(
     override suspend fun setProperty(id: PropId, code: String, key: String) {
         calls += "set $code=$key"
         if (applySets) {
-            delay(30) // the camera reports the change on its next property poll
+            delay(setLatencyMs(key)) // the camera reports the change on its next property poll
             properties.update { list -> list.map { if (it.code == code) it.copy(currentKey = key, valueLabel = it.options.first { o -> o.key == key }.label) else it } }
         }
     }

@@ -108,11 +108,16 @@ class TransferManager(
 
     // ------------------------------------------------------------------ state
 
+    /**
+     * Records a state change. Every state change is published immediately; only byte-progress
+     * updates ([emit] without force) are throttled. (Throttling state changes too could drop a
+     * final SKIPPED/DUPLICATE state from the UI: the throttle has no trailing emit.)
+     */
     private fun put(r: TransferRecord, persist: Boolean = true) {
         val u = r.copy(updatedAt = System.currentTimeMillis())
         records[u.id] = u
         if (persist) db.update(u)
-        emit(force = persist)
+        emit(force = true)
     }
 
     /**

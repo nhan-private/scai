@@ -367,13 +367,16 @@ private fun exportTo(context: android.content.Context, tree: Uri, items: List<Lo
     val dir = DocumentFile.fromTreeUri(context, tree) ?: return 0
     var ok = 0
     for (m in items) {
-        runCatching {
-            val doc = dir.createFile(m.mime.ifBlank { "application/octet-stream" }, m.name) ?: return@runCatching
-            val n = context.contentResolver.openInputStream(m.uri)!!.use { input ->
-                context.contentResolver.openOutputStream(doc.uri)!!.use { out -> input.copyTo(out, 256 * 1024) }
+        val doc = runCatching { dir.createFile(m.mime.ifBlank { "application/octet-stream" }, m.name) }.getOrNull() ?: continue
+        val copied = runCatching {
+            val input = context.contentResolver.openInputStream(m.uri) ?: throw java.io.IOException("Cannot read ${m.name}")
+            input.use { i ->
+                val out = context.contentResolver.openOutputStream(doc.uri) ?: throw java.io.IOException("Cannot write ${m.name}")
+                out.use { o -> i.copyTo(o, 256 * 1024) }
             }
-            if (m.size <= 0 || n == m.size) ok++ else doc.delete()
-        }
+        }.getOrNull()
+        // A failed or short copy must not leave a partial file in the user's folder.
+        if (copied != null && (m.size <= 0 || copied == m.size)) ok++ else runCatching { doc.delete() }
     }
     return ok
 }
