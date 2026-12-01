@@ -1,5 +1,14 @@
 package app.scai.ui.screens
 
+import app.scai.ui.components.ExposureStrip
+import app.scai.ui.components.AdjustmentPanel
+import app.scai.core.camera.ValueTag
+import app.scai.domain.PhotoSetting
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalWindowInfo
+import androidx.compose.foundation.layout.PaddingValues
 import android.Manifest
 import android.content.pm.PackageManager
 import android.graphics.Bitmap
@@ -173,6 +182,41 @@ fun MonitorScreen(vm: AppViewModel, immersive: Boolean, onImmersive: (Boolean) -
     val live by vm.liveViewStatus.collectAsState()
     val videoState by vm.graph.videoSource.state.collectAsState()
     var toolsOpen by remember { mutableStateOf(false) }
+    var adjusting by remember { mutableStateOf<PhotoSetting?>(null) }
+    val photoControls by vm.photoControls.collectAsState()
+    val videoControls by vm.videoControls.collectAsState()
+    val pending by vm.controlPending.collectAsState()
+    val feedback by vm.controlFeedback.collectAsState()
+    val capturing by vm.capturing.collectAsState()
+    // Movie exposure modes get the video control set (no stills-only settings such as drive).
+    val movieMode = ValueTag.isMovieMode(photoControls.firstOrNull { it.setting == PhotoSetting.EXPOSURE_MODE }?.prop?.currentTag)
+    val controls = if (movieMode) videoControls else photoControls
+    val cameraControls = source == MonitorSourceKind.CAMERA && link is LinkState.Connected && controls.isNotEmpty()
+    // Window size (not the screen's): correct in split-screen and freeform windows.
+    val portrait = LocalWindowInfo.current.containerSize.let { it.height > it.width }
+    // Portrait: live view sits between the info bar and the bottom controls instead of under them.
+    var hostTop by remember { mutableFloatStateOf(0f) }
+    var hostBottom by remember { mutableFloatStateOf(0f) }
+    var hostWidth by remember { mutableFloatStateOf(0f) }
+    val frameAspect by remember(m.anamorphic, m.extraRotation) { derivedStateOf { frameState.value?.let { LiveViewGeometry.displayAspect(it.sourceWidth, it.sourceHeight, m.anamorphic, m.extraRotation) } } }
+    var topBarBottom by remember { mutableFloatStateOf(0f) }
+    var controlsTop by remember { mutableFloatStateOf(0f) }
+    val density = LocalDensity.current
+    val viewport = if (!portrait || hostBottom <= 0f || controlsTop <= 0f) PaddingValues(0.dp) else with(density) {
+        val gap = 6.dp.toPx()
+        val top = (topBarBottom - hostTop).coerceAtLeast(0f) + gap
+        var bottom = (hostBottom - controlsTop).coerceAtLeast(0f) + gap
+        // Fit: anchor the picture under the info bar; spare height goes below it (the viewport is
+        // the picture itself, so zoom, pan and tap-to-focus stay centred on it).
+        val aspect = frameAspect
+        if (aspect != null && m.previewLayout == PreviewLayout.Fit && hostWidth > 0f) {
+            val avail = hostBottom - hostTop - top - bottom
+            val imageH = hostWidth / aspect
+            if (imageH < avail) bottom += avail - imageH
+        }
+        PaddingValues(top = top.toDp(), bottom = bottom.toDp())
+    }
+    fun closePanels(): Boolean { val any = toolsOpen || adjusting != null; toolsOpen = false; adjusting = null; return any }
     var sourceOpen by remember { mutableStateOf(false) }
     var zoom by remember { mutableFloatStateOf(1f) }
     var pan by remember { mutableStateOf(Offset.Zero) }
@@ -186,16 +230,17 @@ fun MonitorScreen(vm: AppViewModel, immersive: Boolean, onImmersive: (Boolean) -
     LaunchedEffect(m.extraRotation, m.previewLayout, m.anamorphic, source) { zoom = 1f; pan = Offset.Zero }
 
     GlassBackdropHost(
-        Modifier.fillMaxSize().background(Color.Black),
+        Modifier.fillMaxSize().background(Color.Black).onGloballyPositioned { val b = it.boundsInRoot(); hostTop = b.top; hostBottom = b.bottom; hostWidth = b.width },
         luminance = lum,
         backdrop = {
             LiveViewLayer(vm, frameState, m, source, zoom, pan, afTarget, status.focus, stale,
                 onTap = { u, v ->
-                    if (Capability.TOUCH_AF in caps && source == MonitorSourceKind.CAMERA) { afTarget = u to v; vm.touchFocus(u, v) }
-                    else toolsOpen = false
+                    // A tap first dismisses an open panel (no accidental AF while adjusting).
+                    if (!closePanels() && Capability.TOUCH_AF in caps && source == MonitorSourceKind.CAMERA) { afTarget = u to v; vm.touchFocus(u, v) }
                 },
                 onDoubleTap = { if (zoom > 1.05f) { zoom = 1f; pan = Offset.Zero } else zoom = 3f },
                 onZoomPan = { z, p -> zoom = z; pan = p },
+                viewport = viewport,
             )
         },
     ) {
@@ -206,7 +251,7 @@ fun MonitorScreen(vm: AppViewModel, immersive: Boolean, onImmersive: (Boolean) -
         }
         Column(Modifier.fillMaxSize().then(contentPadding).windowInsetsPadding(WindowInsets.safeDrawing).padding(10.dp)) {
             // ---- top info bar
-            Row(verticalAlignment = Alignment.CenterVertically) {
+            Row(Modifier.onGloballyPositioned { topBarBottom = it.boundsInRoot().bottom }, verticalAlignment = Alignment.CenterVertically) {
                 if (m.showInfoBar) InfoBar(vm, frameState, live, status, session?.identity?.displayName, session?.kind, source, videoState.fps, Modifier.weight(1f))
                 else Spacer(Modifier.weight(1f))
                 Spacer(Modifier.width(8.dp))
@@ -217,37 +262,61 @@ fun MonitorScreen(vm: AppViewModel, immersive: Boolean, onImmersive: (Boolean) -
                 LiveViewBanner(live, onRetry = { vm.retryLiveView() })
             }
             Spacer(Modifier.weight(1f))
-            // ---- scopes dock
-            ScopesDock(frameState, m, vm)
-            Spacer(Modifier.height(8.dp))
-            // ---- tool strip
-            Row(verticalAlignment = Alignment.Bottom) {
-                Column(Modifier.weight(1f)) {
-                    AnimatedVisibility(toolsOpen, enter = fadeIn() + scaleIn(Motion.plain(), initialScale = 0.9f, transformOrigin = androidx.compose.ui.graphics.TransformOrigin(0f, 1f)),
-                        exit = fadeOut() + scaleOut(Motion.plain(), targetScale = 0.9f, transformOrigin = androidx.compose.ui.graphics.TransformOrigin(0f, 1f))) {
-                        ToolsPanel(vm, m, onClose = { toolsOpen = false })
-                    }
-                    Spacer(Modifier.height(8.dp))
-                    Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        GlassIconButton(Icons.Rounded.Tune, t("Monitoring tools"), { toolsOpen = !toolsOpen }, active = toolsOpen)
-                        GlassIconButton(if (m.overlaysVisible) Icons.Rounded.Layers else Icons.Rounded.LayersClear, t("Show overlays"),
-                            { vm.graph.settings.updateMonitor { it.copy(overlaysVisible = !it.overlaysVisible) } }, active = m.overlaysVisible)
-                        GlassIconButton(Icons.Rounded.CropFree, t("Focus Peaking"), { vm.graph.settings.updateMonitor { it.withTool(4, !it.peaking) } }, active = m.peaking, activeColor = Color(m.peakingColor))
-                        GlassIconButton(Icons.Rounded.Contrast, t("Zebra"), { vm.graph.settings.updateMonitor { it.withTool(1, !it.zebra) } }, active = m.zebra)
-                        GlassIconButton(Icons.Rounded.Palette, t("False Color"), { vm.graph.settings.updateMonitor { it.withTool(2, !it.falseColor) } }, active = m.falseColor)
-                        GlassIconButton(Icons.Rounded.GraphicEq, t("Waveform"), { vm.graph.settings.updateMonitor { it.withScope(2, !it.waveform) } }, active = m.waveform)
-                        GlassIconButton(Icons.Rounded.GridOn, t("Grid"), { vm.graph.settings.updateMonitor { it.copy(grid = !it.grid) } }, active = m.grid)
-                        GlassIconButton(Icons.Rounded.FitScreen, t(if (m.previewLayout == PreviewLayout.Fit) "Fill screen" else "Fit whole frame"),
-                            { vm.graph.settings.updateMonitor { it.copy(previewLayout = if (it.previewLayout == PreviewLayout.Fit) PreviewLayout.Fill else PreviewLayout.Fit) } },
-                            active = m.previewLayout == PreviewLayout.Fill)
-                        GlassIconButton(Icons.Rounded.ZoomIn, t("Focus assist"), { if (zoom > 1.05f) { zoom = 1f; pan = Offset.Zero } else zoom = 4f }, active = zoom > 1.05f)
-                        if (Capability.ZOOM in caps) {
-                            GlassIconButton(Icons.Rounded.ZoomOut, t("Lens zoom out"), { vm.zoom(false) })
-                            GlassIconButton(Icons.Rounded.ZoomIn, t("Lens zoom in"), { vm.zoom(true) })
-                        }
-                        GlassIconButton(Icons.Rounded.Input, t("Video source"), { sourceOpen = true }, active = source == MonitorSourceKind.VIDEO_DEVICE)
+            val hasCapture = source == MonitorSourceKind.CAMERA && (Capability.STILL_CAPTURE in caps || Capability.MOVIE_RECORD in caps)
+            Column(Modifier.padding(end = if (!portrait && hasCapture) 84.dp else 0.dp)) {
+                // ---- panels (float over the picture; they never resize the live view)
+                val adjust = adjusting?.let { a -> controls.firstOrNull { it.setting == a } }
+                AnimatedVisibility(adjust != null, enter = fadeIn() + scaleIn(Motion.plain(), initialScale = 0.96f, transformOrigin = androidx.compose.ui.graphics.TransformOrigin(0.5f, 1f)),
+                    exit = fadeOut() + scaleOut(Motion.plain(), targetScale = 0.96f, transformOrigin = androidx.compose.ui.graphics.TransformOrigin(0.5f, 1f))) {
+                    adjust?.let { c ->
+                        AdjustmentPanel(c, c.code in pending, feedback[c.code],
+                            PhotoControlActions(step = vm::stepControl, select = vm::selectControl, auto = vm::setControlAuto),
+                            onClose = { adjusting = null }, modifier = Modifier.padding(bottom = 8.dp),
+                            kelvin = controls.firstOrNull { it.setting == PhotoSetting.COLOR_TEMP })
                     }
                 }
+                AnimatedVisibility(toolsOpen, enter = fadeIn() + scaleIn(Motion.plain(), initialScale = 0.9f, transformOrigin = androidx.compose.ui.graphics.TransformOrigin(0f, 1f)),
+                    exit = fadeOut() + scaleOut(Motion.plain(), targetScale = 0.9f, transformOrigin = androidx.compose.ui.graphics.TransformOrigin(0f, 1f))) {
+                    Box(Modifier.padding(bottom = 8.dp)) { ToolsPanel(vm, m, onClose = { toolsOpen = false }) }
+                }
+                Column(Modifier.onGloballyPositioned { controlsTop = it.boundsInRoot().top }) {
+                    // ---- scopes dock
+                    ScopesDock(frameState, m, vm)
+                    Spacer(Modifier.height(8.dp))
+                    // ---- camera exposure / colour / focus strip
+                    if (cameraControls) {
+                        ExposureStrip(controls, pending, adjusting, status.focus, onOpen = { st -> toolsOpen = false; adjusting = if (adjusting == st) null else st })
+                        Spacer(Modifier.height(8.dp))
+                    }
+                    // ---- tool strip (+ capture controls in portrait)
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Row(Modifier.weight(1f).horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            GlassIconButton(Icons.Rounded.Tune, t("Monitoring tools"), { adjusting = null; toolsOpen = !toolsOpen }, active = toolsOpen)
+                            GlassIconButton(if (m.overlaysVisible) Icons.Rounded.Layers else Icons.Rounded.LayersClear, t("Show overlays"),
+                                { vm.graph.settings.updateMonitor { it.copy(overlaysVisible = !it.overlaysVisible) } }, active = m.overlaysVisible)
+                            GlassIconButton(Icons.Rounded.CropFree, t("Focus Peaking"), { vm.graph.settings.updateMonitor { it.withTool(4, !it.peaking) } }, active = m.peaking, activeColor = Color(m.peakingColor))
+                            GlassIconButton(Icons.Rounded.Contrast, t("Zebra"), { vm.graph.settings.updateMonitor { it.withTool(1, !it.zebra) } }, active = m.zebra)
+                            GlassIconButton(Icons.Rounded.Palette, t("False Color"), { vm.graph.settings.updateMonitor { it.withTool(2, !it.falseColor) } }, active = m.falseColor)
+                            GlassIconButton(Icons.Rounded.GraphicEq, t("Waveform"), { vm.graph.settings.updateMonitor { it.withScope(2, !it.waveform) } }, active = m.waveform)
+                            GlassIconButton(Icons.Rounded.GridOn, t("Grid"), { vm.graph.settings.updateMonitor { it.copy(grid = !it.grid) } }, active = m.grid)
+                            GlassIconButton(Icons.Rounded.FitScreen, t(if (m.previewLayout == PreviewLayout.Fit) "Fill screen" else "Fit whole frame"),
+                                { vm.graph.settings.updateMonitor { it.copy(previewLayout = if (it.previewLayout == PreviewLayout.Fit) PreviewLayout.Fill else PreviewLayout.Fit) } },
+                                active = m.previewLayout == PreviewLayout.Fill)
+                            GlassIconButton(Icons.Rounded.ZoomIn, t("Focus assist"), { if (zoom > 1.05f) { zoom = 1f; pan = Offset.Zero } else zoom = 4f }, active = zoom > 1.05f)
+                            if (Capability.ZOOM in caps) {
+                                GlassIconButton(Icons.Rounded.ZoomOut, t("Lens zoom out"), { vm.zoom(false) })
+                                GlassIconButton(Icons.Rounded.ZoomIn, t("Lens zoom in"), { vm.zoom(true) })
+                            }
+                            GlassIconButton(Icons.Rounded.Input, t("Video source"), { sourceOpen = true }, active = source == MonitorSourceKind.VIDEO_DEVICE)
+                        }
+                        if (portrait && hasCapture) { Spacer(Modifier.width(10.dp)); CaptureCluster(vm, caps, status, capturing, vertical = false) }
+                    }
+                }
+            }
+        }
+        if (!portrait && source == MonitorSourceKind.CAMERA && (Capability.STILL_CAPTURE in caps || Capability.MOVIE_RECORD in caps)) {
+            Box(Modifier.align(Alignment.CenterEnd).then(contentPadding).windowInsetsPadding(WindowInsets.safeDrawing).padding(end = 12.dp)) {
+                CaptureCluster(vm, caps, status, capturing, vertical = true)
             }
         }
         if (zoom > 1.05f) {
@@ -305,12 +374,14 @@ private fun LiveViewLayer(
     vm: AppViewModel, frameState: State<MonitorFrame?>, m: MonitorSettings, source: MonitorSourceKind, zoom: Float, pan: Offset,
     afTarget: Pair<Float, Float>?, focus: FocusState, stale: Boolean,
     onTap: (Float, Float) -> Unit, onDoubleTap: () -> Unit, onZoomPan: (Float, Offset) -> Unit,
+    /** Area left free by the controls (portrait: between info bar and bottom controls). */
+    viewport: PaddingValues = PaddingValues(0.dp),
 ) {
     val settingsState = vm.settings.collectAsState()
     val selectedVideo by remember { derivedStateOf { settingsState.value.videoSource } }
     // Only the frame size triggers layout; pixels are read in the draw phase.
     val frameSize by remember { derivedStateOf { frameState.value?.let { it.sourceWidth to it.sourceHeight } ?: (16 to 9) } }
-    BoxWithConstraints(Modifier.fillMaxSize().background(Color.Black)) {
+    BoxWithConstraints(Modifier.fillMaxSize().background(Color.Black).padding(viewport)) {
         val viewW = constraints.maxWidth.toFloat(); val viewH = constraints.maxHeight.toFloat()
         val aspect = LiveViewGeometry.displayAspect(frameSize.first, frameSize.second, m.anamorphic, m.extraRotation)
         val fit = if (m.previewLayout == PreviewLayout.Fill) PreviewFit.FILL else PreviewFit.FIT
@@ -445,6 +516,23 @@ private fun DrawScope.drawAfMarker(p: Offset, focus: FocusState) {
     }
 }
 
+// ---------------------------------------------------------------------------------- capture
+
+/** Record and shutter buttons, shown only for what the camera reports it can do. */
+@Composable
+private fun CaptureCluster(vm: AppViewModel, caps: Set<Capability>, status: app.scai.core.camera.CameraStatus, capturing: Boolean, vertical: Boolean) {
+    val canVideo = Capability.MOVIE_RECORD in caps
+    val canPhoto = Capability.STILL_CAPTURE in caps
+    val buttons: @Composable () -> Unit = {
+        if (canVideo) ShutterButton(video = true, recording = status.recording, busy = false, enabled = true,
+            onTap = { vm.toggleRecording() }, onHold = {}, buttonSize = 56.dp)
+        if (canPhoto) ShutterButton(video = false, recording = false, busy = capturing, enabled = true,
+            onTap = { vm.capture(0) }, onHold = { down -> if (Capability.CONTINUOUS_SHOOTING in caps) vm.continuous(down) }, buttonSize = 64.dp)
+    }
+    if (vertical) Column(verticalArrangement = Arrangement.spacedBy(14.dp), horizontalAlignment = Alignment.CenterHorizontally) { buttons() }
+    else Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) { buttons() }
+}
+
 // ---------------------------------------------------------------------------------- info bar
 
 @Composable
@@ -470,7 +558,9 @@ private fun InfoBar(
                 if (uvcFps > 0) Text("${"%.0f".format(uvcFps)} fps", style = ScaiType.mono, color = ScaiColors.TextSecondary)
             } else if (live.frameWidth > 0) {
                 val color = when (live.phase) { LiveViewPhase.LIVE -> ScaiColors.TextSecondary; else -> ScaiColors.Warn }
-                Text("${live.frameWidth}×${live.frameHeight} · ${"%.0f".format(live.fps)} fps", style = ScaiType.mono, color = color)
+                // Phones: frame rate only, so battery and card stay visible; resolution is in Diagnostics.
+                val wide = with(LocalDensity.current) { LocalWindowInfo.current.containerSize.width.toDp() } >= 600.dp
+                Text((if (wide) "${live.frameWidth}×${live.frameHeight} · " else "") + "${"%.0f".format(live.fps)} fps", style = ScaiType.mono, color = color)
             }
             status.batteryPercent?.let {
                 Row(verticalAlignment = Alignment.CenterVertically) {

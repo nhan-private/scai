@@ -116,7 +116,12 @@ enum class Tab(val label: String, val icon: ImageVector) {
 
 @Composable
 fun ScaiRoot(graph: AppGraph, onLanguageChanged: () -> Unit) {
-    val vm: AppViewModel = viewModel()
+    // Explicit factory bound to this Application: the default AndroidViewModelFactory is a
+    // process-wide singleton that keeps the first Application it saw.
+    val app = LocalContext.current.applicationContext as android.app.Application
+    val vm: AppViewModel = viewModel(factory = androidx.lifecycle.viewmodel.viewModelFactory {
+        addInitializer(AppViewModel::class) { AppViewModel(app) }
+    })
     val settings by vm.settings.collectAsState()
     val ui = ScaiUi(settings.ui.reduceMotion, settings.ui.reduceTransparency, settings.ui.glassIntensity, settings.ui.haptics)
     val lang = I18n.resolve(settings.language)
@@ -137,7 +142,8 @@ fun ScaiRoot(graph: AppGraph, onLanguageChanged: () -> Unit) {
             val accent = when {
                 vm.status.collectAsState().value.recording -> ScaiColors.Rec
                 link is LinkState.Connected -> Color(0xFF2F6BFF)
-                else -> ScaiColors.Rec
+                // Neutral when idle: red is reserved for the recording tally.
+                else -> Color(0xFF4A4A57)
             }
 
             Box(Modifier.fillMaxSize().background(ScaiColors.Black)) {

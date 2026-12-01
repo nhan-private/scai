@@ -241,8 +241,20 @@ private fun Controls(vm: AppViewModel, video: Boolean, setVideo: (Boolean) -> Un
             }
         }
     }
+    val controls by vm.photoControls.collectAsState()
+    val pending by vm.controlPending.collectAsState()
+    val feedback by vm.controlFeedback.collectAsState()
     picker?.let { id ->
-        props.firstOrNull { it.id == id }?.let { p ->
+        // Settings with a photography control (drive mode…) use the shared adjustment panel, so
+        // read-only states, camera confirmation and grouping behave as on the Monitor.
+        val c = controls.firstOrNull { it.setting.propId == id }
+        if (c != null) {
+            androidx.compose.ui.window.Dialog(onDismissRequest = { picker = null }) {
+                app.scai.ui.components.AdjustmentPanel(c, c.code in pending, feedback[c.code],
+                    PhotoControlActions(step = vm::stepControl, select = vm::selectControl, auto = vm::setControlAuto),
+                    onClose = { picker = null })
+            }
+        } else props.firstOrNull { it.id == id }?.let { p ->
             OptionPicker(t(p.label), p.options.map { it.key to it.label }, p.currentKey, { k -> vm.setProperty(p, k); picker = null }, { picker = null })
         }
     }
@@ -250,7 +262,8 @@ private fun Controls(vm: AppViewModel, video: Boolean, setVideo: (Boolean) -> Un
 
 /** Shutter that morphs between photo disc, video disc and recording square. */
 @Composable
-private fun ShutterButton(video: Boolean, recording: Boolean, busy: Boolean, enabled: Boolean, onTap: () -> Unit, onHold: (Boolean) -> Unit) {
+internal fun ShutterButton(video: Boolean, recording: Boolean, busy: Boolean, enabled: Boolean, onTap: () -> Unit, onHold: (Boolean) -> Unit,
+    buttonSize: androidx.compose.ui.unit.Dp = 84.dp) {
     val tap = haptic()
     var pressed by remember { mutableStateOf(false) }
     var holding by remember { mutableStateOf(false) }
@@ -260,7 +273,7 @@ private fun ShutterButton(video: Boolean, recording: Boolean, busy: Boolean, ena
     val ring by animateDpAsState(if (pressed) 4.dp else 3.dp, Motion.plain(), label = "ring")
     val reduce = LocalScaiUi.current.reduceMotion
     Box(
-        Modifier.size(84.dp).graphicsLayer { alpha = if (enabled) 1f else 0.35f }
+        Modifier.size(buttonSize).graphicsLayer { alpha = if (enabled) 1f else 0.35f }
             .semantics { contentDescription = if (video) (if (recording) "Stop recording" else "Start recording") else "Shutter" }
             .pointerInput(enabled, video) {
                 if (!enabled) return@pointerInput

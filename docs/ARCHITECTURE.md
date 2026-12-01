@@ -2,6 +2,7 @@
 
 ```
  ui/            Compose screens (Monitor · Control · Capture · Library · Connect · Settings)
+                components/CameraSettingsUi: ExposureStrip + AdjustmentPanel (shared by Monitor, Capture) — see UI_DESIGN.md
    │            AppViewModel = thin facade (state for Compose, forwards actions, shows errors)
    ▼
  domain/        Feature modules (application-scoped, independently testable)

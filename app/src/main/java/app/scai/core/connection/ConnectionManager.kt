@@ -456,6 +456,13 @@ class ConnectionManager(
 
     // ------------------------------------------------------------------ session lifecycle
 
+    /**
+     * TEST ONLY: attaches an already-started session, so UI tests can render the real app with a
+     * scripted camera. Never called by app code.
+     */
+    @androidx.annotation.VisibleForTesting
+    internal fun attachForTest(session: CameraSession) = attach(session)
+
     private fun attach(session: CameraSession) {
         _session.value = session
         transfers.session = session
