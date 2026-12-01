@@ -427,11 +427,11 @@ private fun InfoSection(vm: AppViewModel) {
     SectionHeader(t("Diagnostics"), trailing = {
         Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             GlassIconButton(Icons.Rounded.ContentCopy, t("Copy report"), {
-                context.getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("SCAI diagnostics", vm.graph.connection.diagnosticsReport() + (crash?.let { "\n--- last crash ---\n$it" } ?: "")))
+                context.getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("SCAI diagnostics", vm.graph.diagnosticsReport() + (crash?.let { "\n--- last crash ---\n$it" } ?: "")))
                 vm.toast("Diagnostic report copied")
             }, size = 36.dp)
             GlassIconButton(Icons.Rounded.Share, t("Export diagnostics"), {
-                val i = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, vm.graph.connection.diagnosticsReport())
+                val i = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, vm.graph.diagnosticsReport() + (crash?.let { "\n--- last crash ---\n$it" } ?: ""))
                 context.startActivity(Intent.createChooser(i, null))
             }, size = 36.dp)
         }
@@ -441,6 +441,14 @@ private fun InfoSection(vm: AppViewModel) {
             Text("SCAI ${BuildConfig.VERSION_NAME} · Android ${Build.VERSION.RELEASE} (API ${Build.VERSION.SDK_INT}) · ${Build.MANUFACTURER} ${Build.MODEL}", style = ScaiType.caption, color = ScaiColors.TextSecondary)
             Text(t("External camera (UVC) support") + ": " + t(if (vm.graph.videoSource.hasExternalSupport) "yes" else "no") + " · USB host: " +
                 t(if (context.packageManager.hasSystemFeature(PackageManager.FEATURE_USB_HOST)) "yes" else "no"), style = ScaiType.caption, color = ScaiColors.TextSecondary)
+            // Measurements (read-only): link speed and live view, so they can be read without exporting.
+            val live by vm.liveViewStatus.collectAsState()
+            session?.let { s ->
+                s.linkInfo?.let { Text(t("Link") + ": " + it, style = ScaiType.caption, color = ScaiColors.TextSecondary) }
+                if (live.frameWidth > 0 || live.fps > 0f) Text(t("Live view") + ": %.1f fps shown · %.1f fps received · %d×%d · decode %.1f ms"
+                    .format(live.fps, live.receivedFps, live.frameWidth, live.frameHeight, live.decodeMillis), style = ScaiType.caption, color = ScaiColors.TextSecondary)
+                s.liveViewSummary()?.let { Text(it, style = ScaiType.caption, color = ScaiColors.TextSecondary) }
+            }
             Spacer(Modifier.height(8.dp))
             LazyColumn {
                 items(diag.takeLast(80).reversed()) { e ->

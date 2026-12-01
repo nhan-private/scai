@@ -111,6 +111,15 @@ class AppIntegrationTest {
         assertEquals("no analysis buffer allocations in steady state", a0, a1)
         assertEquals("nothing decoded on the main thread", 0L, c1.mainThreadFrames)
         assertEquals("no corrupt frames", 0L, c1.corrupt)
+        // Phase 1 diagnostics: the support report explains live view and the link (read-only).
+        val report = app.graph.diagnosticsReport()
+        for (needle in listOf("--- camera probe ---", "Link: TCP", "DeviceInfo:", "Sony SDIO: protocol", "Property table:",
+            "Live-view loop", "JPEG size first 640×360", "--- live view (phone side) ---", "Pipeline counters:",
+            "Per-operation statistics", "0x1009(0xFFFFC002)", "0x9209")) {
+            assertTrue("report contains '$needle'", report.contains(needle))
+        }
+        assertNotNull(session.liveViewSummary())
+        File("build/reports/scai-diagnostics-sample.txt").apply { parentFile.mkdirs() }.writeText(report) // for review
 
         // ---- photography controls: values come from the camera, changes round-trip
         selectAndVerify(PhotoSetting.ISO, SonyCode.Iso, 800)

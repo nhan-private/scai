@@ -64,6 +64,24 @@ class AppGraph(val context: Context) {
     val controls = CameraControlsController(camera, errors, scope)
     val mediaControl = MediaController(camera, transfers, media, errors, scope)
     val monitoring = MonitoringController(settings, luts, videoSource, audio, errors, scope)
+
+    /** Live-view pipeline measurements for the support report (read-only). */
+    fun liveViewReport(): String = buildString {
+        val st = liveView.status.value
+        val c = pipeline.counters()
+        appendLine("--- live view (phone side) ---")
+        appendLine("Phase ${st.phase} · source ${liveView.source.value} · holders ${liveView.holders}")
+        appendLine("Displayed %.1f fps · received %.1f fps · drop ratio %.0f%% · frame %d×%d · age %d ms"
+            .format(st.fps, st.receivedFps, st.dropRatio * 100, st.frameWidth, st.frameHeight, st.frameAgeMillis))
+        appendLine("Decode %.1f ms · analysis %.1f ms · arrival→display %.1f ms (last frame)"
+            .format(st.decodeMillis, st.analysisMillis, st.pipelineLatencyMillis))
+        appendLine("Pipeline counters: received ${c.received} · displayed ${c.displayed} · corrupt ${c.corrupt} · " +
+            "bitmap allocations ${c.bitmapAllocations} · analysis allocations ${pipeline.analysisAllocations} · main-thread frames ${c.mainThreadFrames}")
+        appendLine("Processing width ${settings.current.processingWidth} px")
+    }
+
+    /** Full support report: connection, camera probe, live view, log and PTP trace. */
+    fun diagnosticsReport(): String = connection.diagnosticsReport(liveViewReport())
 }
 
 class ScaiApplication : Application() {

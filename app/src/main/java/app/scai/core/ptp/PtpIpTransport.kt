@@ -26,6 +26,7 @@ class PtpIpTransport private constructor(
 ) : PtpTransport {
 
     override val description = "PTP/IP $host ($responderName)"
+    override val linkInfo: String get() = "TCP ${cmd.inetAddress?.hostAddress}:${cmd.port} (PTP/IP, no authentication)"
     @Volatile private var open = true
     override val isOpen get() = open && !cmd.isClosed
 

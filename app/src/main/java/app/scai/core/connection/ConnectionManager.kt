@@ -572,7 +572,11 @@ class ConnectionManager(
         log('I', "Disconnected by user")
     }
 
-    fun diagnosticsReport(): String = buildString {
+    /**
+     * The support report. [extraSections] is inserted before the log (e.g. live-view pipeline
+     * measurements that live outside the connection layer).
+     */
+    fun diagnosticsReport(extraSections: String = ""): String = buildString {
         appendLine("SCAI diagnostics — ${Date()}")
         appendLine("Device: ${Build.MANUFACTURER} ${Build.MODEL}, Android ${Build.VERSION.RELEASE} (API ${Build.VERSION.SDK_INT}), ABI ${Build.SUPPORTED_ABIS.joinToString()}")
         appendLine("USB host: ${context.packageManager.hasSystemFeature("android.hardware.usb.host")}")
@@ -585,10 +589,13 @@ class ConnectionManager(
             appendLine("Status: ${s.status.value}")
             appendLine("Properties (${s.properties.value.size}):")
             s.properties.value.forEach { p -> appendLine("  ${p.code} ${p.label} = ${p.valueLabel}${if (p.writable) "" else " (read-only)"}") }
+            val probe = runCatching { s.diagnostics() }.getOrElse { "diagnostics failed: ${it.message}" }
+            if (probe.isNotBlank()) { appendLine("--- camera probe ---"); append(probe); if (!probe.endsWith("\n")) appendLine() }
         }
         appendLine("Wi-Fi: ${_wifi.value}")
         appendLine("USB devices: ${_usb.value}")
         appendLine("BLE: ${ble.status.value.state}")
+        if (extraSections.isNotBlank()) { append(extraSections); if (!extraSections.endsWith("\n")) appendLine() }
         appendLine("--- log ---")
         ScaiLog.snapshot().forEach { appendLine(it.toString()) }
         appendLine("--- PTP trace ---")

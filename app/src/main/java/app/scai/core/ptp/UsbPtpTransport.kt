@@ -49,6 +49,8 @@ class UsbPtpTransport(private val pipes: UsbPipes) : PtpTransport {
 
     override val description: String get() = pipes.description
 
+    override val linkInfo: String get() = "bulk-in max packet ${pipes.inPacketSize} B → ${usbSpeedLabel(pipes.inPacketSize)}"
+
     @Volatile private var open = true
     override val isOpen: Boolean get() = open
 
@@ -224,6 +226,17 @@ class UsbPtpTransport(private val pipes: UsbPipes) : PtpTransport {
                 if (intf.interfaceClass == UsbConstants.USB_CLASS_VENDOR_SPEC && fallback == null) fallback = intf
             }
             return fallback
+        }
+
+        /**
+         * USB speed implied by a bulk endpoint's max packet size (USB 2.0 spec: 64 B full speed,
+         * 512 B high speed; USB 3.x: 1024 B SuperSpeed). Android has no direct speed API.
+         */
+        fun usbSpeedLabel(bulkMaxPacket: Int): String = when {
+            bulkMaxPacket >= 1024 -> "SuperSpeed (USB 3.x)"
+            bulkMaxPacket >= 512 -> "High Speed (USB 2.0)"
+            bulkMaxPacket > 0 -> "Full Speed (USB 1.1)"
+            else -> "unknown"
         }
 
         /** True when the device exposes a UVC (video class) interface, i.e. "USB Streaming". */

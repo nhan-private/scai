@@ -17,6 +17,7 @@ import app.scai.core.camera.PropOption
 import app.scai.core.camera.SessionEvent
 import app.scai.core.camera.TransferOrigin
 import app.scai.core.camera.UnsupportedByCameraException
+import app.scai.core.live.LiveViewMetrics
 import app.scai.core.log.ScaiLog
 import app.scai.core.ptp.ByteArraySink
 import app.scai.core.ptp.JpegLocator
@@ -541,16 +542,29 @@ class SonyPtpCamera(
 
     // ---------------------------------------------------------------- live view
 
+    /** Live-view loop measurements (diagnostics only). */
+    val liveViewMetrics = LiveViewMetrics()
+
     override fun liveView(): Flow<LiveFrame> = flow {
         var frames = 0
         var windowStart = System.nanoTime()
         var failures = 0
+        liveViewMetrics.reset()
         while (coroutineContext.isActive && !closed) {
             val sink = ByteArraySink()
+            val asked = System.nanoTime()
+            var locked = 0L
             val r = runCatching {
-                session.exclusive { tx(PtpOp.GetObject, LIVE_VIEW_HANDLE, sink = sink, timeoutMs = 3000) }
+                session.exclusive {
+                    locked = System.nanoTime()
+                    tx(PtpOp.GetObject, LIVE_VIEW_HANDLE, sink = sink, timeoutMs = 3000)
+                }
             }
+            val done = System.nanoTime()
+            if (locked == 0L) locked = done
+            liveViewMetrics.request((locked - asked) / 1000, (done - locked) / 1000)
             val resp = r.getOrNull()
+            if (resp == null) liveViewMetrics.exception() else if (!resp.ok) liveViewMetrics.notOk(resp.code)
             if (resp == null || !resp.ok) {
                 failures++
                 if (failures > 50 && r.isFailure) throw r.exceptionOrNull()!!
@@ -559,7 +573,9 @@ class SonyPtpCamera(
             }
             failures = 0
             val bytes = sink.bytes()
-            val range = JpegLocator.locate(bytes) ?: continue
+            val range = JpegLocator.locate(bytes)
+            if (range == null) { liveViewMetrics.noJpeg(bytes.size); continue }
+            liveViewMetrics.frame(bytes, bytes.size, range.first, range.last - range.first + 1)
             emit(LiveFrame(bytes, range.first, range.last - range.first + 1, System.nanoTime()))
             frames++
             val now = System.nanoTime()
@@ -643,6 +659,40 @@ class SonyPtpCamera(
         closed = true
         jobs.forEach { it.cancel() }
         session.close()
+    }
+
+    override val linkInfo: String? get() = session.transport.linkInfo
+
+    override fun liveViewSummary(): String? = liveViewMetrics.summary()
+
+    override fun diagnostics(): String = buildString {
+        fun hx(v: Int) = "0x%04X".format(v)
+        fun hexList(codes: Collection<Int>) = codes.sorted().joinToString(" ") { hx(it) }
+        val t = session.transport
+        appendLine("Transport: ${t.description}")
+        t.linkInfo?.let { appendLine("Link: $it") }
+        val di = runCatching { session.deviceInfo }.getOrNull()
+        if (di != null) {
+            appendLine("DeviceInfo: PTP ${di.standardVersion / 100.0} · vendor ext 0x%08X v%d \"%s\" · functional mode %d"
+                .format(di.vendorExtensionId, di.vendorExtensionVersion, di.vendorExtensionDesc, di.functionalMode))
+            appendLine("  model ${di.model} · firmware ${di.deviceVersion}")
+            appendLine("  operations (${di.operations.size}): ${hexList(di.operations)}")
+            appendLine("  events (${di.events.size}): ${hexList(di.events)}")
+            appendLine("  device properties (${di.properties.size}): ${hexList(di.properties)}")
+            appendLine("  capture formats: ${hexList(di.captureFormats)} · image formats: ${hexList(di.imageFormats)}")
+        }
+        appendLine("Sony SDIO: protocol ${protocolVersion / 100.0} (host sent 0xC8) · ${vendor.propertyCodes.size} property codes · controls: ${hexList(vendor.controlCodes)}")
+        val table = descs
+        appendLine("Property table: ${table.size} entries")
+        for (code in listOf(SonyCode.LiveViewStatus, SonyCode.LiveViewImageQuality, SonyCode.ObjectInMemory, SonyCode.StillImageSaveDestination)) {
+            val d = table[code]
+            if (d == null) { appendLine("  ${hx(code)} ${SonyCode.name(code)}: not reported"); continue }
+            val opts = d.enumValues.joinToString(",") { "0x%X".format(it.asLong) }
+            appendLine("  ${hx(code)} ${SonyCode.name(code)}: current 0x%X · type 0x%X · writable %s · enabled %d%s"
+                .format(d.current.asLong, d.dataType, d.writable, d.enabled, if (opts.isNotEmpty()) " · options [$opts]" else ""))
+        }
+        appendLine("Live-view loop (GetObject 0x%08X):".format(LIVE_VIEW_HANDLE))
+        append(liveViewMetrics.report())
     }
 
     private object NullOutput : java.io.OutputStream() {

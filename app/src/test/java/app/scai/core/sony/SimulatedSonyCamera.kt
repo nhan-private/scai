@@ -143,6 +143,9 @@ class SimulatedSonyCamera(
     }
 
     private fun session(cmd: Socket) {
+        // Like a camera's network stack, send small PTP/IP packets immediately; with Nagle on, every
+        // data phase waited ~40 ms for the client's delayed ACK and capped simulated live view (~22 fps).
+        cmd.tcpNoDelay = true
         live += cmd
         val cin = DataInputStream(cmd.getInputStream()); val cout = cmd.getOutputStream()
         // Init Command Request
@@ -158,6 +161,7 @@ class SimulatedSonyCamera(
         ack.putInt(ack.capacity()).putInt(2).putInt(1).put(ByteArray(16)).put(name).putInt(0x00010000)
         cout.write(ack.array()); cout.flush()
         val evt = server.accept()
+        evt.tcpNoDelay = true
         live += evt
         val ein = DataInputStream(evt.getInputStream())
         val elen = le32(ein); le32(ein); ein.skipBytes(elen - 8)

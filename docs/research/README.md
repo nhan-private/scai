@@ -16,6 +16,7 @@
 | [RECOMMENDED_SCAI_ARCHITECTURE.md](RECOMMENDED_SCAI_ARCHITECTURE.md) | Targeted changes, SDK options, testing strategy |
 | [RESEARCH_LIMITATIONS_AND_UNVERIFIED_FEATURES.md](RESEARCH_LIMITATIONS_AND_UNVERIFIED_FEATURES.md) | What could not be confirmed |
 | [VALIDATION_REPORT.md](VALIDATION_REPORT.md) | **Post-research validation**: every key claim re-fetched; corrections; code claims re-checked |
+| [PHASE1_DIAGNOSTICS.md](PHASE1_DIAGNOSTICS.md) | **Phase 1 done**: what the new diagnostics measure, how to read an FX30 report, findings F8/F9 |
 | [CORRECTION_PLAN.md](CORRECTION_PLAN.md) | **Prioritised correction plan** with phases, acceptance criteria and hardware tests |
 
 ## What the research established

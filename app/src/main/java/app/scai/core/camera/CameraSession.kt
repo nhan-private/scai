@@ -295,6 +295,18 @@ interface CameraSession {
         throw UnsupportedOperationException("This connection cannot transfer files from the card")
 
     suspend fun close()
+
+    /**
+     * Protocol-level diagnostics for the support report (what the camera reported at connect,
+     * link details, live-view measurements). Read-only; empty when the backend has none.
+     */
+    fun diagnostics(): String = ""
+
+    /** Short link description (e.g. USB speed) for the Info card; null when unknown. */
+    val linkInfo: String? get() = null
+
+    /** One-line live-view measurement summary for the Info card; null when not measured. */
+    fun liveViewSummary(): String? = null
 }
 
 class UnsupportedByCameraException(message: String) : Exception(message)

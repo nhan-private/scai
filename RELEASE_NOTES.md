@@ -1,3 +1,16 @@
+# SCAI 0.5.1-beta (versionCode 6) — 2026-12-01
+
+Measuring build for FX30 testing (Phase 1 of the correction plan). **No camera behaviour changed.**
+Updates in place over 0.5.0-beta (same signing key).
+
+* Diagnostics report (Connect → Info → Copy/Export) now includes: USB link speed (SuperSpeed vs
+  USB 2.0), a camera probe (DeviceInfo, Sony SDIO version, operations, live-view status/quality
+  properties), live-view loop measurements (fps, lock wait, request time, JPEG size, non-JPEG/busy
+  replies), phone-side pipeline counters, and per-operation PTP statistics.
+* Info card shows link, live-view fps/size and request time without exporting.
+* Export now includes the last-crash section, like Copy.
+* Details: [docs/research/PHASE1_DIAGNOSTICS.md](docs/research/PHASE1_DIAGNOSTICS.md).
+
 # SCAI 0.5.0-beta (versionCode 5) — 2026-12-01
 
 Beta for testing with the FX30. **Not hardware-verified.** Full report:

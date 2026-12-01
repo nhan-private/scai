@@ -14,6 +14,7 @@ has acceptance criteria that can be checked.
 | F4 | **Fixed handshake version** (0xC8) regardless of camera generation | **High (unverified risk)** | FX30 is called a "PTP 3" camera by the community; Sony warns "PTP 2" commands may become unusable from 2027 |
 | F5 | **No Android-capable Sony SDK** | **Structural** | Authenticated Wi-Fi (SSH) and Sony's per-model command tables are only in gated desktop toolkits |
 | F6 | Camera-state preconditions Sony documents are **not all detected/explained** (phone connected, playback, no card + save destination, USB Streaming active, port/link speed) | **Medium** | Users get generic failures for documented, fixable reasons |
+| F8 | **Live-view loop has no pacing** (found by Phase 1 instrumentation: ≈13,500 requests/s against an instantly answering camera) | **High (potential battery/CPU defect)** | Depends on whether the FX30 blocks per frame; the Phase 1 report shows it |
 | F7 | Model table and docs make **unsourced claims** (per-model connections, "~VGA–XGA" live view, Access Authen. default) | **Medium** | Misleading users is a correctness problem |
 
 ## 2. Required SDK/API integrations
@@ -57,7 +58,7 @@ statements in docs.
 * **Acceptance:** the export contains the handshake (DeviceInfo, SDIO version, property count) and the first live-view transaction.
 * **Risk:** if the connection fails before DeviceInfo, the log still shows the failing step.
 
-### Phase 1: Diagnostics and live-view instrumentation (read-only)
+### Phase 1: Diagnostics and live-view instrumentation (read-only) — **DONE in 0.5.1-beta**
 * **Scope:** make SCAI measure itself. **No behaviour change.**
 * **Files:** `core/log/ProtocolTrace.kt` (rolling per-operation statistics: count, min/mean/p95 duration, bytes, error codes, even for summarised operations), `core/connection/ConnectionManager.kt` (`diagnosticsReport()` gains *Live view*, *USB link* and *Probe* sections), `core/sony/SonyPtpCamera.kt` (record frame bytes, JPEG dimensions, non-JPEG replies, busy replies), `core/live/MonitorPipeline.kt` + `domain/LiveViewController.kt` (export `PipelineCounters`), `core/ptp/UsbPtpTransport.kt` (expose endpoint max packet size → "USB 2.0 high speed (512 B)" / "SuperSpeed (1024 B)"), `ui/screens/ConnectScreen.kt` (show the same values in the Info section; no layout redesign).
 * **Approach:** statistics are added in the trace decorator and pipeline; the report prints them. Optional: write the trace to a file in app storage.
@@ -66,7 +67,8 @@ statements in docs.
 * **Risk:** very low.
 
 ### Phase 2: Live-view defects that are certain without hardware data
-* **Scope:** fix F3 (busy loop) and the worst of F2 that needs no camera data.
+* **Scope:** fix F3 (busy loop), F8 (pace requests to the camera's frame rate / the display), and the worst of F2 that needs no camera data.
+* **Status update (Phase 1 done):** F8 was found by the instrumentation; see [PHASE1_DIAGNOSTICS.md](PHASE1_DIAGNOSTICS.md).
 * **Files:** `core/sony/SonyPtpCamera.kt`.
 * **Approach:** (a) a frame without a JPEG counts as a failure and backs off like other failures; after N, report "the camera is not sending live view" (Sony's live-view status 0xD221 is read and *displayed* in diagnostics, not trusted for logic until Phase 0 shows its values); (b) the capture drain checks the in-memory object count without re-downloading the full table every 120–250 ms where the camera's ObjectAdded events suffice, and otherwise at a slower interval (keep the current behaviour as a fallback).
 * **Dependencies:** Phase 1 (to measure the effect).

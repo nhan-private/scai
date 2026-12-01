@@ -1,7 +1,7 @@
 # Testing report — SCAI 0.4.0
 
 Environment: Linux build container (no Android device, no emulator: no KVM; no Sony camera).
-Run with `./gradlew testDebugUnitTest`. **248 tests: 247 passed, 1 skipped by design** (2026-12-01, after STEP 10; plus a release-APK install and workflow run on an Android 10 emulator, see [RELEASE.md](RELEASE.md);
+Run with `./gradlew testDebugUnitTest`. **252 tests: 251 passed, 1 skipped by design** (2026-12-01, after Phase 1 diagnostics; plus a release-APK install and workflow run on an Android 10 emulator, see [RELEASE.md](RELEASE.md);
 see [STEP1_FOUNDATION.md](STEP1_FOUNDATION.md), [CONNECTIVITY.md](CONNECTIVITY.md), [LIVE_VIEW.md](LIVE_VIEW.md), [PHOTO_CONTROLS.md](PHOTO_CONTROLS.md), [VIDEO_CONTROLS.md](VIDEO_CONTROLS.md), [MONITORING.md](MONITORING.md), [MEDIA.md](MEDIA.md), [UI_DESIGN.md](UI_DESIGN.md) and [INTEGRATION.md](INTEGRATION.md) — which has the full testing matrix for the new suites). The table below describes the
 original 0.4.0 suites.
 

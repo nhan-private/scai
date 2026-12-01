@@ -60,6 +60,9 @@ interface PtpTransport : Closeable {
     val description: String
     val isOpen: Boolean
 
+    /** Link details for diagnostics (e.g. USB speed derived from the endpoint packet size); null if unknown. */
+    val linkInfo: String? get() = null
+
     /**
      * Executes one PTP transaction.
      * @param dataOut payload for a data-out phase, or null
