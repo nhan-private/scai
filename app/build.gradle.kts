@@ -26,8 +26,8 @@ android {
         minSdk = 29
         targetSdk = 36
         // 0.5.0 = STEPs 1–10 rebuild. "beta": no feature is hardware-verified yet (docs/RELEASE.md).
-        versionCode = 6
-        versionName = "0.5.1-beta" // Phase 1: read-only diagnostics instrumentation
+        versionCode = 7
+        versionName = "0.5.2-beta" // UI motion pass (one-shot, reduce-motion aware)
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         vectorDrawables.useSupportLibrary = true
     }

@@ -423,6 +423,9 @@ private fun LiveViewLayer(
         }
 
         val guideColor = Color.White.copy(alpha = m.guideOpacity)
+        // The first picture after connecting/switching source fades in (one-shot; static afterwards).
+        val hasPicture by remember { derivedStateOf { frameState.value?.image != null } }
+        val pictureAlpha by animateFloatAsState(if (hasPicture) 1f else 0f, Motion.plain(), label = "lvIn")
         Canvas(Modifier.fillMaxSize().then(gestures)) {
             val frame = frameState.value // draw-phase read: a new frame only redraws this canvas
             withTransform({
@@ -432,7 +435,7 @@ private fun LiveViewLayer(
             }) {
                 val d = LiveViewGeometry.drawRect(box, m.extraRotation)
                 val dst = Rect(d.left, d.top, d.right, d.bottom)
-                frame?.image?.let { drawBitmapInto(it, dst) }
+                frame?.image?.let { drawBitmapInto(it, dst, pictureAlpha) }
                 frame?.falseColor?.let { drawBitmapInto(it, dst, m.falseColorOpacity) }
                 frame?.overlay?.let { drawBitmapInto(it, dst) }
             }

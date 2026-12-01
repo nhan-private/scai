@@ -72,6 +72,28 @@ Control tab's cards are all built from the same `PhotoControl` model.
 - **Motion:** short springs for press, selection and panel entry. Reduce motion is respected. The
   only continuous animation is the REC tally pulse.
 
+### Motion details (0.5.2-beta)
+
+Every animation is one-shot, starts only when something changes, and goes through the `Motion`
+specs, so **Reduce motion** turns each one into an instant change (verified by `MotionTest`).
+
+| Where | What it does | Cost |
+|---|---|---|
+| Tab switch | Slides in the direction of the tab order (left/right on phones, up/down in the landscape rail), with a slight scale-in | one `AnimatedContent`, only while switching |
+| Exposure strip and adjustment panel values | The new value rolls up when it is later in the camera's list and down when it is earlier (e.g. a faster shutter), clipped to the cell | `AnimatedContent` per value, idle when values are unchanged |
+| Value ruler | The selected pill colour cross-fades | `animateColorAsState` |
+| Shutter button | A ring expands and fades from the button on each press (red for video, white for photo); 420 ms | one `Animatable` drawn in the existing Canvas |
+| Live view | The first picture fades in after connecting or switching source; later frames draw at full opacity with no extra work | one float, static after the fade |
+| Library grids and transfer list | Items fade in, fade out and slide to new positions when the list changes (new capture, delete, transfer finishing) | `Modifier.animateItem`, only on list changes |
+
+No animation runs over the live-view frame loop, scopes or overlays, and there are no blur, shader or
+per-frame effects. The APK size is unchanged: no animation libraries or assets were added.
+
+**Bug fixed in this pass (Medium, accessibility):** `Motion.plain()` is not composable, so it could
+not read the Reduce motion setting and always returned a spring. All 23 existing call sites, including the panel and
+sheet transitions, kept animating with Reduce motion on. The theme now publishes the setting to
+`Motion.reduced`, and `plain()` returns `snap()` when it is set.
+
 ## Bugs (STEP 8)
 
 | Severity | Bug | Root cause | Fix |

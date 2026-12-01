@@ -1,6 +1,18 @@
 package app.scai.ui.components
 
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.SizeTransform
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.snap
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.togetherWith
+import androidx.compose.ui.text.TextStyle
+import app.scai.ui.theme.LocalScaiUi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
@@ -63,6 +75,32 @@ import app.scai.ui.theme.Motion
 import app.scai.ui.theme.ScaiColors
 import app.scai.ui.theme.ScaiType
 
+/**
+ * A camera value that rolls like a dial when it changes: up when the new value is later in the
+ * camera's list ([order]), down when earlier. Animates only on change; a plain cross-fade when
+ * motion is reduced.
+ */
+@Composable
+fun RollingValue(text: String, order: Int, style: TextStyle, color: Color, modifier: Modifier = Modifier) {
+    val reduce = LocalScaiUi.current.reduceMotion
+    AnimatedContent(
+        targetState = text to order,
+        transitionSpec = {
+            val up = targetState.second >= initialState.second
+            if (reduce) fadeIn(snap()) togetherWith fadeOut(snap())
+            else (slideInVertically(spring(0.8f, Spring.StiffnessMedium)) { h -> if (up) h * 3 / 4 else -h * 3 / 4 } + fadeIn(spring(stiffness = Spring.StiffnessMedium))) togetherWith
+                (slideOutVertically(spring(0.8f, Spring.StiffnessMedium)) { h -> if (up) -h * 3 / 4 else h * 3 / 4 } + fadeOut(spring(stiffness = Spring.StiffnessMediumLow))) using
+                SizeTransform(clip = true)
+        },
+        contentKey = { it.first },
+        label = "rolling",
+        modifier = modifier,
+    ) { (t, _) -> Text(t, style = style, color = color, maxLines = 1, overflow = TextOverflow.Ellipsis) }
+}
+
+/** Position of the control's current value in the camera's own list (direction for [RollingValue]). */
+fun valueOrder(c: PhotoControl): Int = c.prop.options.indexOfFirst { it.key == c.prop.currentKey }
+
 /** Settings on the monitor's exposure strip, in the order a camera operator reads them. */
 val ExposureStripSettings = listOf(
     PhotoSetting.EXPOSURE_MODE, PhotoSetting.SHUTTER, PhotoSetting.APERTURE, PhotoSetting.EXPOSURE_COMP, PhotoSetting.ISO,
@@ -114,7 +152,8 @@ fun ExposureStrip(
         Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 4.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
             cells.forEachIndexed { i, c ->
                 if (i > 0) Box(Modifier.width(1.dp).height(26.dp).background(ScaiColors.Line))
-                StripCell(c, stripValue(c, kelvin), c.code in pending, open == c.setting,
+                StripCell(c, stripValue(c, kelvin), if (c.setting == PhotoSetting.WHITE_BALANCE && kelvin != null) valueOrder(kelvin) else valueOrder(c),
+                    c.code in pending, open == c.setting,
                     focusDot = if (c.setting == PhotoSetting.FOCUS_MODE) focus else null) { onOpen(c.setting) }
             }
         }
@@ -122,7 +161,7 @@ fun ExposureStrip(
 }
 
 @Composable
-private fun StripCell(c: PhotoControl, value: String, busy: Boolean, selected: Boolean, focusDot: FocusState?, onClick: () -> Unit) {
+private fun StripCell(c: PhotoControl, value: String, order: Int, busy: Boolean, selected: Boolean, focusDot: FocusState?, onClick: () -> Unit) {
     val bg by animateColorAsState(if (selected) Color.White.copy(alpha = 0.16f) else Color.Transparent, Motion.plain(), label = "cell")
     val dim = c.availability == Availability.INACTIVE
     Column(
@@ -144,7 +183,7 @@ private fun StripCell(c: PhotoControl, value: String, busy: Boolean, selected: B
                 val col = when (f) { FocusState.FOCUSED -> ScaiColors.Good; FocusState.FOCUSING -> ScaiColors.Accent; FocusState.FAILED -> ScaiColors.Rec; FocusState.IDLE -> ScaiColors.TextTertiary }
                 Box(Modifier.size(6.dp).clip(CircleShape).background(col)); Spacer(Modifier.width(4.dp))
             }
-            Text(value, style = ScaiType.value, color = ScaiColors.TextPrimary, maxLines = 1)
+            RollingValue(value, order, ScaiType.value, ScaiColors.TextPrimary)
         }
     }
 }
@@ -170,8 +209,8 @@ fun AdjustmentPanel(
                         if (c.availability == Availability.READ_ONLY) { Spacer(Modifier.width(4.dp)); Icon(Icons.Rounded.Lock, t("Read-only"), Modifier.size(11.dp), tint = ScaiColors.TextTertiary) }
                         if (busy) { Spacer(Modifier.width(6.dp)); CircularProgressIndicator(Modifier.size(11.dp), strokeWidth = 1.5.dp, color = ScaiColors.Accent) }
                     }
-                    Text(if (c.setting == PhotoSetting.ISO && c.isAuto) "ISO AUTO" else c.prop.valueLabel, style = ScaiType.display,
-                        color = if (c.adjustable) ScaiColors.TextPrimary else ScaiColors.TextTertiary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    RollingValue(if (c.setting == PhotoSetting.ISO && c.isAuto) "ISO AUTO" else c.prop.valueLabel, valueOrder(c), ScaiType.display,
+                        if (c.adjustable) ScaiColors.TextPrimary else ScaiColors.TextTertiary)
                 }
                 if (c.autoOption != null && c.setting.kind == ControlKind.SCALE) { GlassChip(t("Auto"), c.isAuto, { actions.auto(c, !c.isAuto) }); Spacer(Modifier.width(8.dp)) }
                 GlassIconButton(Icons.Rounded.Close, t("Close"), onClose, size = 36.dp)
@@ -222,9 +261,11 @@ private fun ValueRuler(c: PhotoControl, busy: Boolean, actions: PhotoControlActi
         LazyRow(Modifier.weight(1f).padding(horizontal = 6.dp), state = state) {
             itemsIndexed(c.scale, key = { _, o -> o.key }) { i, o ->
                 val sel = i == c.index
+                // The selection pill fades between values instead of jumping.
+                val pill by animateColorAsState(if (sel) Color.White.copy(alpha = 0.92f) else Color.Transparent, Motion.plain(), label = "pill")
                 Column(
                     Modifier.width(66.dp).clip(RoundedCornerShape(12.dp))
-                        .background(if (sel) Color.White.copy(alpha = 0.92f) else Color.Transparent)
+                        .background(pill)
                         .clickable(enabled = !busy && !sel, role = Role.Button) { actions.select(c, o.key) }
                         .semantics { selected = sel }
                         .padding(vertical = 8.dp),

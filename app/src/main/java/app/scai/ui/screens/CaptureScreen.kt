@@ -271,6 +271,10 @@ internal fun ShutterButton(video: Boolean, recording: Boolean, busy: Boolean, en
     val innerScale by animateFloatAsState(when { recording -> 0.5f; pressed -> 0.84f; busy -> 0.9f; else -> 1f }, Motion.bouncy(), label = "scale")
     val ring by animateDpAsState(if (pressed) 4.dp else 3.dp, Motion.plain(), label = "ring")
     val reduce = LocalScaiUi.current.reduceMotion
+    // One-shot ripple ring on each press (confirmation the press was taken), not a looping effect.
+    val ripple = remember { androidx.compose.animation.core.Animatable(1f) }
+    val scope = rememberCoroutineScope()
+    fun pulse() { if (!reduce) scope.launch { ripple.snapTo(0f); ripple.animateTo(1f, androidx.compose.animation.core.tween(420)) } }
     Box(
         Modifier.size(buttonSize).graphicsLayer { alpha = if (enabled) 1f else 0.35f }
             .semantics { contentDescription = if (video) (if (recording) "Stop recording" else "Start recording") else "Shutter" }
@@ -284,13 +288,16 @@ internal fun ShutterButton(video: Boolean, recording: Boolean, busy: Boolean, en
                         // Releasing after a long-press ends the burst.
                         if (holding) { holding = false; onHold(false) }
                     },
-                    onTap = { tap(); onTap() },
-                    onLongPress = { if (!video) { tap(); holding = true; onHold(true) } },
+                    onTap = { tap(); pulse(); onTap() },
+                    onLongPress = { if (!video) { tap(); pulse(); holding = true; onHold(true) } },
                 )
             },
         contentAlignment = Alignment.Center,
     ) {
         Canvas(Modifier.fillMaxSize()) {
+            val p = ripple.value
+            if (p < 1f) drawCircle((if (video) ScaiColors.Rec else Color.White).copy(alpha = (1f - p) * 0.55f),
+                radius = size.minDimension / 2 * (1f + 0.32f * p), style = Stroke((2.dp.toPx() * (1f - p)).coerceAtLeast(0.5f)))
             drawCircle(Color.White, radius = size.minDimension / 2 - ring.toPx() / 2, style = Stroke(ring.toPx()))
             val s = (size.minDimension - 16.dp.toPx()) * innerScale
             val tl = Offset((size.width - s) / 2, (size.height - s) / 2)

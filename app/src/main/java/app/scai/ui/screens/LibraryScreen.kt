@@ -267,9 +267,12 @@ private fun PhoneLibrary(vm: AppViewModel) {
             }
             items(visible, key = { it.key }) { m ->
                 val idx = visible.indexOf(m)
-                Thumb(vm, m, m.key in favorites, m.key in selected, selecting,
-                    onClick = { if (selecting) { if (m.key in selected) selected.remove(m.key) else selected.add(m.key) } else viewerIndex = idx },
-                    onLongClick = { if (m.key !in selected) selected.add(m.key) })
+                // New captures slide/fade into place; deleted ones fade out (only when the list changes).
+                Box(Modifier.animateItem(fadeInSpec = Motion.plain(), placementSpec = Motion.plain(), fadeOutSpec = Motion.plain())) {
+                    Thumb(vm, m, m.key in favorites, m.key in selected, selecting,
+                        onClick = { if (selecting) { if (m.key in selected) selected.remove(m.key) else selected.add(m.key) } else viewerIndex = idx },
+                        onLongClick = { if (m.key !in selected) selected.add(m.key) })
+                }
             }
         }
         // ---- selection action bar
@@ -536,7 +539,9 @@ private fun CameraCard(vm: AppViewModel) {
             }
             items(items, key = { it.id }) { item ->
                 fun toggle() { if (item.id in selected) selected.remove(item.id) else selected.add(item.id) }
-                CardThumb(vm, item, item.id in selected, onClick = { if (selected.isNotEmpty()) toggle() else preview = item }, onLongClick = { toggle() })
+                Box(Modifier.animateItem(fadeInSpec = Motion.plain(), placementSpec = Motion.plain(), fadeOutSpec = Motion.plain())) {
+                    CardThumb(vm, item, item.id in selected, onClick = { if (selected.isNotEmpty()) toggle() else preview = item }, onLongClick = { toggle() })
+                }
             }
         }
         AnimatedVisibility(selected.isNotEmpty(), Modifier.align(Alignment.BottomCenter).padding(12.dp), enter = slideInVertically { it } + fadeIn(), exit = slideOutVertically { it } + fadeOut()) {
@@ -638,7 +643,10 @@ private fun TransferCenter(vm: AppViewModel) {
 private fun androidx.compose.foundation.lazy.LazyListScope.section(title: String, list: List<TransferRecord>, vm: AppViewModel) {
     if (list.isEmpty()) return
     item(key = "h_$title") { SectionHeader("${t(title)} · ${list.size}") }
-    items(list, key = { it.id }) { r -> TransferRow(r, vm) }
+    items(list, key = { it.id }) { r ->
+        // Transfers move between sections (active → saved) with motion instead of jumping.
+        Box(Modifier.animateItem(fadeInSpec = Motion.plain(), placementSpec = Motion.plain(), fadeOutSpec = Motion.plain())) { TransferRow(r, vm) }
+    }
 }
 
 @Composable

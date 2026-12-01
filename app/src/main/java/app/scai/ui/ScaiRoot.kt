@@ -156,9 +156,18 @@ fun ScaiRoot(graph: AppGraph, onLanguageChanged: () -> Unit) {
                             AnimatedContent(
                                 targetState = tab,
                                 transitionSpec = {
+                                    // Shared-axis motion: the new screen comes from the side of the tab
+                                    // that was chosen (tab bar order), so navigation has a direction.
+                                    val forward = targetState.ordinal > initialState.ordinal
+                                    val dir = if (forward) 1 else -1
                                     if (ui.reduceMotion) fadeIn(spring()) togetherWith fadeOut(spring())
-                                    else (fadeIn(spring(stiffness = Spring.StiffnessMediumLow)) + scaleIn(spring(0.85f, Spring.StiffnessMediumLow), initialScale = 0.97f)) togetherWith
-                                        (fadeOut(spring(stiffness = Spring.StiffnessMedium)) + scaleOut(spring(stiffness = Spring.StiffnessMedium), targetScale = 1.02f))
+                                    else if (landscape) (fadeIn(spring(stiffness = Spring.StiffnessMediumLow)) +
+                                        slideInVertically(spring(0.86f, Spring.StiffnessMediumLow)) { h -> dir * h / 14 }) togetherWith
+                                        (fadeOut(spring(stiffness = Spring.StiffnessMedium)) + slideOutVertically(spring(stiffness = Spring.StiffnessMedium)) { h -> -dir * h / 20 })
+                                    else (fadeIn(spring(stiffness = Spring.StiffnessMediumLow)) +
+                                        slideInHorizontally(spring(0.86f, Spring.StiffnessMediumLow)) { w -> dir * w / 10 } +
+                                        scaleIn(spring(0.85f, Spring.StiffnessMediumLow), initialScale = 0.985f)) togetherWith
+                                        (fadeOut(spring(stiffness = Spring.StiffnessMedium)) + slideOutHorizontally(spring(stiffness = Spring.StiffnessMedium)) { w -> -dir * w / 16 })
                                 },
                                 label = "tabs",
                                 modifier = Modifier.fillMaxSize(),
