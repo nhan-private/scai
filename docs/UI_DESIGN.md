@@ -81,7 +81,7 @@ Control tab's cards are all built from the same `PhotoControl` model.
 | Low | In tests, every UI test after the first rendered a stale graph from an earlier test's Application (a test validity problem, not one that affects users) | The default `AndroidViewModelFactory` is a process-wide singleton bound to the first Application it sees | The ViewModel is created with an explicit factory bound to the current Application. A regression test runs in the same JVM order |
 | Low | Portrait live view was centred in empty space under the controls | The live-view layer always filled the whole screen | Viewport between the info bar and the controls, anchored at the top |
 | Low | Idle background looked like recording (red) | Recording-red was also used as the idle colour | Neutral idle colour |
-| Low | The info bar cut off battery and card information on phones | Resolution and fps took the space | Resolution only on screens ≥ 600 dp (it is also in Diagnostics) |
+| Low | The info bar cut off battery and card information on phones | Resolution and fps took the space | Resolution only on screens ≥ 600 dp (**correction, 2026-12-01: it is not in the exported Diagnostics report either; see docs/research/SCAI_CURRENT_COMPATIBILITY_GAP_ANALYSIS.md G17**) |
 | Low | The Capture screen's drive-mode chip used a generic list (no read-only, pending or grouping states) | It predates the PhotoControl model | Uses the shared adjustment panel |
 
 No Critical or High bug is open.
