@@ -109,8 +109,9 @@ class LiveViewBottleneckBenchmark {
         line("Frame used for E2–E4: 1024x680 JPEG, ${jpg.size} bytes")
         line()
 
-        fun run(frameDelay: Long, propDelay: Long, pollMs: Long, seconds: Int = 6, tools: Boolean = false): String {
+        fun run(frameDelay: Long, propDelay: Long, pollMs: Long, seconds: Int = 6, tools: Boolean = false, newFrameEvery: Long = 0, notReady: Int = 0x2019): String {
             SimulatedSonyCamera(photoProps = true).use { sim ->
+                sim.liveNewFrameEveryMs = newFrameEvery; sim.liveNotReadyCode = notReady
                 sim.liveJpeg = jpg; sim.liveFrameDelayMs = frameDelay; sim.propertyDelayMs = propDelay
                 val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
                 try {
@@ -156,6 +157,12 @@ class LiveViewBottleneckBenchmark {
         line("    tools off → " + run(33, 0, 700))
         line("    tools on  → " + run(33, 0, 700, tools = true))
 
+        line()
+        line("E7  Camera that makes a new frame every N ms and answers an early request with a not-ready code (HYPOTHETICAL behaviour; tests SCAI's retry handling)")
+        for (n in listOf(33L, 66L)) {
+            line("    new frame every %d ms, early request → DeviceBusy 0x2019 → ".format(n) + run(0, 0, 700, newFrameEvery = n, notReady = 0x2019))
+            line("    new frame every %d ms, early request → GeneralError 0x2002 → ".format(n) + run(0, 0, 700, newFrameEvery = n, notReady = 0x2002))
+        }
         File("build/reports").mkdirs()
         File("build/reports/scai-liveview-bottleneck.txt").writeText(out.toString())
     }

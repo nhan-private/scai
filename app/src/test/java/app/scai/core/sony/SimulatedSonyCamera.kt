@@ -125,6 +125,14 @@ class SimulatedSonyCamera(
     /** Test hook: time the "camera" needs to produce each live-view frame / answer each property-table read. */
     @Volatile var liveFrameDelayMs = 0L
     @Volatile var propertyDelayMs = 0L
+    /**
+     * Test hook modelling a camera that produces one new live-view frame every [liveNewFrameEveryMs] and answers a
+     * request made before the next frame is ready with [liveNotReadyCode] instead of data (0 = always answer).
+     */
+    @Volatile var liveNewFrameEveryMs = 0L
+    @Volatile var liveNotReadyCode = PtpRc.DeviceBusy
+    @Volatile private var liveLastFrameAt = 0L
+    val liveNotReadyCount = java.util.concurrent.atomic.AtomicInteger(0)
     val liveFramesServed = java.util.concurrent.atomic.AtomicInteger(0)
     val propertyPolls = java.util.concurrent.atomic.AtomicInteger(0)
     @Volatile private var running = true
@@ -242,7 +250,7 @@ class SimulatedSonyCamera(
                     sendData(out, tid, f.bytes, chunk = 4096)
                     delivered += f
                 }
-                0xFFFFC002.toInt() -> liveFramesServed.incrementAndGet().let { if (liveFrameDelayMs > 0) Thread.sleep(liveFrameDelayMs); sendData(out, tid, PtpWriter().u32(16).u32(liveJpeg.size.toLong()).u32(0).u32(0).bytes(liveJpeg).toByteArray()) }
+                0xFFFFC002.toInt() -> if (liveNewFrameEveryMs > 0 && System.nanoTime() - liveLastFrameAt < liveNewFrameEveryMs * 1_000_000L) { liveNotReadyCount.incrementAndGet(); return respond(out, tid, liveNotReadyCode) } else liveFramesServed.incrementAndGet().let { liveLastFrameAt = System.nanoTime(); if (liveFrameDelayMs > 0) Thread.sleep(liveFrameDelayMs); sendData(out, tid, PtpWriter().u32(16).u32(liveJpeg.size.toLong()).u32(0).u32(0).bytes(liveJpeg).toByteArray()) }
                 else -> return respond(out, tid, PtpRc.InvalidObjectHandle)
             }
             else -> return respond(out, tid, PtpRc.OperationNotSupported)
