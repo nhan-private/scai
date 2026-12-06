@@ -6,6 +6,7 @@ import android.os.Build
 import android.util.Log
 import app.scai.core.analysis.LutStore
 import app.scai.core.connection.ConnectionManager
+import app.scai.core.diag.TelemetrySnapshot
 import app.scai.core.error.ErrorReporter
 import app.scai.core.log.LogLevel
 import app.scai.core.log.LogSink
@@ -78,6 +79,26 @@ class AppGraph(val context: Context) {
         appendLine("Pipeline counters: received ${c.received} · displayed ${c.displayed} · corrupt ${c.corrupt} · " +
             "bitmap allocations ${c.bitmapAllocations} · analysis allocations ${pipeline.analysisAllocations} · main-thread frames ${c.mainThreadFrames}")
         appendLine("Processing width ${settings.current.processingWidth} px")
+        camera.profile.value?.let { appendLine("--- camera profile ---"); appendLine(it.describe()) }
+        append(telemetry().toKeyValue())
+    }
+
+    /** Structured live-view telemetry (export v2). Measured on the phone; not hardware-verified. */
+    fun telemetry(): TelemetrySnapshot {
+        val st = liveView.status.value
+        val c = pipeline.counters()
+        val p = camera.profile.value
+        return TelemetrySnapshot(
+            appVersion = "${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})",
+            phone = "${Build.MANUFACTURER} ${Build.MODEL}", androidApi = Build.VERSION.SDK_INT,
+            cameraModel = p?.identity?.model, firmware = p?.identity?.firmware?.ifBlank { null },
+            connection = p?.connection?.name, linkSpeed = p?.linkSpeed?.name, protocolLevel = p?.protocolLevel,
+            camera = camera.session.value?.liveViewCounters(),
+            presentedFps = st.fps, receivedFps = st.receivedFps, dropRatio = st.dropRatio,
+            decodeMillis = st.decodeMillis, analysisMillis = st.analysisMillis, arrivalToDisplayMillis = st.pipelineLatencyMillis,
+            frameAgeMillis = st.frameAgeMillis, pipelineReceived = c.received, pipelineDisplayed = c.displayed,
+            corruptFrames = c.corrupt, bitmapAllocations = c.bitmapAllocations, mainThreadFrames = c.mainThreadFrames,
+        )
     }
 
     /** Full support report: connection, camera probe, live view, log and PTP trace. */

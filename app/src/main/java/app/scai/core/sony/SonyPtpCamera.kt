@@ -568,7 +568,9 @@ class SonyPtpCamera(
             if (resp == null || !resp.ok) {
                 failures++
                 if (failures > 50 && r.isFailure) throw r.exceptionOrNull()!!
+                val waitStart = System.nanoTime()
                 delay(if (resp?.code == PtpRc.DeviceBusy) 60 else 250)
+                liveViewMetrics.retryWait((System.nanoTime() - waitStart) / 1000)
                 continue
             }
             failures = 0
@@ -666,6 +668,8 @@ class SonyPtpCamera(
     override val linkSpeed: app.scai.core.ptp.LinkSpeed get() = session.transport.linkSpeed
 
     override fun liveViewSummary(): String? = liveViewMetrics.summary()
+
+    override fun liveViewCounters(): app.scai.core.live.LiveViewCounters? = liveViewMetrics.counters()
 
     override fun diagnostics(): String = buildString {
         fun hx(v: Int) = "0x%04X".format(v)

@@ -266,7 +266,8 @@ class ConnectionManager(
         } catch (e: Exception) {
             val d = ConnectionPolicy.diagnose(ConnectionKind.USB_PTP_REMOTE, e)
             event(LogLevel.ERROR, "connection.failed", "USB connection failed: ${e.javaClass.simpleName}: ${e.message}",
-                "transport" to "usb", "title" to d.title, "error" to e.javaClass.simpleName)
+                "transport" to "usb", "title" to d.title, "error" to e.javaClass.simpleName,
+                "category" to app.scai.core.error.ErrorMapper.map(e).category)
             _state.value = LinkState.Failed(ConnectionKind.USB_PTP_REMOTE, d.title, d.message)
         }
     }
@@ -465,7 +466,8 @@ class ConnectionManager(
             val kind = AdapterSelector.wifi(cam.remoteApiBase)
             val d = ConnectionPolicy.diagnose(kind, e)
             event(LogLevel.ERROR, "connection.failed", "Wi-Fi connection failed: ${e.javaClass.simpleName}: ${e.message}",
-                "transport" to "wifi", "kind" to kind, "title" to d.title, "error" to e.javaClass.simpleName)
+                "transport" to "wifi", "kind" to kind, "title" to d.title, "error" to e.javaClass.simpleName,
+                "category" to app.scai.core.error.ErrorMapper.map(e).category)
             _state.value = LinkState.Failed(kind, d.title, d.message)
         }
     }

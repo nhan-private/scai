@@ -1,5 +1,6 @@
 package app.scai.core.live
 
+import app.scai.core.diag.RollingStats
 import app.scai.core.ptp.PtpRc
 
 /** Width/height from a JPEG's SOF marker (no decoding). Null if the header cannot be read. */
@@ -49,11 +50,15 @@ class LiveViewMetrics {
     private var firstSize: Pair<Int, Int>? = null
     private var lastSize: Pair<Int, Int>? = null
     private var lastSizeCheckFrame = -1L
+    private var retryWaitTotalMicros = 0L
+    private val requestStats = RollingStats()
+    private val lockWaitStats = RollingStats()
 
     @Synchronized fun reset() {
         startedAtMillis = System.currentTimeMillis(); requests = 0; frames = 0; nonJpeg = 0; exceptions = 0; nonOk.clear()
         lockWaitTotalMicros = 0; lockWaitMaxMicros = 0; requestTotalMicros = 0; bytesTotal = 0; bytesMin = Long.MAX_VALUE; bytesMax = 0
         firstSize = null; lastSize = null; lastSizeCheckFrame = -1
+        retryWaitTotalMicros = 0; requestStats.reset(); lockWaitStats.reset()
     }
 
     /** One request: time spent waiting for the session lock and in the transaction. */
@@ -62,6 +67,24 @@ class LiveViewMetrics {
         requests++
         lockWaitTotalMicros += lockWaitMicros; lockWaitMaxMicros = maxOf(lockWaitMaxMicros, lockWaitMicros)
         requestTotalMicros += requestMicros
+        requestStats.add(requestMicros); lockWaitStats.add(lockWaitMicros)
+    }
+
+    /** Time the loop spent in its back-off delay after a failed request (measured, not assumed). */
+    @Synchronized fun retryWait(micros: Long) { retryWaitTotalMicros += micros }
+
+    @Synchronized fun counters(): LiveViewCounters? {
+        if (requests == 0L) return null
+        val size = lastSize ?: firstSize
+        return LiveViewCounters(
+            elapsedMillis = (System.currentTimeMillis() - startedAtMillis).coerceAtLeast(0),
+            requests = requests, frames = frames, nonJpeg = nonJpeg, notOk = nonOk.values.sum(), exceptions = exceptions,
+            lockWaitTotalMicros = lockWaitTotalMicros, requestTotalMicros = requestTotalMicros, retryWaitTotalMicros = retryWaitTotalMicros,
+            requestP50Micros = requestStats.percentile(50.0), requestP95Micros = requestStats.percentile(95.0),
+            lockWaitP95Micros = lockWaitStats.percentile(95.0),
+            meanObjectBytes = if (frames + nonJpeg > 0) bytesTotal / (frames + nonJpeg) else 0,
+            frameWidth = size?.first ?: 0, frameHeight = size?.second ?: 0,
+        )
     }
 
     @Synchronized fun exception() { exceptions++ }
@@ -97,8 +120,9 @@ class LiveViewMetrics {
         val secs = ((System.currentTimeMillis() - startedAtMillis) / 1000.0).coerceAtLeast(0.001)
         appendLine("  requests %d · frames %d (%.1f/s over %.0f s) · non-JPEG replies %d · not-OK replies %s · exceptions %d"
             .format(requests, frames, frames / secs, secs, nonJpeg, if (nonOk.isEmpty()) "0" else nonOk.toString(), exceptions))
-        appendLine("  per request: mean lock wait %d µs (max %d µs) · mean transaction %d µs"
-            .format(lockWaitTotalMicros / requests, lockWaitMaxMicros, requestTotalMicros / requests))
+        appendLine("  per request: mean lock wait %d µs (max %d µs) · mean transaction %d µs (p50 %s, p95 %s µs) · retry wait total %d ms"
+            .format(lockWaitTotalMicros / requests, lockWaitMaxMicros, requestTotalMicros / requests,
+                requestStats.percentile(50.0) ?: "?", requestStats.percentile(95.0) ?: "?", retryWaitTotalMicros / 1000))
         if (frames > 0) appendLine("  object bytes min/mean/max %d/%d/%d · JPEG size first %s, latest %s"
             .format(bytesMin, bytesTotal / (frames + nonJpeg), bytesMax, firstSize?.let { "${it.first}×${it.second}" } ?: "?", lastSize?.let { "${it.first}×${it.second}" } ?: "?"))
     }

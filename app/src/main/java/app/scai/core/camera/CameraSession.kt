@@ -318,6 +318,9 @@ interface CameraSession {
 
     /** One-line live-view measurement summary for the Info card; null when not measured. */
     fun liveViewSummary(): String? = null
+
+    /** Request-loop counters for telemetry; null when this backend does not measure its loop. */
+    fun liveViewCounters(): app.scai.core.live.LiveViewCounters? = null
 }
 
 class UnsupportedByCameraException(message: String) : Exception(message)
