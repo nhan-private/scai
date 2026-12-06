@@ -662,6 +662,8 @@ class SonyPtpCamera(
     }
 
     override val linkInfo: String? get() = session.transport.linkInfo
+    override val protocolLevel: Int? get() = protocolVersion.takeIf { it > 0 }
+    override val linkSpeed: app.scai.core.ptp.LinkSpeed get() = session.transport.linkSpeed
 
     override fun liveViewSummary(): String? = liveViewMetrics.summary()
 

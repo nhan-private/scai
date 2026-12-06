@@ -178,6 +178,7 @@ class TracingPtpTransport(private val inner: PtpTransport, private val trace: Pr
     override val description: String get() = inner.description
     override val isOpen: Boolean get() = inner.isOpen
     override val linkInfo: String? get() = inner.linkInfo
+    override val linkSpeed: app.scai.core.ptp.LinkSpeed get() = inner.linkSpeed
 
     override fun transaction(op: Int, params: LongArray, dataOut: ByteArray?, sink: PtpDataSink?, timeoutMs: Int): PtpResponse {
         val start = System.nanoTime()

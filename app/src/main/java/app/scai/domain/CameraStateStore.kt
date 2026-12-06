@@ -1,5 +1,7 @@
 package app.scai.domain
 
+import app.scai.core.camera.CameraProfile
+import app.scai.core.camera.CameraProfiles
 import app.scai.core.camera.CameraProp
 import app.scai.core.camera.CameraSession
 import app.scai.core.camera.CameraStatus
@@ -30,6 +32,9 @@ data class CameraState(
     fun has(c: Capability) = c in capabilities
     fun prop(id: PropId): CameraProp? = properties.firstOrNull { it.id == id }
     fun propByCode(code: String): CameraProp? = properties.firstOrNull { it.code == code }
+
+    /** Capability profile of the connected camera; null when no session is open. */
+    val profile: CameraProfile? get() = session?.let { CameraProfiles.of(it, capabilities, properties) }
 }
 
 /**
@@ -57,6 +62,7 @@ class CameraStateStore(
     val status: StateFlow<CameraStatus> = state.map { it.status }.stateIn(scope, SharingStarted.Eagerly, CameraStatus())
     val properties: StateFlow<List<CameraProp>> = state.map { it.properties }.stateIn(scope, SharingStarted.Eagerly, emptyList())
     val capabilities: StateFlow<Set<Capability>> = state.map { it.capabilities }.stateIn(scope, SharingStarted.Eagerly, emptySet())
+    val profile: StateFlow<CameraProfile?> = state.map { it.profile }.stateIn(scope, SharingStarted.Eagerly, null)
 
     /** The current session, or [NotConnectedException]. */
     fun requireSession(): CameraSession = sessionFlow.value ?: throw NotConnectedException()

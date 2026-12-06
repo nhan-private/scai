@@ -167,6 +167,9 @@ class PtpCardSession(
     override suspend fun touchFocus(x: Float, y: Float) = throw unsupported
     override suspend fun driveFocus(step: Int) = throw unsupported
 
+    override val linkInfo: String? get() = session.transport.linkInfo
+    override val linkSpeed: app.scai.core.ptp.LinkSpeed get() = session.transport.linkSpeed
+
     override suspend fun close() {
         closed = true
         job?.cancel()

@@ -305,6 +305,17 @@ interface CameraSession {
     /** Short link description (e.g. USB speed) for the Info card; null when unknown. */
     val linkInfo: String? get() = null
 
+    /** Structured link class for the capability profile and diagnostics. */
+    val linkSpeed: app.scai.core.ptp.LinkSpeed get() = when {
+        kind == ConnectionKind.USB_STREAMING || kind.isUsb -> app.scai.core.ptp.LinkSpeed.USB_UNKNOWN
+        kind.isWifi -> app.scai.core.ptp.LinkSpeed.WIFI
+        kind == ConnectionKind.BLUETOOTH -> app.scai.core.ptp.LinkSpeed.BLUETOOTH
+        else -> app.scai.core.ptp.LinkSpeed.UNKNOWN
+    }
+
+    /** Protocol level the camera reported at connect (Sony SDIO, e.g. 300); null when not reported. */
+    val protocolLevel: Int? get() = null
+
     /** One-line live-view measurement summary for the Info card; null when not measured. */
     fun liveViewSummary(): String? = null
 }

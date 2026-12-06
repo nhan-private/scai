@@ -49,6 +49,7 @@ class UsbPtpTransport(private val pipes: UsbPipes) : PtpTransport {
 
     override val description: String get() = pipes.description
 
+    override val linkSpeed: LinkSpeed get() = LinkSpeed.fromUsbPacketSize(pipes.inPacketSize)
     override val linkInfo: String get() = "bulk-in max packet ${pipes.inPacketSize} B → ${usbSpeedLabel(pipes.inPacketSize)}"
 
     @Volatile private var open = true

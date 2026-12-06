@@ -63,6 +63,9 @@ interface PtpTransport : Closeable {
     /** Link details for diagnostics (e.g. USB speed derived from the endpoint packet size); null if unknown. */
     val linkInfo: String? get() = null
 
+    /** Structured link class (USB speed / Wi-Fi); [LinkSpeed.UNKNOWN] if the transport cannot tell. */
+    val linkSpeed: LinkSpeed get() = LinkSpeed.UNKNOWN
+
     /**
      * Executes one PTP transaction.
      * @param dataOut payload for a data-out phase, or null
