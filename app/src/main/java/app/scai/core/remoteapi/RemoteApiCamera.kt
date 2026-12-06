@@ -81,7 +81,10 @@ class RemoteApiCamera(
     private var postviewOriginal = false
 
     suspend fun start() = withContext(Dispatchers.IO) {
-        apis = availableApis()
+        // The camera must answer before the session counts as connected: a failure here is thrown,
+        // not swallowed (an unreachable host previously attached as "connected" with no capabilities).
+        apis = parseApiList(client.camera("getAvailableApiList"))
+            ?: throw RemoteApiException(-1, "The camera answered getAvailableApiList without an API list")
         if ("startRecMode" in apis) {
             runCatching { client.camera("startRecMode", timeoutMs = 15_000) }
             for (i in 0 until 20) {
@@ -102,8 +105,10 @@ class RemoteApiCamera(
     }
 
     private fun availableApis(): Set<String> =
-        runCatching { client.camera("getAvailableApiList").optJSONArray(0) }.getOrNull()
-            ?.let { arr -> (0 until arr.length()).map { arr.getString(it) }.toSet() } ?: apis
+        runCatching { parseApiList(client.camera("getAvailableApiList")) }.getOrNull() ?: apis
+
+    private fun parseApiList(result: org.json.JSONArray): Set<String>? =
+        result.optJSONArray(0)?.let { arr -> (0 until arr.length()).map { arr.getString(it) }.toSet() }
 
     private fun recomputeCapabilities() {
         val c = mutableSetOf<Capability>()

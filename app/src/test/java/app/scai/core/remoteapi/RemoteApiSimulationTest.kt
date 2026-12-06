@@ -111,6 +111,16 @@ class RemoteApiSimulationTest {
         }
     }
 
+    /** Phase 05: a camera that never answers must not become a connected session. */
+    @Test fun startFailsWhenTheCameraDoesNotAnswer() {
+        val port = java.net.ServerSocket(0).use { it.localPort } // closed again: nothing listens
+        val cam = RemoteApiCamera(RemoteApiClient("http://127.0.0.1:$port/sony", null), null, RecordingReceiver(), scope)
+        val failure = runCatching { runBlocking { cam.start() } }.exceptionOrNull()
+        assertTrue("start() must throw, got $failure", failure != null)
+        assertTrue(cam.capabilities.value.isEmpty())
+        runBlocking { cam.close() }
+    }
+
     @Test fun parserResynchronisesAfterGarbage() {
         val frame = SimulatedSonyCamera.fakeJpeg(1000)
         val stream = ByteArrayOutputStream().apply {
