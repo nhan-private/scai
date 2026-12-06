@@ -93,6 +93,8 @@ import app.scai.ScaiApplication
 import app.scai.core.ble.BleState
 import app.scai.core.camera.ConnectionKind
 import app.scai.core.compat.CameraDatabase
+import app.scai.core.compat.CompatibilityRegistry
+import app.scai.core.camera.Verification
 import app.scai.core.compat.CameraModel
 import app.scai.core.compat.Support
 import app.scai.core.connection.LinkState
@@ -472,7 +474,7 @@ private fun InfoSection(vm: AppViewModel) {
     val detected = session?.identity?.model?.let { CameraDatabase.find(it) }
     Field(query, { query = it }, t("Search model (e.g. FX30, α7 IV)"), Modifier.fillMaxWidth())
     Spacer(Modifier.height(8.dp))
-    UnavailableNote(t("Capabilities below come from Sony's documentation and protocol research. SCAI 0.4.0 has not yet been verified with physical cameras; treat every entry as expected, not tested."))
+    UnavailableNote(t("Capabilities below come from Sony's documentation and protocol research. SCAI has not yet been verified with physical cameras: every entry is expected, not tested, until a hardware test is recorded."))
     Spacer(Modifier.height(8.dp))
     GlassCard {
         val list = CameraDatabase.models.filter { it.matches(query) }
@@ -509,13 +511,20 @@ private fun ModelDetail(m: CameraModel, onDismiss: () -> Unit) {
                     m.notes.forEach { Text("• " + t(it), style = ScaiType.caption, color = ScaiColors.TextSecondary) }
                     Spacer(Modifier.height(10.dp))
                 }
-                items(CameraDatabase.features(m)) { f ->
+                items(CompatibilityRegistry.Default.features(m)) { f ->
                     Column(Modifier.padding(vertical = 6.dp)) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Text(t(f.feature), style = ScaiType.body, color = ScaiColors.TextPrimary, modifier = Modifier.weight(1f))
-                            StatusPill(t(f.support.label), when (f.support) { Support.FULL -> ScaiColors.Good; Support.PARTIAL -> ScaiColors.Warn; Support.CAMERA -> ScaiColors.TextSecondary; Support.PLATFORM -> ScaiColors.Rec })
+                            // A documented but untested feature never shows the "good" colour (T-CP-4).
+                            when (f.verification) {
+                                Verification.FULL -> StatusPill(t(f.verification.label), ScaiColors.Good)
+                                Verification.PARTIAL -> StatusPill(t(f.verification.label), ScaiColors.Warn)
+                                Verification.NOT_VERIFIED -> StatusPill(t(f.verification.label), ScaiColors.TextSecondary)
+                                Verification.UNSUPPORTED -> StatusPill(t(f.support.label), if (f.support == Support.CAMERA) ScaiColors.TextSecondary else ScaiColors.Rec)
+                            }
                         }
-                        Text(listOf(f.via, t(f.note)).filter { it.isNotBlank() && it != "—" }.joinToString(" · "), style = ScaiType.caption, color = ScaiColors.TextTertiary)
+                        val expected = if (f.verification == Verification.NOT_VERIFIED) t("Documented") + ": " + t(f.support.label) else ""
+                        Text(listOf(expected, f.via, t(f.note)).filter { it.isNotBlank() && it != "—" }.joinToString(" · "), style = ScaiType.caption, color = ScaiColors.TextTertiary)
                     }
                 }
                 item {

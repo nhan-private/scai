@@ -192,8 +192,9 @@ object Vi {
         "Diagnostics" to "Chẩn đoán", "Copy report" to "Sao chép báo cáo", "Export diagnostics" to "Xuất dữ liệu chẩn đoán", "No events yet." to "Chưa có sự kiện.",
         "External camera (UVC) support" to "Hỗ trợ camera ngoài (UVC)", "SCAI recovered from a crash" to "SCAI đã khôi phục sau sự cố",
         "Camera compatibility" to "Tương thích máy ảnh", "Search model (e.g. FX30, α7 IV)" to "Tìm mẫu máy (vd. FX30, α7 IV)",
-        "Capabilities below come from Sony's documentation and protocol research. SCAI 0.4.0 has not yet been verified with physical cameras; treat every entry as expected, not tested." to
-            "Khả năng bên dưới dựa trên tài liệu của Sony và nghiên cứu giao thức. SCAI 0.4.0 chưa được kiểm chứng với máy ảnh thật; mọi mục là dự kiến, chưa kiểm thử.",
+        "Capabilities below come from Sony's documentation and protocol research. SCAI has not yet been verified with physical cameras: every entry is expected, not tested, until a hardware test is recorded." to
+            "Khả năng bên dưới dựa trên tài liệu của Sony và nghiên cứu giao thức. SCAI chưa được kiểm chứng với máy ảnh thật: mọi mục là dự kiến, chưa kiểm thử, cho đến khi có kết quả thử trên phần cứng.",
+        "Not yet verified" to "Chưa kiểm chứng", "Documented" to "Theo tài liệu", "Unsupported" to "Không hỗ trợ",
         "Connected camera" to "Máy ảnh đang kết nối", "%d models in the database" to "%d mẫu máy trong cơ sở dữ liệu", "Connections" to "Kết nối", "Firmware" to "Phần mềm",
         "Fully supported" to "Dùng được", "Partially supported" to "Dùng được một phần", "Unsupported by the camera" to "Máy ảnh không hỗ trợ",
         "Unsupported by Android or the protocol" to "Android hoặc giao thức không hỗ trợ",

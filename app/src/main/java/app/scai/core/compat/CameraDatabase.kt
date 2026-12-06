@@ -1,5 +1,7 @@
 package app.scai.core.compat
 
+import app.scai.core.camera.Verification
+
 /**
  * Sony camera compatibility knowledge base.
  *
@@ -7,8 +9,10 @@ package app.scai.core.compat
  * "Bluetooth Rmt Ctrl"), Sony's Camera Remote API supported-model list (legacy Wi-Fi API),
  * Sony Camera Remote SDK supported-model list, and libgphoto2's Sony PTP support.
  *
- * IMPORTANT: SCAI 0.4.0 has not been verified on physical cameras. Every entry is therefore a
- * documented/expected capability, not a tested one; the UI says so.
+ * IMPORTANT: SCAI has not been verified on physical cameras. [Support] is therefore the
+ * documented/expected support, and every row's [FeatureRow.verification] is
+ * [Verification.NOT_VERIFIED] unless the row is documented as unsupported. Only a recorded hardware
+ * result ([CompatibilityRegistry]) can raise a row to FULL or PARTIAL.
  */
 enum class Family(val label: String) {
     ALPHA_FF("Alpha full-frame"), ALPHA_APSC("Alpha APS-C"), ALPHA_A_MOUNT("Alpha A-mount (SLT/DSLR)"),
@@ -32,7 +36,20 @@ enum class Support(val label: String) {
     PLATFORM("Unsupported by Android or the protocol"),
 }
 
-data class FeatureRow(val feature: String, val support: Support, val via: String, val note: String = "")
+/** Expected support from documentation ([support]) and the verified state ([verification]). */
+data class FeatureRow(
+    val feature: String,
+    val support: Support,
+    val via: String,
+    val note: String = "",
+    val verification: Verification = defaultVerification(support),
+    /** Where [verification] comes from: documentation, or a hardware evidence file. */
+    val source: String = if (verification == Verification.UNSUPPORTED) "Sony documentation / protocol" else "Sony documentation; no hardware test",
+)
+
+/** Documented support never counts as verified: only unsupported rows have a definite state. */
+fun defaultVerification(support: Support): Verification =
+    if (support == Support.CAMERA || support == Support.PLATFORM) Verification.UNSUPPORTED else Verification.NOT_VERIFIED
 
 data class CameraModel(
     val code: String,
@@ -179,7 +196,7 @@ object CameraDatabase {
         rows += FeatureRow("Live view",
             if (has(Conn.USB_PC_REMOTE) || has(Conn.WIFI_REMOTE_API) || has(Conn.WIFI_PTP_IP) || has(Conn.USB_STREAMING)) Support.FULL else Support.CAMERA,
             listOfNotNull("USB".takeIf { has(Conn.USB_PC_REMOTE) }, "Wi-Fi".takeIf { has(Conn.WIFI_REMOTE_API) || has(Conn.WIFI_PTP_IP) }, "USB Streaming".takeIf { has(Conn.USB_STREAMING) }).joinToString(", ").ifEmpty { "—" },
-            "Remote live view is ~VGA–XGA JPEG; USB Streaming gives up to 4K/1080p video")
+            "Remote live view is a JPEG preview whose size and frame rate depend on the camera and are only known once measured; USB Streaming is video without camera control")
         rows += FeatureRow("Monitoring scopes / peaking / zebra / false colour / LUT",
             if (has(Conn.USB_STREAMING) || has(Conn.HDMI)) Support.FULL else if (has(Conn.USB_PC_REMOTE) || has(Conn.WIFI_REMOTE_API)) Support.PARTIAL else Support.CAMERA,
             if (has(Conn.USB_STREAMING)) "USB Streaming / HDMI capture" else "Remote live view",
