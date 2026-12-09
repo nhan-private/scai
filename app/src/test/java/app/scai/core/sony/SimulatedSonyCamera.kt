@@ -133,6 +133,17 @@ class SimulatedSonyCamera(
     @Volatile var liveNotReadyCode = PtpRc.DeviceBusy
     @Volatile private var liveLastFrameAt = 0L
     val liveNotReadyCount = java.util.concurrent.atomic.AtomicInteger(0)
+    /** How an early request (before the next frame is ready) is answered. */
+    enum class LiveEarly { CODE, DUPLICATE, NO_JPEG }
+    @Volatile var liveEarly = LiveEarly.CODE
+    /** Stamp a frame counter into each new live-view JPEG (COM segment) so frames differ like real ones. */
+    @Volatile var liveUniqueFrames = false
+    /** Test hook: send a property-changed event on the event channel every N ms (0 = never). */
+    @Volatile var propertyEventEveryMs = 0L
+    val liveRequests = java.util.concurrent.atomic.AtomicInteger(0)
+    val eventsSent = java.util.concurrent.atomic.AtomicInteger(0)
+    @Volatile private var lastLiveObject: ByteArray? = null
+    @Volatile private var evtOut: OutputStream? = null
     val liveFramesServed = java.util.concurrent.atomic.AtomicInteger(0)
     val propertyPolls = java.util.concurrent.atomic.AtomicInteger(0)
     @Volatile private var running = true
@@ -144,6 +155,17 @@ class SimulatedSonyCamera(
     private val live = CopyOnWriteArrayList<Socket>()
 
     init {
+        thread(isDaemon = true, name = "sim-events") {
+            while (running) {
+                val every = propertyEventEveryMs
+                if (every <= 0) { Thread.sleep(20); continue }
+                Thread.sleep(every)
+                val o = evtOut ?: continue
+                // PTP/IP Event packet: length, type 8, code, transaction id, one parameter.
+                val pkt = ByteBuffer.allocate(18).order(ByteOrder.LITTLE_ENDIAN).putInt(18).putInt(8).putShort(0xC203.toShort()).putInt(0).putInt(SonyCode.Iso).array()
+                runCatching { synchronized(o) { o.write(pkt); o.flush() } }.onSuccess { eventsSent.incrementAndGet() }
+            }
+        }
         thread(isDaemon = true, name = "sim-accept") {
             while (running) {
                 val cmd = runCatching { server.accept() }.getOrNull() ?: break
@@ -177,8 +199,18 @@ class SimulatedSonyCamera(
         val ein = DataInputStream(evt.getInputStream())
         val elen = le32(ein); le32(ein); ein.skipBytes(elen - 8)
         evt.getOutputStream().apply { write(ByteBuffer.allocate(8).order(ByteOrder.LITTLE_ENDIAN).putInt(8).putInt(4).array()); flush() }
+        evtOut = evt.getOutputStream()
         connections++
         serve(cin, cout)
+    }
+
+    /** Sony live-view object: 16-byte header (offset, size, …) followed by the JPEG. */
+    private fun liveObject(jpeg: ByteArray) = PtpWriter().u32(16).u32(jpeg.size.toLong()).u32(0).u32(0).bytes(jpeg).toByteArray()
+
+    /** Inserts a COM segment with the frame number after SOI, so consecutive frames are not byte-identical. */
+    private fun stamp(jpeg: ByteArray, n: Int): ByteArray {
+        val com = byteArrayOf(0xFF.toByte(), 0xFE.toByte(), 0, 6, (n ushr 24).toByte(), (n ushr 16).toByte(), (n ushr 8).toByte(), n.toByte())
+        return jpeg.copyOfRange(0, 2) + com + jpeg.copyOfRange(2, jpeg.size)
     }
 
     /** Simulates the camera vanishing (power off, out of Wi-Fi range): the active link is cut. */
@@ -250,7 +282,24 @@ class SimulatedSonyCamera(
                     sendData(out, tid, f.bytes, chunk = 4096)
                     delivered += f
                 }
-                0xFFFFC002.toInt() -> if (liveNewFrameEveryMs > 0 && System.nanoTime() - liveLastFrameAt < liveNewFrameEveryMs * 1_000_000L) { liveNotReadyCount.incrementAndGet(); return respond(out, tid, liveNotReadyCode) } else liveFramesServed.incrementAndGet().let { liveLastFrameAt = System.nanoTime(); if (liveFrameDelayMs > 0) Thread.sleep(liveFrameDelayMs); sendData(out, tid, PtpWriter().u32(16).u32(liveJpeg.size.toLong()).u32(0).u32(0).bytes(liveJpeg).toByteArray()) }
+                0xFFFFC002.toInt() -> {
+                    liveRequests.incrementAndGet()
+                    if (liveNewFrameEveryMs > 0 && System.nanoTime() - liveLastFrameAt < liveNewFrameEveryMs * 1_000_000L) {
+                        liveNotReadyCount.incrementAndGet()
+                        when (liveEarly) {
+                            LiveEarly.CODE -> return respond(out, tid, liveNotReadyCode)
+                            LiveEarly.DUPLICATE -> sendData(out, tid, lastLiveObject ?: liveObject(liveJpeg))
+                            LiveEarly.NO_JPEG -> sendData(out, tid, liveObject(ByteArray(64)))
+                        }
+                    } else {
+                        val n = liveFramesServed.incrementAndGet()
+                        liveLastFrameAt = System.nanoTime()
+                        if (liveFrameDelayMs > 0) Thread.sleep(liveFrameDelayMs)
+                        val obj = liveObject(if (liveUniqueFrames) stamp(liveJpeg, n) else liveJpeg)
+                        lastLiveObject = obj
+                        sendData(out, tid, obj)
+                    }
+                }
                 else -> return respond(out, tid, PtpRc.InvalidObjectHandle)
             }
             else -> return respond(out, tid, PtpRc.OperationNotSupported)
