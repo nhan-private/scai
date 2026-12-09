@@ -189,6 +189,7 @@ object Vi {
         "The camera shared its Wi-Fi details over Bluetooth." to "Máy ảnh đã gửi thông tin Wi-Fi qua Bluetooth.",
         "Bluetooth can release the shutter, start/stop recording and drive focus/zoom. It cannot carry live view or images; use Wi-Fi or USB for those." to
             "Bluetooth có thể bấm chụp, bắt đầu/dừng quay và điều khiển lấy nét/zoom. Bluetooth không truyền live view hay ảnh; hãy dùng Wi-Fi hoặc USB.",
+        "Could not read the camera's settings. The values shown are the last ones read and may be out of date." to "Không đọc được thông số của máy ảnh. Các giá trị đang hiển thị là lần đọc gần nhất và có thể không còn đúng.",
         "Diagnostics" to "Chẩn đoán", "Copy report" to "Sao chép báo cáo", "Export diagnostics" to "Xuất dữ liệu chẩn đoán", "No events yet." to "Chưa có sự kiện.",
         "External camera (UVC) support" to "Hỗ trợ camera ngoài (UVC)", "SCAI recovered from a crash" to "SCAI đã khôi phục sau sự cố",
         "Camera compatibility" to "Tương thích máy ảnh", "Search model (e.g. FX30, α7 IV)" to "Tìm mẫu máy (vd. FX30, α7 IV)",

@@ -611,6 +611,7 @@ class ConnectionManager(
             appendLine("Status: ${s.status.value}")
             appendLine("Properties (${s.properties.value.size}):")
             s.properties.value.forEach { p -> appendLine("  ${p.code} ${p.label} = ${p.valueLabel}${if (p.writable) "" else " (read-only)"}") }
+            append(app.scai.core.camera.ControlSupport.report(s.properties.value, s.capabilities.value))
             val probe = runCatching { s.diagnostics() }.getOrElse { "diagnostics failed: ${it.message}" }
             if (probe.isNotBlank()) { appendLine("--- camera probe ---"); append(probe); if (!probe.endsWith("\n")) appendLine() }
         }

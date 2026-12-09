@@ -51,7 +51,12 @@ class TestCameraSession(
             properties.update { list -> list.map { if (it.code == code) it.copy(currentKey = key, valueLabel = it.options.first { o -> o.key == key }.label) else it } }
         }
     }
-    override suspend fun stepProperty(id: PropId, code: String, delta: Int) { calls += "step $code $delta" }
+    /** When true, a relative step changes the (numeric) value by [delta]; when false the camera ignores steps. */
+    var stepsApply: Boolean = false
+    override suspend fun stepProperty(id: PropId, code: String, delta: Int) {
+        calls += "step $code $delta"
+        if (stepsApply) properties.update { list -> list.map { if (it.code == code) (it.currentKey.toInt() + delta).toString().let { k -> it.copy(currentKey = k, valueLabel = k) } else it } }
+    }
     override suspend fun halfPress(pressed: Boolean) { calls += "half $pressed" }
     override suspend fun capture() { calls += "capture"; delay(captureDelayMs); captures.incrementAndGet() }
     /** Time the camera takes to accept the burst press (USB/Wi-Fi round trips). */

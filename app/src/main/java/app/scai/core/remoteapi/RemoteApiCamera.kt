@@ -170,12 +170,15 @@ class RemoteApiCamera(
                 val r = client.camera("getEvent", true, version = eventVersion, timeoutMs = 70_000)
                 ingest(r)
                 errors = 0
+                _status.update { it.copy(propertiesStale = false, propertiesReadAtMillis = System.currentTimeMillis()) }
             } catch (_: SocketTimeoutException) {
             } catch (e: RemoteApiException) {
                 // 40402 = "already polling"; 1 = not available now. Back off briefly.
                 delay(500)
             } catch (e: Exception) {
                 if (closed) break
+                // Settings shown are from the last good event; mark them as possibly out of date.
+                _status.update { it.copy(propertiesStale = true) }
                 if (++errors >= 3) {
                     _events.tryEmit(SessionEvent.Disconnected("Lost Wi-Fi connection: ${e.message}"))
                     break

@@ -140,6 +140,14 @@ class SimulatedSonyCamera(
     @Volatile var liveUniqueFrames = false
     /** Test hook: send a property-changed event on the event channel every N ms (0 = never). */
     @Volatile var propertyEventEveryMs = 0L
+    /** ≥ 0: after an accepted SetControlDeviceA, send a property-changed event this many ms later (as bodies do). */
+    @Volatile var eventAfterSetMs = -1L
+    /** The next N SetControlDeviceA requests are answered DeviceBusy without applying the value. */
+    val busySets = java.util.concurrent.atomic.AtomicInteger(0)
+    /** The next N full property reads (0x9209) are answered GeneralError. */
+    val failPropertyReads = java.util.concurrent.atomic.AtomicInteger(0)
+    /** Drop the link as soon as a SetControlDeviceA arrives (disconnection while sending a command). */
+    @Volatile var dropLinkOnSet = false
     val liveRequests = java.util.concurrent.atomic.AtomicInteger(0)
     val eventsSent = java.util.concurrent.atomic.AtomicInteger(0)
     @Volatile private var lastLiveObject: ByteArray? = null
@@ -154,16 +162,20 @@ class SimulatedSonyCamera(
     @Volatile var connections = 0
     private val live = CopyOnWriteArrayList<Socket>()
 
+    /** PTP/IP Event packet (length, type 8, code 0xC203, transaction id, one parameter) on the event channel. */
+    private fun sendPropertyEvent(code: Int) {
+        val o = evtOut ?: return
+        val pkt = ByteBuffer.allocate(18).order(ByteOrder.LITTLE_ENDIAN).putInt(18).putInt(8).putShort(0xC203.toShort()).putInt(0).putInt(code).array()
+        runCatching { synchronized(o) { o.write(pkt); o.flush() } }.onSuccess { eventsSent.incrementAndGet() }
+    }
+
     init {
         thread(isDaemon = true, name = "sim-events") {
             while (running) {
                 val every = propertyEventEveryMs
                 if (every <= 0) { Thread.sleep(20); continue }
                 Thread.sleep(every)
-                val o = evtOut ?: continue
-                // PTP/IP Event packet: length, type 8, code, transaction id, one parameter.
-                val pkt = ByteBuffer.allocate(18).order(ByteOrder.LITTLE_ENDIAN).putInt(18).putInt(8).putShort(0xC203.toShort()).putInt(0).putInt(SonyCode.Iso).array()
-                runCatching { synchronized(o) { o.write(pkt); o.flush() } }.onSuccess { eventsSent.incrementAndGet() }
+                sendPropertyEvent(SonyCode.Iso)
             }
         }
         thread(isDaemon = true, name = "sim-accept") {
@@ -243,12 +255,18 @@ class SimulatedSonyCamera(
             PtpOp.SonyGetSdioExtDeviceInfo -> sendData(out, tid, PtpWriter().u16(if (twoEnumLists) 300 else 200)
                 .u32(4).u16(SonyCode.Iso).u16(SonyCode.ShutterSpeed).u16(SonyCode.FNumber).u16(SonyCode.ObjectInMemory)
                 .u32(3).u16(SonyCode.ShutterButton).u16(SonyCode.AutoFocusButton).u16(SonyCode.MovieButton).toByteArray())
-            PtpOp.SonyGetAllDevicePropData -> { propertyPolls.incrementAndGet(); if (propertyDelayMs > 0) Thread.sleep(propertyDelayMs); sendData(out, tid, allProps()) }
+            PtpOp.SonyGetAllDevicePropData -> { propertyPolls.incrementAndGet()
+                if (failPropertyReads.get() > 0 && failPropertyReads.getAndDecrement() > 0) return respond(out, tid, PtpRc.GeneralError)
+                if (propertyDelayMs > 0) Thread.sleep(propertyDelayMs); sendData(out, tid, allProps()) }
             PtpOp.SonySetControlDeviceA -> {
                 val v = ByteBuffer.wrap(data!!).order(ByteOrder.LITTLE_ENDIAN).let { b -> when (data.size) { 1 -> b.get().toLong(); 2 -> b.short.toLong() and 0xFFFF; else -> b.int.toLong() and 0xFFFFFFFFL } }
+                if (dropLinkOnSet) { dropLink(); return }
                 setCalls += p[0] to v
+                if (busySets.get() > 0 && busySets.getAndDecrement() > 0) return respond(out, tid, PtpRc.DeviceBusy)
                 val rc = applySet(p[0], v)
                 if (rc != PtpRc.OK) return respond(out, tid, rc)
+                val after = eventAfterSetMs
+                if (after >= 0) { val code = p[0]; thread(isDaemon = true) { Thread.sleep(after); sendPropertyEvent(code) } }
             }
             PtpOp.SonySetControlDeviceB -> {
                 props.firstOrNull { it.code == p[0] && it.stepList != null }?.let { pr ->

@@ -71,6 +71,20 @@ class PtpPullSchedulerTest {
         assertEquals(0, s.consecutiveHard)
     }
 
+    /** Phase 07: a frame interval stretched by a property read holding the session lock is not learned. */
+    @Test fun lockWaitsDoNotStretchTheLearnedPeriod() {
+        val s = PtpPullScheduler()
+        var t = 1000L
+        repeat(10) { s.onReply(ReplyClass.FRAME_NEW, ms(t)); t += 33 }
+        val before = s.tcamMs!!
+        // Next frame arrives 133 ms later because the request waited 100 ms for a property read.
+        s.onReply(ReplyClass.FRAME_NEW, ms(t + 100), lockWaitNs = ms(100))
+        assertEquals(before, s.tcamMs!!, 0.001)
+        // An ordinary longer interval (camera slowed down) is still learned.
+        s.onReply(ReplyClass.FRAME_NEW, ms(t + 166), lockWaitNs = ms(1))
+        assertTrue(s.tcamMs!! > before)
+    }
+
     @Test fun longPausesDoNotCorruptThePeriod() {
         val s = PtpPullScheduler()
         s.onReply(ReplyClass.FRAME_NEW, ms(1000))

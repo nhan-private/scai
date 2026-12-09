@@ -29,6 +29,7 @@ import app.scai.core.ptp.PtpException
 import app.scai.core.ptp.PtpOp
 import app.scai.core.ptp.PtpPropDesc
 import app.scai.core.ptp.PtpRc
+import app.scai.core.ptp.PtpResponse
 import app.scai.core.ptp.PtpReader
 import app.scai.core.ptp.PtpSession
 import app.scai.core.ptp.PtpType
@@ -109,8 +110,16 @@ class SonyPtpCamera(
     /** Number of live-view streams currently running (property refreshes are coalesced meanwhile). */
     private val liveStreams = java.util.concurrent.atomic.AtomicInteger(0)
 
+    /** When the newest refresh request was raised (System.nanoTime). */
+    @Volatile private var refreshRequestedNs = 0L
+    /** Start time of the newest property read that completed successfully. */
+    @Volatile private var lastReadStartNs = 0L
+    /** Setting changes from SCAI between their request and their read-back. */
+    private val settingsInFlight = java.util.concurrent.atomic.AtomicInteger(0)
+
     private fun requestRefresh(urgent: Boolean) {
         if (urgent) urgentRefresh.set(true)
+        refreshRequestedNs = System.nanoTime()
         refreshSignal.trySend(Unit)
     }
     private val objectSignal = Channel<Unit>(Channel.CONFLATED)
@@ -183,7 +192,16 @@ class SonyPtpCamera(
     // ---------------------------------------------------------------- properties
 
     private suspend fun refreshProperties() {
-        val data = session.exclusive { txData(PtpOp.SonyGetAllDevicePropData, timeoutMs = 5000) }
+        val started = System.nanoTime()
+        val data = try {
+            session.exclusive { txData(PtpOp.SonyGetAllDevicePropData, timeoutMs = 5000) }
+        } catch (e: Exception) {
+            // The values on screen are the last ones read; say so instead of showing them as current.
+            _status.update { it.copy(propertiesStale = true) }
+            throw e
+        }
+        lastReadStartNs = started
+        _status.update { it.copy(propertiesStale = false, propertiesReadAtMillis = System.currentTimeMillis()) }
         descs = SonyPropParser.parseAll(data, preferTwoLists = protocolVersion >= 300)
         publishProperties()
     }
@@ -292,28 +310,52 @@ class SonyPtpCamera(
         val c = codeOf(code)
         val d = descs[c] ?: throw UnsupportedByCameraException("Camera does not report ${SonyCode.name(c)}")
         val value = SonyFormat.parseKey(key, d.dataType)
-        setRaw(c, value, d.dataType)
-        delay(80)
-        refreshProperties()
+        settingsInFlight.incrementAndGet()
+        try {
+            setRaw(c, value, d.dataType)
+            delay(80)
+            refreshProperties()
+        } finally { settingsInFlight.decrementAndGet() }
     }
 
     private suspend fun setRaw(code: Int, value: PtpValue, type: Int) {
         val payload = PtpWriter().value(value, type).toByteArray()
-        val r = session.exclusive { tx(PtpOp.SonySetControlDeviceA, code.toLong(), dataOut = payload) }
+        val r = busyRetry { tx(PtpOp.SonySetControlDeviceA, code.toLong(), dataOut = payload) }
         if (!r.ok) throw PtpException("Camera refused ${SonyCode.name(code)}: ${PtpRc.name(r.code)}", r.code)
+    }
+
+    /** Setting changes answered DeviceBusy and retried (diagnostics). */
+    @Volatile var busyRetries = 0L; private set
+
+    /**
+     * Runs a setting change; when the camera answers DeviceBusy (still applying an earlier change),
+     * retries at most [BUSY_RETRIES] times, [BUSY_RETRY_MS] × attempt apart. The session lock is
+     * released between attempts, so live view keeps running. Any other answer is returned as is.
+     */
+    private suspend fun busyRetry(block: PtpSession.() -> PtpResponse): PtpResponse {
+        var attempt = 0
+        while (true) {
+            val r = session.exclusive { block() }
+            if (r.code != PtpRc.DeviceBusy || attempt >= BUSY_RETRIES) return r
+            attempt++; busyRetries++
+            delay(BUSY_RETRY_MS * attempt)
+        }
     }
 
     /** Relative change for bodies that only accept +1/-1 steps (form = none). */
     override suspend fun stepProperty(id: PropId, code: String, delta: Int) {
         val c = codeOf(code)
         val steps = kotlin.math.abs(delta).coerceAtMost(30)
-        repeat(steps) {
-            val b = PtpWriter().u8(if (delta > 0) 0x01 else 0xFF).toByteArray()
-            val r = session.exclusive { tx(PtpOp.SonySetControlDeviceB, c.toLong(), dataOut = b) }
-            if (!r.ok) throw PtpException("Camera refused step on ${SonyCode.name(c)}: ${PtpRc.name(r.code)}", r.code)
-            delay(60)
-        }
-        refreshProperties()
+        settingsInFlight.incrementAndGet()
+        try {
+            repeat(steps) {
+                val b = PtpWriter().u8(if (delta > 0) 0x01 else 0xFF).toByteArray()
+                val r = busyRetry { tx(PtpOp.SonySetControlDeviceB, c.toLong(), dataOut = b) }
+                if (!r.ok) throw PtpException("Camera refused step on ${SonyCode.name(c)}: ${PtpRc.name(r.code)}", r.code)
+                delay(60)
+            }
+            refreshProperties()
+        } finally { settingsInFlight.decrementAndGet() }
     }
 
     private fun PtpSession.button(code: Int, value: Int) {
@@ -622,7 +664,7 @@ class SonyPtpCamera(
                 }
             }
             val now = System.nanoTime()
-            wait = scheduler.onReply(cls, now)
+            wait = scheduler.onReply(cls, now, lockWaitNs = locked - asked)
             liveViewMetrics.reply(cls, scheduler.tcamMs)
             when (cls) {
                 ReplyClass.FRAME_NEW -> {
@@ -675,7 +717,7 @@ class SonyPtpCamera(
         var lastReadMs = 0L
         while (scope.isActive && !closed) {
             val interval = if (liveStreams.get() > 0) maxOf(pollIntervalMs(), LIVE_BACKUP_POLL_MS) else pollIntervalMs()
-            withTimeoutOrNull(interval) { refreshSignal.receive() }
+            val signalled = withTimeoutOrNull(interval) { refreshSignal.receive() } != null
             if (closed) break
             if (liveStreams.get() > 0 && !urgentRefresh.getAndSet(false) && lastRefreshEndNs != 0L) {
                 val gapMs = maxOf(LIVE_MIN_REFRESH_GAP_MS, 3 * lastReadMs)
@@ -689,6 +731,17 @@ class SonyPtpCamera(
                 }
             } else urgentRefresh.set(false)
             if (closed) break
+            // A camera event (e.g. the one that follows SCAI's own setting change) needs no extra read
+            // when a read that started after the event has completed meanwhile: that read saw the change.
+            if (signalled) {
+                // SCAI's own change is being applied: its read-back follows within ~0.1–0.3 s.
+                var waited = 0
+                while (settingsInFlight.get() > 0 && waited < 1000 && !closed) { delay(10); waited += 10 }
+            }
+            if (signalled && lastReadStartNs > refreshRequestedNs) {
+                liveViewMetrics.propertyRefreshDeferred()
+                continue
+            }
             try {
                 if (!captureInProgress) {
                     val t0 = System.nanoTime()
@@ -774,6 +827,7 @@ class SonyPtpCamera(
         val t = session.transport
         appendLine("Transport: ${t.description}")
         t.linkInfo?.let { appendLine("Link: $it") }
+        appendLine("Setting changes: DeviceBusy retries $busyRetries; property reads stale ${_status.value.propertiesStale}")
         val di = runCatching { session.deviceInfo }.getOrNull()
         if (di != null) {
             appendLine("DeviceInfo: PTP ${di.standardVersion / 100.0} · vendor ext 0x%08X v%d \"%s\" · functional mode %d"
@@ -812,6 +866,9 @@ class SonyPtpCamera(
         const val POLL_BACKGROUND_MS = 2500L
         /** Backup property poll while live view runs (events drive refreshes in between). [EST] */
         const val LIVE_BACKUP_POLL_MS = 2000L
+        /** DeviceBusy retries for a setting change (bounded: at most 0.6 s of waiting) [EST]. */
+        const val BUSY_RETRIES = 3
+        const val BUSY_RETRY_MS = 100L
         /** Minimum gap between event-driven property refreshes while live view runs. [EST] */
         const val LIVE_MIN_REFRESH_GAP_MS = 300L
         private const val CAPTURE_TIMEOUT_MS = 35_000L

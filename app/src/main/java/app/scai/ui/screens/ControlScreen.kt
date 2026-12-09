@@ -137,6 +137,7 @@ fun ControlScreen(vm: AppViewModel, contentPadding: Modifier) {
             item(span = { GridItemSpan(maxLineSpan) }) {
                 Column(Modifier.windowInsetsPadding(WindowInsets.statusBars)) {
                     ControlHeader(vm)
+                    StaleSettingsNote(vm)
                     Spacer(Modifier.height(10.dp))
                     GlassSegmented(tabs, filter, { filter = it }, Modifier.fillMaxWidth())
                 }
@@ -165,6 +166,15 @@ fun ControlScreen(vm: AppViewModel, contentPadding: Modifier) {
         OptionPicker(t(p.label), p.options.map { it.key to it.label }, p.currentKey,
             onPick = { k -> vm.setProperty(p, k); picking = null }, onDismiss = { picking = null })
     }
+}
+
+/** Shown only while the camera's settings could not be read: the values are the last ones read. */
+@Composable
+private fun StaleSettingsNote(vm: AppViewModel) {
+    val status by vm.status.collectAsState()
+    if (!status.propertiesStale) return
+    UnavailableNote(t("Could not read the camera's settings. The values shown are the last ones read and may be out of date."),
+        Modifier.padding(top = 10.dp))
 }
 
 @Composable

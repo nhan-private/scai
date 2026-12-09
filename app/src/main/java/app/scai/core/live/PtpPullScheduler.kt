@@ -82,17 +82,27 @@ class PtpPullScheduler {
     private var waitMs = MIN_WAIT_MS
     private var emptiesSinceNew = 0
     private var startNs = 0L
+    /** Time requests waited for the session lock (other commands) since the last new frame. */
+    private var lockWaitSinceNewNs = 0L
 
-    /** Delay in ms before the next request, after a reply of class [c] received at [nowNs]. */
-    fun onReply(c: ReplyClass, nowNs: Long): Long {
+    /**
+     * Delay in ms before the next request, after a reply of class [c] received at [nowNs].
+     * [lockWaitNs] is how long this request waited for the session lock (a property read or a user
+     * command): an interval stretched by such waits says nothing about the camera's frame rate and is
+     * not learned (otherwise every slow property read made live view slower for a while).
+     */
+    fun onReply(c: ReplyClass, nowNs: Long, lockWaitNs: Long = 0L): Long {
         if (startNs == 0L) startNs = nowNs
+        lockWaitSinceNewNs += lockWaitNs.coerceAtLeast(0L)
         return when (c) {
             ReplyClass.FRAME_NEW -> {
                 if (lastNewNs != 0L) {
-                    val iv = (nowNs - lastNewNs) / 1e6
-                    if (iv in 0.5..MAX_PERIOD_MS) tcamMs = tcamMs?.let { it * (1 - ALPHA) + iv * ALPHA } ?: iv
+                    val ivNs = nowNs - lastNewNs
+                    val iv = ivNs / 1e6
+                    val stretched = lockWaitSinceNewNs > ivNs * MAX_LOCK_SHARE
+                    if (iv in 0.5..MAX_PERIOD_MS && !stretched) tcamMs = tcamMs?.let { it * (1 - ALPHA) + iv * ALPHA } ?: iv
                 }
-                lastNewNs = nowNs; waitMs = MIN_WAIT_MS; emptiesSinceNew = 0; consecutiveHard = 0
+                lastNewNs = nowNs; waitMs = MIN_WAIT_MS; emptiesSinceNew = 0; consecutiveHard = 0; lockWaitSinceNewNs = 0L
                 0L
             }
             ReplyClass.HARD -> {
@@ -135,5 +145,7 @@ class PtpPullScheduler {
         private const val ALPHA = 0.2
         private const val DUE_FRACTION = 0.95
         private const val MAX_PERIOD_MS = 1_000.0
+        /** Intervals in which more than this share was spent waiting for the lock are not learned [EST]. */
+        private const val MAX_LOCK_SHARE = 0.25
     }
 }

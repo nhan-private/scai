@@ -104,7 +104,16 @@ class CameraControlsController(
         tracked(p) {
             val s = store.requireCapability(Capability.PROPERTY_CONTROL, "Camera settings")
             if (!p.writable) throw UnsupportedByCameraException("${p.label} cannot be changed right now")
+            val before = store.state.value.propByCode(p.code)?.currentKey ?: p.currentKey
             s.stepProperty(p.id, p.code, delta)
+            // Same rule as absolute changes: success only when the camera reports a different value.
+            val moved = withTimeoutOrNull(verifyTimeoutMs) {
+                store.properties.first { list -> list.firstOrNull { it.code == p.code }?.let { it.currentKey != before } ?: false }
+            }
+            if (moved == null) {
+                if (store.status.value.propertiesStale) throw NotAppliedException(CANNOT_CONFIRM)
+                throw NotAppliedException("The camera kept ${p.valueLabel} (no further step in that direction, or the change was not accepted)")
+            }
         }
     }
 
@@ -151,11 +160,15 @@ class CameraControlsController(
             store.properties.first { list -> list.firstOrNull { it.code == p.code }?.currentKey == key }
         }
         if (applied == null) {
+            if (store.status.value.propertiesStale) throw NotAppliedException(CANNOT_CONFIRM)
             val now = store.state.value.propByCode(p.code)
             val wanted = p.options.firstOrNull { it.key == key }?.label ?: key
             throw NotAppliedException("The camera kept ${now?.valueLabel ?: "its previous value"} instead of $wanted")
         }
     }
 
-    private companion object { const val TAG = "Controls" }
+    private companion object {
+        const val TAG = "Controls"
+        const val CANNOT_CONFIRM = "The camera's settings could not be read back, so the change is not confirmed. Check the value on the camera."
+    }
 }
