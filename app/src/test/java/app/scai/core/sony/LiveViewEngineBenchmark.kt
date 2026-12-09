@@ -138,13 +138,15 @@ class LiveViewEngineBenchmark {
                 val served = (sim.liveFramesServed.get() - served0) / dt; val reqs = (sim.liveRequests.get() - req0) / dt
                 val polls = (sim.propertyPolls.get() - polls0) / dt
                 val loop = cam.liveViewSummary() ?: "-"
+                val lc = cam.liveViewCounters()
                 job.cancel(); watch.cancel()
                 runBlocking { cam.close() }
                 val recv = (c1.received - c0.received) / dt; val shown = (c1.displayed - c0.displayed) / dt
                 val cpu = (u1.first - u0.first) / 1e9 / dt * 100; val alloc = (u1.second - u0.second) / 1e6 / dt
-                return "%-4s served %6.1f/s · requests %7.1f/s · received %6.1f/s · displayed %6.1f/s · drop %3.0f%% · latency p50 %5.1f p95 %5.1f ms · client CPU %4.0f%% · alloc %6.1f MB/s · GC %d (%d ms) · polls %.1f/s · bitmaps %d\n       %s"
+                return "%-4s served %6.1f/s · requests %7.1f/s · received %6.1f/s · displayed %6.1f/s · drop %3.0f%% · latency p50 %5.1f p95 %5.1f ms · client CPU %4.0f%% · alloc %6.1f MB/s · GC %d (%d ms) · polls %.1f/s · bitmaps %d\n       %s\n       buffers: receive allocated %d / reused %d · mailbox drops %d · scopes run %d / skipped %d (last %.1f ms)"
                     .format(sc.id, served, reqs, recv, shown, if (recv > 0) 100 * (1 - shown / recv) else 0.0, pct(latencies, 0.5), pct(latencies, 0.95),
-                        cpu, alloc, g1.first - g0.first, g1.second - g0.second, polls, c1.bitmapAllocations, loop)
+                        cpu, alloc, g1.first - g0.first, g1.second - g0.second, polls, c1.bitmapAllocations, loop,
+                        lc?.receiveBuffersAllocated ?: 0, lc?.receiveBuffersReused ?: 0, c1.mailboxDrops, c1.scopeRuns, c1.scopeSkips, c1.lastScopeMillis)
             } finally { scope.cancel() }
         }
     }

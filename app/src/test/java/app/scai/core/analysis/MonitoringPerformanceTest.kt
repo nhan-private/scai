@@ -69,6 +69,25 @@ class MonitoringPerformanceTest {
         assertTrue(report, everything < 250.0)
     }
 
+    /** T-LV-6 (analysis part): with every tool on, a steady-state frame allocates (almost) nothing. */
+    @Test fun analysisDoesNotAllocatePerFrame() {
+        val bean = runCatching { Class.forName("java.lang.management.ManagementFactory").getMethod("getThreadMXBean").invoke(null) }.getOrNull()
+        val m = runCatching { Class.forName("com.sun.management.ThreadMXBean").getMethod("getThreadAllocatedBytes", Long::class.javaPrimitiveType) }.getOrNull()
+        org.junit.Assume.assumeTrue("per-thread allocation counter unavailable on this JVM", bean != null && m != null)
+        fun allocated() = m!!.invoke(bean, Thread.currentThread().id) as Long
+        val px = natural(); val n = w * h
+        val ov = IntArray(n); val fc = IntArray(n)
+        val analyzer = FrameAnalyzer()
+        val all = MonitorSettings(tools = 7, scopes = 7, rgbHistogram = true, exposureMeter = true)
+        repeat(5) { analyzer.analyze(px, w, h, all, ov, fc) }
+        val a0 = allocated()
+        repeat(20) { analyzer.analyze(px, w, h, all, ov, fc) }
+        val perFrameKb = (allocated() - a0) / 20 / 1024.0
+        println("Analysis allocation, all tools, ${w}×${h}: %.1f KB per frame".format(perFrameKb))
+        // Was ~2,400 KB per frame before Phase 06 (vectorscope allocated a Pair per pixel).
+        assertTrue("allocated $perFrameKb KB per frame", perFrameKb < 16.0)
+    }
+
     private fun jpegRoundTrip(px: IntArray, width: Int, height: Int, quality: Int): IntArray {
         val bmp = Bitmap.createBitmap(px, width, height, Bitmap.Config.ARGB_8888)
         val jpg = ByteArrayOutputStream().also { bmp.compress(Bitmap.CompressFormat.JPEG, quality, it) }.toByteArray()

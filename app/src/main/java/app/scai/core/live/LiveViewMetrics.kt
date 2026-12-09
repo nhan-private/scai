@@ -54,6 +54,9 @@ class LiveViewMetrics {
     private var pacingWaitTotalMicros = 0L
     private val replies = LongArray(ReplyClass.entries.size)
     private var tcamMs: Double? = null
+    private var propertyReads = 0L
+    private var propertyReadMicros = 0L
+    private var propertyDeferred = 0L
     private val requestStats = RollingStats()
     private val lockWaitStats = RollingStats()
 
@@ -62,6 +65,7 @@ class LiveViewMetrics {
         lockWaitTotalMicros = 0; lockWaitMaxMicros = 0; requestTotalMicros = 0; bytesTotal = 0; bytesMin = Long.MAX_VALUE; bytesMax = 0
         firstSize = null; lastSize = null; lastSizeCheckFrame = -1
         retryWaitTotalMicros = 0; pacingWaitTotalMicros = 0; replies.fill(0); tcamMs = null
+        propertyReads = 0; propertyReadMicros = 0; propertyDeferred = 0; pool = null
         requestStats.reset(); lockWaitStats.reset()
     }
 
@@ -80,6 +84,17 @@ class LiveViewMetrics {
     /** Time spent holding to the minimum request spacing (not a retry). */
     @Synchronized fun pacingWait(micros: Long) { pacingWaitTotalMicros += micros }
 
+    @Volatile private var pool: FrameBufferPool? = null
+
+    /** The receive-buffer pool of the running stream (its counters appear in [counters]). */
+    fun attachPool(p: FrameBufferPool) { pool = p }
+
+    /** A full property-table read made while live view was running. */
+    @Synchronized fun propertyRead(micros: Long) { propertyReads++; propertyReadMicros += micros }
+
+    /** An event-driven property refresh that was held back to keep live view flowing. */
+    @Synchronized fun propertyRefreshDeferred() { propertyDeferred++ }
+
     /** One classified reply; [tcamMs] is the scheduler's current frame-period estimate. */
     @Synchronized fun reply(c: ReplyClass, tcamMs: Double?) { replies[c.ordinal]++; this.tcamMs = tcamMs }
 
@@ -96,6 +111,8 @@ class LiveViewMetrics {
             frameWidth = size?.first ?: 0, frameHeight = size?.second ?: 0,
             replies = ReplyClass.entries.associateWith { replies[it.ordinal] }.filterValues { it > 0 },
             pacingWaitTotalMicros = pacingWaitTotalMicros, framePeriodMs = tcamMs,
+            propertyReads = propertyReads, propertyReadTotalMicros = propertyReadMicros, propertyRefreshesDeferred = propertyDeferred,
+            receiveBuffersAllocated = pool?.allocated ?: 0, receiveBuffersReused = pool?.reused ?: 0,
         )
     }
 
@@ -137,6 +154,7 @@ class LiveViewMetrics {
                 requestStats.percentile(50.0) ?: "?", requestStats.percentile(95.0) ?: "?", retryWaitTotalMicros / 1000))
         if (replies.any { it > 0 }) appendLine("  reply classes: " + ReplyClass.entries.filter { replies[it.ordinal] > 0 }.joinToString(" · ") { "${it.name} ${replies[it.ordinal]}" } +
             (tcamMs?.let { " · learned frame period %.1f ms".format(it) } ?: "") + " · pacing wait total %d ms".format(pacingWaitTotalMicros / 1000))
+        if (propertyReads > 0) appendLine("  property-table reads during live view %d (total %d ms) · coalesced %d".format(propertyReads, propertyReadMicros / 1000, propertyDeferred))
         if (frames > 0) appendLine("  object bytes min/mean/max %d/%d/%d · JPEG size first %s, latest %s"
             .format(bytesMin, bytesTotal / (frames + nonJpeg), bytesMax, firstSize?.let { "${it.first}×${it.second}" } ?: "?", lastSize?.let { "${it.first}×${it.second}" } ?: "?"))
     }

@@ -588,8 +588,10 @@ private fun InfoBar(
 
 @Composable
 private fun EvReadout(frameState: State<MonitorFrame?>) {
-    val ev = frameState.value?.scopes?.evOffset ?: return
-    Text("%+.1f EV".format(ev), style = ScaiType.mono, color = if (kotlin.math.abs(ev) < 0.7) ScaiColors.Good else ScaiColors.Warn)
+    // Recompose only when the shown value (0.1 EV steps) changes, not on every frame.
+    val ev by remember { derivedStateOf { frameState.value?.scopes?.evOffset?.let { kotlin.math.round(it * 10) / 10 } } }
+    val e = ev ?: return
+    Text("%+.1f EV".format(e), style = ScaiType.mono, color = if (kotlin.math.abs(e) < 0.7) ScaiColors.Good else ScaiColors.Warn)
 }
 
 @Composable
@@ -597,7 +599,9 @@ private fun ScopesDock(frameState: State<MonitorFrame?>, m: MonitorSettings, vm:
     val audio by vm.graph.audio.levels.collectAsState()
     val any = m.histogram || m.waveform || m.vectorscope || m.exposureMeter || m.audioMeters
     if (!any) return
-    val scopes = frameState.value?.scopes // scopes update with every analysed frame
+    // Recompose when a new scope analysis arrives, not on every frame (frames reuse the newest scopes).
+    val scopesState = remember { derivedStateOf { frameState.value?.scopes } }
+    val scopes = scopesState.value
     Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.Bottom) {
         if (m.histogram && scopes?.hasLumaHistogram == true) ScopePanel(t("Histogram")) { Histogram(scopes, rgb = false) }
         if (m.rgbHistogram && scopes?.hasRgbHistogram == true) ScopePanel(t("RGB Histogram")) { Histogram(scopes, rgb = true) }

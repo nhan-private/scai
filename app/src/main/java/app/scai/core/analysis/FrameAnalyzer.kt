@@ -58,26 +58,30 @@ class FrameAnalyzer {
      * @param px pixels to measure (camera signal or displayed image, see MonitorSettings.scopesSource)
      * @param overlay output ARGB overlay (zebra + peaking), same size as [px]; may be null
      * @param falseColorOut output false-colour image, same size as [px]; may be null
-     * @return scope data, or null when no scope or meter is enabled
+     * @param overlays run the per-pixel display effects (zebra, peaking, false colour)
+     * @param scopes run the scopes and meters (histograms, waveform, vectorscope, exposure)
+     * @return scope data, or null when no scope or meter is enabled (or [scopes] is false)
      */
-    fun analyze(px: IntArray, w: Int, h: Int, s: MonitorSettings, overlay: IntArray?, falseColorOut: IntArray?): ScopeData? {
+    fun analyze(
+        px: IntArray, w: Int, h: Int, s: MonitorSettings, overlay: IntArray?, falseColorOut: IntArray?,
+        overlays: Boolean = true, scopes: Boolean = true,
+    ): ScopeData? {
         val n = w * h
         frame++
-        val needLuma = s.histogram || s.exposureMeter || s.waveform || s.zebra || s.peaking || s.falseColor
+        val needLuma = (scopes && (s.histogram || s.exposureMeter || s.waveform)) || (overlays && (s.zebra || s.peaking || s.falseColor))
         if (needLuma) {
             if (luma.size < n) { luma = IntArray(n); allocations.incrementAndGet() }
             LumaPlane.compute(px, n, luma)
         }
         // Overlays: zebra writes every pixel; otherwise clear, then peaking draws on top.
-        if (overlay != null && (s.zebra || s.peaking)) {
+        if (overlays && overlay != null && (s.zebra || s.peaking)) {
             if (s.zebra) ZebraTool.render(luma, w, h, s.zebraLevel, s.zebraLowLevel, ((frame / 2) % 8).toInt(), overlay)
             else overlay.fill(0, 0, n)
             if (s.peaking) PeakingTool.render(luma, w, h, s.peakingSensitivity, s.peakingColor, overlay)
         }
-        if (s.falseColor && falseColorOut != null) FalseColorTool.render(luma, n, falseColorOut)
+        if (overlays && s.falseColor && falseColorOut != null) FalseColorTool.render(luma, n, falseColorOut)
 
-        val anyScope = s.histogram || s.rgbHistogram || s.waveform || s.vectorscope || s.exposureMeter
-        if (!anyScope) return null
+        if (!scopes || !wantsScopes(s)) return null
         slotIndex = (slotIndex + 1) % slots.size
         val slot = slots[slotIndex]
         val lumaHist = s.histogram || s.exposureMeter
@@ -99,6 +103,12 @@ class FrameAnalyzer {
 
     companion object {
         const val WAVEFORM_MAX_WIDTH = 360
+
+        /** True when any scope or meter is switched on. */
+        fun wantsScopes(s: MonitorSettings) = s.histogram || s.rgbHistogram || s.waveform || s.vectorscope || s.exposureMeter
+
+        /** True when any per-pixel display effect is switched on. */
+        fun wantsOverlays(s: MonitorSettings) = s.zebra || s.peaking || s.falseColor
 
         /** False-colour mapping of a luma value (see [FalseColorTool.bands]). */
         fun falseColor(l: Int): Int = FalseColorTool.color(l)

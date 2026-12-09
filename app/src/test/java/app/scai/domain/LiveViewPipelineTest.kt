@@ -154,6 +154,26 @@ class LiveViewPipelineTest {
         assertNull(controller.status.value.message)
     }
 
+    /** T-LV-9: interruptions spread over a long session never use up the retry budget. */
+    @Test fun recoveredStreamsStartAFreshRetryBudget() {
+        val bytes = jpeg()
+        val calls = AtomicInteger()
+        val interruptions = LiveViewController.MAX_ATTEMPTS + 2
+        connect(TestCameraSession(setOf(Capability.LIVE_VIEW), liveFrames = {
+            val n = calls.incrementAndGet()
+            flow {
+                // Each stream runs healthily for a while, then the link drops (cable wiggle, Wi-Fi blip).
+                repeat(15) { emit(LiveFrame(bytes, 0, bytes.size, System.nanoTime())); delay(10) }
+                if (n <= interruptions) throw java.io.IOException("USB read timed out or failed")
+                while (true) { emit(LiveFrame(bytes, 0, bytes.size, System.nanoTime())); delay(30) }
+            }
+        }))
+        controller.acquire()
+        waitFor(30_000) { calls.get() > interruptions && controller.status.value.phase == LiveViewPhase.LIVE }
+        assertTrue("never failed", controller.status.value.phase != LiveViewPhase.FAILED)
+        assertEquals("each interruption is a first attempt", 1, controller.status.value.recoveryAttempt)
+    }
+
     @Test fun permanentFailureEndsInFailedWithRetry() {
         val calls = AtomicInteger()
         connect(TestCameraSession(setOf(Capability.LIVE_VIEW), liveFrames = {

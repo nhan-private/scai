@@ -17,6 +17,7 @@ import app.scai.core.camera.PropOption
 import app.scai.core.camera.SessionEvent
 import app.scai.core.camera.TransferOrigin
 import app.scai.core.camera.UnsupportedByCameraException
+import app.scai.core.live.FrameBufferPool
 import app.scai.core.live.FrameFingerprint
 import app.scai.core.live.LiveViewMetrics
 import app.scai.core.live.PtpPullScheduler
@@ -103,6 +104,15 @@ class SonyPtpCamera(
     private var movieTracker = MovieStateTracker()
     @Volatile private var unknownChangeReported = false
     private val refreshSignal = Channel<Unit>(Channel.CONFLATED)
+    /** Set by user actions (half-press, record) whose result should not wait for coalescing. */
+    private val urgentRefresh = java.util.concurrent.atomic.AtomicBoolean(false)
+    /** Number of live-view streams currently running (property refreshes are coalesced meanwhile). */
+    private val liveStreams = java.util.concurrent.atomic.AtomicInteger(0)
+
+    private fun requestRefresh(urgent: Boolean) {
+        if (urgent) urgentRefresh.set(true)
+        refreshSignal.trySend(Unit)
+    }
     private val objectSignal = Channel<Unit>(Channel.CONFLATED)
     private val drainMutex = Mutex()
     private var jobs = mutableListOf<Job>()
@@ -316,7 +326,7 @@ class SonyPtpCamera(
     override suspend fun halfPress(pressed: Boolean) {
         session.exclusive { button(SonyCode.AutoFocusButton, if (pressed) 2 else 1) }
         if (pressed) _status.update { it.copy(focus = FocusState.FOCUSING) }
-        refreshSignal.trySend(Unit)
+        requestRefresh(urgent = true)
     }
 
     /** Best-effort release of shutter and AF, so a failed command never leaves the shutter pressed. */
@@ -496,7 +506,7 @@ class SonyPtpCamera(
         session.exclusive { button(SonyCode.MovieButton, 2) }
         _status.update { it.copy(recording = true, recordingConfirmed = false, recordingIssue = null, recordingSinceMillis = System.currentTimeMillis()) }
         _events.tryEmit(SessionEvent.RecordingChanged(true))
-        refreshSignal.trySend(Unit)
+        requestRefresh(urgent = true)
     }
 
     override suspend fun stopRecording() {
@@ -507,7 +517,7 @@ class SonyPtpCamera(
         _status.update { it.copy(recording = false, recordingConfirmed = false, recordingIssue = null, recordingSinceMillis = null) }
         _events.tryEmit(SessionEvent.RecordingChanged(false))
         _events.tryEmit(SessionEvent.Message(MOVIE_TRANSFER_NOTE))
-        refreshSignal.trySend(Unit)
+        requestRefresh(urgent = true)
     }
 
     override suspend fun touchFocus(x: Float, y: Float) {
@@ -560,8 +570,12 @@ class SonyPtpCamera(
         var lastFingerprint = 0L
         var lastEmitNs = 0L
         var lastRequestNs = 0L
+        // Receive buffers are reused across frames; the pipeline releases each after decoding it.
+        val pool = FrameBufferPool()
         liveViewMetrics.reset()
-        while (coroutineContext.isActive && !closed) {
+        liveViewMetrics.attachPool(pool)
+        liveStreams.incrementAndGet()
+        try { while (coroutineContext.isActive && !closed) {
             // Minimum spacing between request starts (≤ 200 requests/s), measured separately from retries.
             if (lastRequestNs != 0L) {
                 val early = PtpPullScheduler.MIN_INTERVAL_NS - (System.nanoTime() - lastRequestNs)
@@ -571,7 +585,11 @@ class SonyPtpCamera(
                     liveViewMetrics.pacingWait((System.nanoTime() - w0) / 1000)
                 }
             }
-            val sink = ByteArraySink()
+            val sink = pool.acquire()
+            // Ownership: this loop releases the lease unless it handed the frame on with emit().
+            var handedOn = false
+            var wait = 0L
+            try {
             val asked = System.nanoTime()
             lastRequestNs = asked
             var locked = 0L
@@ -593,10 +611,10 @@ class SonyPtpCamera(
                 resp == null -> { liveViewMetrics.exception(); ReplyClass.HARD }
                 !resp.ok -> { liveViewMetrics.notOk(resp.code); ReplyClass.ofCode(resp.code) }
                 else -> {
-                    val b = sink.bytes(); bytes = b
-                    range = JpegLocator.locate(b)
+                    val b = sink.bytes; bytes = b
+                    range = JpegLocator.locate(b, sink.length)
                     val rg = range
-                    if (rg == null) { liveViewMetrics.noJpeg(b.size); ReplyClass.NO_JPEG }
+                    if (rg == null) { liveViewMetrics.noJpeg(sink.length); ReplyClass.NO_JPEG }
                     else {
                         fingerprint = FrameFingerprint.of(b, rg.first, rg.last - rg.first + 1)
                         if (fingerprint == lastFingerprint) ReplyClass.FRAME_DUP else ReplyClass.FRAME_NEW
@@ -604,14 +622,15 @@ class SonyPtpCamera(
                 }
             }
             val now = System.nanoTime()
-            val wait = scheduler.onReply(cls, now)
+            wait = scheduler.onReply(cls, now)
             liveViewMetrics.reply(cls, scheduler.tcamMs)
             when (cls) {
                 ReplyClass.FRAME_NEW -> {
                     val b = bytes!!; val rg = range!!
                     lastFingerprint = fingerprint
-                    liveViewMetrics.frame(b, b.size, rg.first, rg.last - rg.first + 1)
-                    emit(LiveFrame(b, rg.first, rg.last - rg.first + 1, now))
+                    liveViewMetrics.frame(b, sink.length, rg.first, rg.last - rg.first + 1)
+                    handedOn = true
+                    emit(LiveFrame(b, rg.first, rg.last - rg.first + 1, now, onRelease = sink::release))
                     lastEmitNs = now
                     frames++
                     if (now - windowStart > 1_000_000_000L) {
@@ -623,7 +642,8 @@ class SonyPtpCamera(
                 // A static picture must not look like a stall: re-show the same frame now and then.
                 ReplyClass.FRAME_DUP -> if (now - lastEmitNs > PtpPullScheduler.DUP_KEEPALIVE_NS) {
                     val b = bytes!!; val rg = range!!
-                    emit(LiveFrame(b, rg.first, rg.last - rg.first + 1, now))
+                    handedOn = true
+                    emit(LiveFrame(b, rg.first, rg.last - rg.first + 1, now, onRelease = sink::release))
                     lastEmitNs = now
                 }
                 ReplyClass.HARD -> if (!session.transport.isOpen || scheduler.consecutiveHard >= PtpPullScheduler.MAX_HARD) {
@@ -631,24 +651,51 @@ class SonyPtpCamera(
                 }
                 else -> {}
             }
+            } finally { if (!handedOn) sink.release() }
             if (wait > 0) {
                 val w0 = System.nanoTime()
                 delay(wait)
                 liveViewMetrics.retryWait((System.nanoTime() - w0) / 1000)
             }
-        }
+        } } finally { liveStreams.decrementAndGet() }
     }.flowOn(Dispatchers.IO)
 
     // ---------------------------------------------------------------- background loops
 
+    /**
+     * Property refresh: on a property-changed event, after a user action, or on a backup timer.
+     * While live view runs, event-driven refreshes are coalesced to at most one per
+     * max([LIVE_MIN_REFRESH_GAP_MS], 3 × the last table-read time), so full 0x9209 reads hold the
+     * session for at most about a quarter of the time, and the backup poll slows to
+     * [LIVE_BACKUP_POLL_MS] (decision D3 default). User actions are never delayed by coalescing.
+     */
     private suspend fun pollLoop() {
         var errors = 0
+        var lastRefreshEndNs = 0L
+        var lastReadMs = 0L
         while (scope.isActive && !closed) {
-            withTimeoutOrNull(pollIntervalMs()) { refreshSignal.receive() }
+            val interval = if (liveStreams.get() > 0) maxOf(pollIntervalMs(), LIVE_BACKUP_POLL_MS) else pollIntervalMs()
+            withTimeoutOrNull(interval) { refreshSignal.receive() }
+            if (closed) break
+            if (liveStreams.get() > 0 && !urgentRefresh.getAndSet(false) && lastRefreshEndNs != 0L) {
+                val gapMs = maxOf(LIVE_MIN_REFRESH_GAP_MS, 3 * lastReadMs)
+                val sinceMs = (System.nanoTime() - lastRefreshEndNs) / 1_000_000L
+                if (sinceMs < gapMs) {
+                    // Wait out the gap, but let a user action cut it short.
+                    val until = System.nanoTime() + (gapMs - sinceMs) * 1_000_000L
+                    while (System.nanoTime() < until && !urgentRefresh.get() && !closed) delay(minOf(20L, (until - System.nanoTime()) / 1_000_000L + 1))
+                    urgentRefresh.set(false)
+                    liveViewMetrics.propertyRefreshDeferred()
+                }
+            } else urgentRefresh.set(false)
             if (closed) break
             try {
                 if (!captureInProgress) {
+                    val t0 = System.nanoTime()
                     refreshProperties()
+                    lastRefreshEndNs = System.nanoTime()
+                    lastReadMs = (lastRefreshEndNs - t0) / 1_000_000L
+                    if (liveStreams.get() > 0) liveViewMetrics.propertyRead((lastRefreshEndNs - t0) / 1000)
                     val pending = (descs[SonyCode.ObjectInMemory]?.current?.asLong ?: 0L)
                     if (pending > 0x8000L) objectSignal.trySend(Unit)
                 }
@@ -695,7 +742,7 @@ class SonyPtpCamera(
             if (ev == null) { if (!session.transport.isOpen) break; delay(10); continue }
             when (ev.code) {
                 PtpEvent.SonyObjectAdded, PtpEvent.ObjectAdded -> objectSignal.trySend(Unit)
-                PtpEvent.SonyPropertyChanged, PtpEvent.DevicePropChanged -> refreshSignal.trySend(Unit)
+                PtpEvent.SonyPropertyChanged, PtpEvent.DevicePropChanged -> requestRefresh(urgent = false)
             }
         }
     }
@@ -763,6 +810,10 @@ class SonyPtpCamera(
         const val SAVE_PHONE_ONLY = 0x0001L
         const val POLL_FOREGROUND_MS = 700L
         const val POLL_BACKGROUND_MS = 2500L
+        /** Backup property poll while live view runs (events drive refreshes in between). [EST] */
+        const val LIVE_BACKUP_POLL_MS = 2000L
+        /** Minimum gap between event-driven property refreshes while live view runs. [EST] */
+        const val LIVE_MIN_REFRESH_GAP_MS = 300L
         private const val CAPTURE_TIMEOUT_MS = 35_000L
         private const val BRACKET_HOLD_MAX_MS = 90_000L
         private const val MAX_DRAIN_OBJECTS = 256

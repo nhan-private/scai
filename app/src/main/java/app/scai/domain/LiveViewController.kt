@@ -66,7 +66,7 @@ data class LiveViewStatus(
 
 /** Pure phase rules (unit-tested). */
 object LiveViewHealth {
-    /** No new frame for this long → STALLED. Sony PTP live view typically runs ≥ 10 fps. */
+    /** No new frame for this long → STALLED. Far longer than any frame interval SCAI expects; real body rates are not verified. */
     const val STALL_MS = 2000L
     /** No first frame this long after start → STALLED (instead of STARTING forever). */
     const val FIRST_FRAME_MS = 6000L
@@ -156,6 +156,7 @@ class LiveViewController(
         attempt = 0; recovering = false; failedMessage = null
         val job = scope.launch(Dispatchers.Default) {
             while (isActive) {
+                val shownBefore = pipeline.counters().displayed
                 try {
                     pipeline.runJpeg(s.liveView())
                     if (store.state.value.session !== s) break // session closed: nothing to recover
@@ -163,6 +164,10 @@ class LiveViewController(
                 } catch (e: CancellationException) {
                     throw e
                 } catch (e: Exception) {
+                    // A stream that delivered frames after a recovery counts as healthy again: a later,
+                    // unrelated interruption starts a fresh series of attempts (Phase 06 fix; before,
+                    // five interruptions spread over a long session ended live view for good).
+                    if (pipeline.counters().displayed - shownBefore >= RECOVERED_FRAMES) attempt = 0
                     attempt++
                     ScaiLog.w(TAG, "Live view interrupted (attempt $attempt/$MAX_ATTEMPTS)", e)
                     if (attempt >= MAX_ATTEMPTS) {
@@ -256,6 +261,8 @@ class LiveViewController(
     companion object {
         private const val TAG = "LiveView"
         const val MAX_ATTEMPTS = 5
+        /** Frames a restarted stream must deliver before its failure counter starts over. */
+        const val RECOVERED_FRAMES = 10L
         const val SAMPLE_MS = 500L
     }
 }

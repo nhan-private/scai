@@ -26,6 +26,13 @@ data class LiveViewCounters(
     val pacingWaitTotalMicros: Long = 0,
     /** The scheduler's learned interval between new frames; null until learned. */
     val framePeriodMs: Double? = null,
+    val propertyReads: Long = 0,
+    val propertyReadTotalMicros: Long = 0,
+    val propertyRefreshesDeferred: Long = 0,
+    /** Receive buffers allocated by the frame pool (flat in steady state = buffers are reused). */
+    val receiveBuffersAllocated: Long = 0,
+    /** Frames received into a reused buffer. */
+    val receiveBuffersReused: Long = 0,
 ) {
     private fun share(micros: Long) = if (elapsedMillis > 0) micros / 1000.0 / elapsedMillis else 0.0
     val retryWaitShare: Double get() = share(retryWaitTotalMicros)
@@ -34,5 +41,7 @@ data class LiveViewCounters(
     /** Replies that carried no new frame (not-OK or no JPEG), as a share of requests. */
     val emptyReplyShare: Double get() = if (requests > 0) (nonJpeg + notOk + (replies[ReplyClass.FRAME_DUP] ?: 0)).toDouble() / requests else 0.0
     val pacingWaitShare: Double get() = share(pacingWaitTotalMicros)
+    /** Share of loop time the session spent in full property-table reads (they block live view). */
+    val propertyReadShare: Double get() = share(propertyReadTotalMicros)
     val framesPerSecond: Double get() = if (elapsedMillis > 0) frames * 1000.0 / elapsedMillis else 0.0
 }

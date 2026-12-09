@@ -21,12 +21,11 @@ import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.buffer
-import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.flow.conflate
-import kotlinx.coroutines.flow.onEach
+import kotlinx.coroutines.sync.withLock
 
 /** One frame ready for display. [image] null = the source renders itself (UVC TextureView). */
 class MonitorFrame(
@@ -59,6 +58,14 @@ data class PipelineCounters(
     val bitmapAllocations: Long,
     /** Frames processed on the Android main thread (must stay 0). */
     val mainThreadFrames: Long,
+    /** Frames replaced in the latest-frame mailbox before the decoder took them (newest wins). */
+    val mailboxDrops: Long = 0,
+    /** Scope/meter analyses completed on the analysis worker. */
+    val scopeRuns: Long = 0,
+    /** Frames whose scopes were skipped because the analysis worker was still busy. */
+    val scopeSkips: Long = 0,
+    /** Duration of the last scope analysis, ms. */
+    val lastScopeMillis: Float = 0f,
 )
 
 /** Raw ARGB frame from a UVC / HDMI capture source, already at processing resolution. */
@@ -66,8 +73,16 @@ class ArgbFrame(val pixels: IntArray, val width: Int, val height: Int, val sourc
 
 /**
  * Live view processing. JPEG frames (PTP / Remote API) are decoded into a small bitmap pool;
- * analysis runs on a down-scaled copy at the user's processing resolution. Inputs are conflated,
- * so slow analysis never back-pressures the camera link or adds latency: stale frames are dropped.
+ * analysis runs on a down-scaled copy at the user's processing resolution.
+ *
+ * Hand-offs keep only the newest frame (design §4 rule 1): a one-slot mailbox sits between the
+ * camera link and the decoder, and frames it replaces are released to their receive pool.
+ *
+ * Present before analyse (design §4 rule 2, Phase 06): the frame thread does only what must match
+ * the picture — decode, LUT / log conversion, and the per-pixel effects (zebra, peaking, false
+ * colour) — then publishes. Scopes and meters (histograms, waveform, vectorscope, exposure) run on a
+ * separate worker on a copy of the pixels; while it is busy, new frames skip scopes. Each published
+ * frame carries the newest finished scopes, so scopes may lag the picture by about one frame.
  */
 class MonitorPipeline(
     private val settings: SettingsRepository,
@@ -76,7 +91,10 @@ class MonitorPipeline(
     private val _frames = MutableStateFlow<MonitorFrame?>(null)
     val frames: StateFlow<MonitorFrame?> = _frames
 
+    /** Overlay pass; confined to the frame thread. */
     private val analyzer = FrameAnalyzer()
+    /** Scope pass; confined to the scope worker. */
+    private val scopeAnalyzer = FrameAnalyzer()
     private val allocations = java.util.concurrent.atomic.AtomicLong()
     // Three buffers per stage: one on screen, one being written, one spare for a late draw.
     private val displayPool = BitmapRing(RING, allocations)
@@ -87,11 +105,28 @@ class MonitorPipeline(
     private val displayed = java.util.concurrent.atomic.AtomicLong()
     private val corrupt = java.util.concurrent.atomic.AtomicLong()
     private val mainThread = java.util.concurrent.atomic.AtomicLong()
+    private val mailboxDrops = java.util.concurrent.atomic.AtomicLong()
+
+    // Scope worker hand-off. The frame thread may write scopeIn/scopeW/scopeH/scopeSettings only after
+    // winning scopeBusy (false → true); the worker reads them and clears scopeBusy when finished.
+    private val scopeBusy = java.util.concurrent.atomic.AtomicBoolean(false)
+    private val scopeSignal = Channel<Unit>(Channel.CONFLATED)
+    private val scopeLoopLock = kotlinx.coroutines.sync.Mutex()
+    private var scopeIn = IntArray(0)
+    private var scopeW = 0
+    private var scopeH = 0
+    private var scopeSettings = MonitorSettings()
+    @Volatile private var scopesWanted = false
+    @Volatile private var latestScopes: ScopeData? = null
+    private val scopeRuns = java.util.concurrent.atomic.AtomicLong()
+    private val scopeSkips = java.util.concurrent.atomic.AtomicLong()
+    @Volatile private var lastScopeMillis = 0f
     @Volatile private var lastDisplayedNanos = 0L
     @Volatile private var currentFocus: List<app.scai.core.camera.FocusFrame> = emptyList()
     @Volatile private var currentReceived = 0L
 
-    fun counters() = PipelineCounters(received.get(), displayed.get(), corrupt.get(), lastDisplayedNanos, allocations.get(), mainThread.get())
+    fun counters() = PipelineCounters(received.get(), displayed.get(), corrupt.get(), lastDisplayedNanos, allocations.get(), mainThread.get(),
+        mailboxDrops.get(), scopeRuns.get(), scopeSkips.get(), lastScopeMillis)
     private var px = IntArray(0)
     private var overlayPx = IntArray(0)
     private var falsePx = IntArray(0)
@@ -106,19 +141,64 @@ class MonitorPipeline(
     /** Clears the display and frees the bitmap pools (live view stopped). */
     fun release() {
         clear()
+        latestScopes = null
         listOf(displayPool, smallPool, overlayPool, falsePool).forEach { it.clear() }
     }
 
     /**
-     * Collects JPEG live view until cancelled. Frames are counted on arrival; the conflated buffer
-     * drops frames the decoder cannot keep up with (always showing the newest), so latency never
-     * accumulates.
+     * Collects JPEG live view until cancelled or until [source] fails (the failure is rethrown).
+     * Frames are counted on arrival. The one-slot mailbox drops frames the decoder cannot keep up
+     * with (always showing the newest), so latency never accumulates; every frame is released to its
+     * receive pool exactly once, whether decoded or dropped.
      */
-    suspend fun runJpeg(source: Flow<LiveFrame>) {
-        source.onEach { received.incrementAndGet() }.buffer(1).conflate().collect { f ->
-            if (isMainThread()) mainThread.incrementAndGet()
-            runCatching { processJpeg(f) }.onFailure { corrupt.incrementAndGet(); ScaiLog.d(TAG, "Frame dropped", it) }
+    suspend fun runJpeg(source: Flow<LiveFrame>) = coroutineScope {
+        val mailbox = Channel<LiveFrame>(Channel.CONFLATED) { dropped -> dropped.release(); mailboxDrops.incrementAndGet() }
+        val scopes = launch(Dispatchers.Default) { scopeLoop() }
+        launch {
+            // buffer(0): no hidden queue between the camera loop and the mailbox (flowOn would add one).
+            try { source.buffer(0).collect { received.incrementAndGet(); mailbox.send(it) } } finally { mailbox.close() }
         }
+        try {
+            for (f in mailbox) {
+                if (isMainThread()) mainThread.incrementAndGet()
+                try {
+                    runCatching { processJpeg(f) }.onFailure { corrupt.incrementAndGet(); ScaiLog.d(TAG, "Frame dropped", it) }
+                } finally { f.release() }
+            }
+        } finally {
+            mailbox.cancel()
+            scopes.cancel()
+        }
+    }
+
+    /** Runs scope analyses handed over by the frame thread until cancelled. One loop at a time. */
+    private suspend fun scopeLoop() = scopeLoopLock.withLock {
+        // A hand-over signalled to a previous (cancelled) loop must not be analysed now: the frame
+        // thread may already be refilling the buffer. Drop it first, then accept new hand-overs.
+        scopeSignal.tryReceive()
+        scopeBusy.set(false)
+        try {
+            for (u in scopeSignal) {
+                try {
+                    val t0 = System.nanoTime()
+                    val r = runCatching { scopeAnalyzer.analyze(scopeIn, scopeW, scopeH, scopeSettings, null, null, overlays = false, scopes = true) }
+                        .onFailure { ScaiLog.d(TAG, "Scope analysis failed", it) }.getOrNull()
+                    lastScopeMillis = (System.nanoTime() - t0) / 1e6f
+                    scopeRuns.incrementAndGet()
+                    latestScopes = if (scopesWanted) r else null
+                } finally { scopeBusy.set(false) }
+            }
+        } finally { scopeBusy.set(false) }
+    }
+
+    /** Hands [p] to the scope worker if it is idle; otherwise this frame's scopes are skipped. */
+    private fun offerScopes(p: IntArray, w: Int, h: Int, s: MonitorSettings) {
+        if (!scopeBusy.compareAndSet(false, true)) { scopeSkips.incrementAndGet(); return }
+        val n = w * h
+        if (scopeIn.size < n) scopeIn = IntArray(n)
+        System.arraycopy(p, 0, scopeIn, 0, n)
+        scopeW = w; scopeH = h; scopeSettings = s
+        scopeSignal.trySend(Unit)
     }
 
     private fun isMainThread(): Boolean = runCatching { android.os.Looper.getMainLooper()?.isCurrentThread == true }.getOrDefault(false)
@@ -126,10 +206,13 @@ class MonitorPipeline(
     fun submitArgb(frame: ArgbFrame) { argbInput.trySend(frame) }
 
     fun startArgbWorker(scope: CoroutineScope) = scope.launch(Dispatchers.Default) {
-        while (isActive) {
-            val f = argbInput.receive()
-            runCatching { processArgb(f) }.onFailure { ScaiLog.d(TAG, "UVC frame dropped", it) }
-        }
+        val scopes = launch { scopeLoop() }
+        try {
+            while (isActive) {
+                val f = argbInput.receive()
+                runCatching { processArgb(f) }.onFailure { ScaiLog.d(TAG, "UVC frame dropped", it) }
+            }
+        } finally { scopes.cancel() }
     }
 
     private fun needsAnalysis(s: MonitorSettings, lut: Lut?) =
@@ -139,10 +222,14 @@ class MonitorPipeline(
         val t0 = System.nanoTime()
         currentFocus = f.focusFrames
         currentReceived = f.timestampNanos
-        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-        BitmapFactory.decodeByteArray(f.jpeg, f.offset, f.length, bounds)
-        if (bounds.outWidth <= 0) { corrupt.incrementAndGet(); return }
-        val target = displayPool.next(bounds.outWidth, bounds.outHeight)
+        // Frame size from the SOF header (a few bytes), falling back to a bounds-only decode.
+        val size = JpegInfo.dimensions(f.jpeg, f.offset, f.length) ?: run {
+            val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            BitmapFactory.decodeByteArray(f.jpeg, f.offset, f.length, bounds)
+            bounds.outWidth to bounds.outHeight
+        }
+        if (size.first <= 0 || size.second <= 0) { corrupt.incrementAndGet(); return }
+        val target = displayPool.next(size.first, size.second)
         val opts = BitmapFactory.Options().apply {
             inMutable = true; inBitmap = target; inPreferredConfig = Bitmap.Config.ARGB_8888
         }
@@ -151,6 +238,8 @@ class MonitorPipeline(
         val t1 = System.nanoTime()
         val s = settings.current.monitor
         val lut = lutProvider()
+        scopesWanted = FrameAnalyzer.wantsScopes(s)
+        if (!scopesWanted) latestScopes = null
         if (!needsAnalysis(s, lut)) {
             publish(MonitorFrame(full, null, null, null, full.width, full.height, ++seq, (t1 - t0) / 1e6f, 0f, currentFocus, currentReceived))
             return
@@ -161,7 +250,7 @@ class MonitorPipeline(
         Canvas(small).drawBitmap(full, null, Rect(0, 0, pw, ph), paint)
         ensure(pw * ph)
         small.getPixels(px, 0, pw, 0, 0, pw, ph)
-        // Scopes measure either the camera signal (before LUT / log curve) or the displayed image.
+        // Tools measure either the camera signal (before LUT / log curve) or the displayed image.
         val signalFirst = s.scopesSource == ScopesSource.Signal
         val early = if (signalFirst) analyse(pw, ph, s) else null
         val transformed = transform(px, pw * ph, s, lut)
@@ -179,6 +268,8 @@ class MonitorPipeline(
         val n = f.width * f.height
         ensure(n)
         System.arraycopy(f.pixels, 0, px, 0, n)
+        scopesWanted = FrameAnalyzer.wantsScopes(s)
+        if (!scopesWanted) latestScopes = null
         val early = if (s.scopesSource == ScopesSource.Signal) analyse(f.width, f.height, s) else null
         val transformed = transform(px, n, s, lut)
         // UVC: the TextureView shows the untouched picture; we only provide a display image when
@@ -198,15 +289,19 @@ class MonitorPipeline(
 
     private class Analysis(val scopes: ScopeData?, val overlay: Bitmap?, val falseColor: Bitmap?)
 
-    /** Runs the enabled tools on the current [px] and renders their overlays into pooled bitmaps. */
+    /**
+     * Renders the enabled per-pixel effects of the current [px] into pooled bitmaps (frame thread),
+     * hands [px] to the scope worker, and returns the newest finished scopes.
+     */
     private fun analyse(w: Int, h: Int, s: MonitorSettings): Analysis {
         val wantOverlay = s.zebra || s.peaking
         val ov = if (wantOverlay) overlayPx else null
         val fc = if (s.falseColor) falsePx else null
-        val scopes = analyzer.analyze(px, w, h, s, ov, fc)
+        if (FrameAnalyzer.wantsOverlays(s)) analyzer.analyze(px, w, h, s, ov, fc, overlays = true, scopes = false)
+        if (scopesWanted) offerScopes(px, w, h, s)
         val overlayBmp = if (wantOverlay) overlayPool.next(w, h).also { it.setPixels(overlayPx, 0, w, 0, 0, w, h) } else null
         val falseBmp = if (fc != null) falsePool.next(w, h).also { it.setPixels(falsePx, 0, w, 0, 0, w, h) } else null
-        return Analysis(scopes, overlayBmp, falseBmp)
+        return Analysis(if (scopesWanted) latestScopes else null, overlayBmp, falseBmp)
     }
 
     private fun finish(image: Bitmap?, w: Int, h: Int, s: MonitorSettings, srcW: Int, srcH: Int, t0: Long, t1: Long, early: Analysis? = null) {

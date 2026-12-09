@@ -27,24 +27,27 @@ class LiveViewSchedulingSimTest {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     @After fun tearDown() = scope.cancel()
 
-    private class Result(val emittedPerSec: Double, val servedPerSec: Double, val requestsPerSec: Double, val replies: Map<ReplyClass, Long>)
+    private class Result(val emittedPerSec: Double, val servedPerSec: Double, val requestsPerSec: Double, val replies: Map<ReplyClass, Long>,
+                         val propertyReadsPerSec: Double = 0.0)
 
-    private fun measure(configure: SimulatedSonyCamera.() -> Unit, seconds: Double = 4.0): Result = SimulatedSonyCamera(photoProps = true).use { sim ->
+    private fun measure(configure: SimulatedSonyCamera.() -> Unit, seconds: Double = 4.0, pollMs: Long = 60_000,
+                        during: suspend (SonyPtpCamera, SimulatedSonyCamera) -> Unit = { _, _ -> }): Result = SimulatedSonyCamera(photoProps = true).use { sim ->
         sim.liveUniqueFrames = true
         sim.configure()
         val cam = runBlocking {
             val t = PtpIpTransport.connect("127.0.0.1", UUID.randomUUID(), "sched-test", port = sim.port)
             SonyPtpCamera(PtpSession(t), ConnectionKind.WIFI_PTP_IP, SonyPtpCameraSimulationTest.RecordingReceiver(), scope, { 0x0011 },
-                pollIntervalMs = { 60_000 }).also { it.start() }
+                pollIntervalMs = { pollMs }).also { it.start() }
         }
         val emitted = AtomicInteger()
         val job = scope.launch { cam.liveView().collect { emitted.incrementAndGet() } }
         runBlocking { delay(1000) } // warm-up: the scheduler learns the frame period
-        val e0 = emitted.get(); val s0 = sim.liveFramesServed.get(); val r0 = sim.liveRequests.get(); val t0 = System.nanoTime()
-        runBlocking { delay((seconds * 1000).toLong()) }
+        val e0 = emitted.get(); val s0 = sim.liveFramesServed.get(); val r0 = sim.liveRequests.get(); val p0 = sim.propertyPolls.get()
+        val t0 = System.nanoTime()
+        runBlocking { during(cam, sim); delay((seconds * 1000).toLong()) }
         val dt = (System.nanoTime() - t0) / 1e9
         val res = Result((emitted.get() - e0) / dt, (sim.liveFramesServed.get() - s0) / dt, (sim.liveRequests.get() - r0) / dt,
-            cam.liveViewCounters()?.replies ?: emptyMap())
+            cam.liveViewCounters()?.replies ?: emptyMap(), (sim.propertyPolls.get() - p0) / dt)
         job.cancel()
         runBlocking { cam.close() }
         res
@@ -82,5 +85,31 @@ class LiveViewSchedulingSimTest {
     @Test fun staticPictureKeepsBeingShown() {
         val r = measure({ liveNewFrameEveryMs = 60_000; liveEarly = SimulatedSonyCamera.LiveEarly.DUPLICATE }, seconds = 2.0)
         assertTrue("keep-alive ${r.emittedPerSec}/s", r.emittedPerSec >= 2.0)
+    }
+
+    /**
+     * T-LV-4 (simulator): 100 ms property-table reads and a property-changed event every 100 ms.
+     * Before P6-2 every event caused a full read, holding the session ~99 % of the time (7.4 fps).
+     * Reads are now coalesced while live view runs, but still happen.
+     */
+    @Test fun propertyEventStormNoLongerStarvesLiveView() {
+        val r = measure({ liveFrameDelayMs = 33; propertyDelayMs = 100; propertyEventEveryMs = 100 }, pollMs = 700)
+        assertTrue("emitted ${r.emittedPerSec}/s under an event storm", r.emittedPerSec >= 18.0)
+        assertTrue("property reads ${r.propertyReadsPerSec}/s", r.propertyReadsPerSec in 1.0..4.0)
+    }
+
+    /** A user action (half-press) still refreshes properties at once, even right after a coalesced read. */
+    @Test fun userActionRefreshIsNotDelayed() {
+        var latencyMs = Long.MAX_VALUE
+        measure({ liveNewFrameEveryMs = 33; propertyDelayMs = 20 }, seconds = 0.5) { cam, sim ->
+            delay(2_100) // past the first backup poll; next backup poll is ~2 s away
+            val before = sim.propertyPolls.get()
+            val t0 = System.nanoTime()
+            cam.halfPress(true)
+            while (sim.propertyPolls.get() == before && System.nanoTime() - t0 < 1_500_000_000L) delay(5)
+            latencyMs = (System.nanoTime() - t0) / 1_000_000
+            cam.halfPress(false)
+        }
+        assertTrue("refresh after half-press took $latencyMs ms", latencyMs < 250)
     }
 }

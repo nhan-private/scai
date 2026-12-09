@@ -1,0 +1,49 @@
+LIVE VIEW ENGINE BENCHMARK (P6-2: property refresh coalescing) — SCAI code against the scripted simulator, host JVM
+NOT a camera or phone measurement. Camera behaviour is an input. CPU/alloc = SCAI's coroutine threads only.
+Host: 4 cores, amd64
+Frame: 1024x680 JPEG, 119131 bytes, unique per served frame
+
+L1  instant camera (always a new frame, no delay)
+    L1   served  176.4/s · requests   176.4/s · received  176.4/s · displayed  176.4/s · drop   0% · latency p50   2.6 p95   3.6 ms · client CPU   55% · alloc   42.9 MB/s · GC 7 (39 ms) · polls 0.4/s · bitmaps 3
+       PTP live view: JPEG 1024×680 · request 0.4 ms (lock wait 0.0 ms) · non-JPEG 0 · not-OK 0
+
+L2  camera takes 33 ms per GetObject (blocking)
+    L2   served   29.8/s · requests    29.8/s · received   29.8/s · displayed   29.6/s · drop   1% · latency p50   2.5 p95   3.5 ms · client CPU    9% · alloc    7.2 MB/s · GC 1 (7 ms) · polls 0.4/s · bitmaps 3
+       PTP live view: JPEG 1024×680 · request 33.6 ms (lock wait 0.0 ms) · non-JPEG 0 · not-OK 0
+
+L3  new frame every 33 ms; early request → DeviceBusy
+    L3   served   28.6/s · requests    65.6/s · received   28.6/s · displayed   28.6/s · drop   0% · latency p50   2.5 p95   3.4 ms · client CPU   10% · alloc    7.0 MB/s · GC 3 (10 ms) · polls 0.4/s · bitmaps 3
+       PTP live view: JPEG 1024×680 · request 0.2 ms (lock wait 0.0 ms) · non-JPEG 0 · not-OK 234
+
+L4  new frame every 33 ms; early request → GeneralError 0x2002
+    L4   served   28.4/s · requests    65.4/s · received   28.4/s · displayed   28.6/s · drop  -1% · latency p50   2.6 p95   3.5 ms · client CPU   10% · alloc    7.0 MB/s · GC 1 (5 ms) · polls 0.4/s · bitmaps 3
+       PTP live view: JPEG 1024×680 · request 0.2 ms (lock wait 0.0 ms) · non-JPEG 0 · not-OK 237
+
+L5  new frame every 66 ms; early request → GeneralError 0x2002
+    L5   served   14.8/s · requests    59.4/s · received   14.8/s · displayed   14.8/s · drop   0% · latency p50   2.5 p95   3.2 ms · client CPU    6% · alloc    3.7 MB/s · GC 0 (0 ms) · polls 0.4/s · bitmaps 3
+       PTP live view: JPEG 1024×680 · request 0.2 ms (lock wait 0.0 ms) · non-JPEG 0 · not-OK 292
+
+L6  new frame every 33 ms; early request → previous frame again (duplicate)
+    L6   served   28.6/s · requests    65.4/s · received   28.6/s · displayed   28.6/s · drop   0% · latency p50   2.4 p95   3.3 ms · client CPU    9% · alloc   15.8 MB/s · GC 3 (11 ms) · polls 0.4/s · bitmaps 3
+       PTP live view: JPEG 1024×680 · request 0.3 ms (lock wait 0.0 ms) · non-JPEG 0 · not-OK 0
+
+L7  new frame every 33 ms; early request → OK without JPEG
+    L7   served   28.6/s · requests    65.2/s · received   28.6/s · displayed   28.6/s · drop   0% · latency p50   2.6 p95   3.3 ms · client CPU   10% · alloc    7.0 MB/s · GC 1 (6 ms) · polls 0.4/s · bitmaps 3
+       PTP live view: JPEG 1024×680 · request 0.3 ms (lock wait 0.0 ms) · non-JPEG 234 · not-OK 0
+
+L8  33 ms blocking camera + 100 ms property-table reads, 700 ms poll
+    L8   served   28.4/s · requests    28.4/s · received   28.4/s · displayed   28.4/s · drop   0% · latency p50   2.7 p95   3.8 ms · client CPU   10% · alloc    6.9 MB/s · GC 1 (8 ms) · polls 0.4/s · bitmaps 3
+       PTP live view: JPEG 1024×680 · request 33.7 ms (lock wait 1.7 ms) · non-JPEG 0 · not-OK 0
+
+L9  33 ms blocking camera + 100 ms table reads + property event every 100 ms
+    L9   served   22.8/s · requests    22.8/s · received   22.8/s · displayed   22.8/s · drop   0% · latency p50   3.5 p95   4.1 ms · client CPU   10% · alloc    5.7 MB/s · GC 0 (0 ms) · polls 2.0/s · bitmaps 3
+       PTP live view: JPEG 1024×680 · request 34.5 ms (lock wait 9.7 ms) · non-JPEG 0 · not-OK 0
+
+L10  33 ms blocking camera, all monitoring tools + scopes on
+    L10  served   29.6/s · requests    29.6/s · received   29.6/s · displayed   29.6/s · drop   0% · latency p50  13.9 p95  15.8 ms · client CPU   41% · alloc   52.3 MB/s · GC 5 (22 ms) · polls 0.4/s · bitmaps 12
+       PTP live view: JPEG 1024×680 · request 33.7 ms (lock wait 0.0 ms) · non-JPEG 0 · not-OK 0
+
+L11  instant camera, all monitoring tools + scopes on
+    L11  served  176.2/s · requests   176.2/s · received  176.2/s · displayed   93.2/s · drop  47% · latency p50  13.7 p95  17.5 ms · client CPU  106% · alloc  183.5 MB/s · GC 19 (64 ms) · polls 0.4/s · bitmaps 12
+       PTP live view: JPEG 1024×680 · request 0.4 ms (lock wait 0.0 ms) · non-JPEG 0 · not-OK 0
+

@@ -81,14 +81,15 @@ object HistogramTool {
 class WaveformTool {
     private var acc = IntArray(0)
     private var colMap = IntArray(0)
-    private var mapFor = -1 to -1
+    private var mapW = -1
+    private var mapWidth = -1
 
     fun render(px: IntArray, luma: IntArray, w: Int, h: Int, mode: ScopeMode, width: Int, out: IntArray) {
         val planes = if (mode == ScopeMode.LUMA) 1 else 3
         val sz = width * 256 * planes
         if (acc.size != sz) acc = IntArray(sz)
         acc.fill(0)
-        if (mapFor != (w to width)) { colMap = IntArray(w) { it * width / w }; mapFor = w to width }
+        if (mapW != w || mapWidth != width) { colMap = IntArray(w) { it * width / w }; mapW = w; mapWidth = width }
         for (y in 0 until h) {
             val row = y * w
             for (x in 0 until w) {
@@ -153,7 +154,11 @@ class VectorscopeTool {
             var x = 0
             while (x < w) {
                 val c = px[row + x]
-                val (vx, vy) = position((c shr 16) and 0xFF, (c shr 8) and 0xFF, c and 0xFF)
+                // Same maths as [position], without allocating a Pair per pixel (Phase 06: this was
+                // ~2.4 MB of garbage per analysed frame at 960 px).
+                val r = (c shr 16) and 0xFF; val g = (c shr 8) and 0xFF; val b = c and 0xFF
+                val vx = (128 + ((-29 * r - 99 * g + 128 * b) shr 8)).coerceIn(0, 255)
+                val vy = (128 - ((128 * r - 116 * g - 12 * b) shr 8)).coerceIn(0, 255)
                 acc[vy * 256 + vx]++
                 samples++
                 x += step

@@ -259,7 +259,15 @@ class LiveFrame(
     val length: Int,
     val timestampNanos: Long,
     val focusFrames: List<FocusFrame> = emptyList(),
-)
+    /**
+     * Returns [jpeg] to its receive pool. Called once by the consumer after the bytes are decoded or
+     * the frame is dropped; [jpeg] must not be read afterwards. Null for unpooled frames. A consumer
+     * that never calls [release] is safe (the pool allocates a new buffer instead).
+     */
+    private val onRelease: (() -> Unit)? = null,
+) {
+    fun release() { onRelease?.invoke() }
+}
 
 interface CameraSession {
     val kind: ConnectionKind
