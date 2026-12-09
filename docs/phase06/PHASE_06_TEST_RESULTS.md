@@ -7,7 +7,8 @@
 | Phase 05 final (`63fc099`) | 52 | 303 | 1 | 0 | 0 |
 | After P6-1 | 55 | 318 | 1 | 0 | 0 |
 | After P6-2 | 55 | 320 | 1 | 0 | 0 |
-| **Phase 06 final** (full build incl. P6-3/P6-4) | **58** | **333** | **1** | **0** | **0** |
+| Phase 06 first report (full build incl. P6-3/P6-4, `a4e4667`) | 58 | 333 | 1 | 0 | 0 |
+| **Phase 06 after P6-5** (full build, `--rerun-tasks`) | **58** | **338** | **1** | **0** | **0** |
 
 **Command** (test counts include the skipped test):
 ```
