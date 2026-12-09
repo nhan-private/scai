@@ -64,6 +64,7 @@ class AppIntegrationTest {
         MediaWriter.privateDir(app).listFiles()?.forEach { it.delete() }
         sim = SimulatedSonyCamera(photoProps = true, recordingStateProp = true, listenPort = 15740)
         sim.liveJpeg = ScriptedCamera.sceneJpeg(640, 360)
+        sim.liveUniqueFrames = true
     }
 
     @After fun tearDown() {

@@ -51,6 +51,9 @@ class LiveViewMetrics {
     private var lastSize: Pair<Int, Int>? = null
     private var lastSizeCheckFrame = -1L
     private var retryWaitTotalMicros = 0L
+    private var pacingWaitTotalMicros = 0L
+    private val replies = LongArray(ReplyClass.entries.size)
+    private var tcamMs: Double? = null
     private val requestStats = RollingStats()
     private val lockWaitStats = RollingStats()
 
@@ -58,7 +61,8 @@ class LiveViewMetrics {
         startedAtMillis = System.currentTimeMillis(); requests = 0; frames = 0; nonJpeg = 0; exceptions = 0; nonOk.clear()
         lockWaitTotalMicros = 0; lockWaitMaxMicros = 0; requestTotalMicros = 0; bytesTotal = 0; bytesMin = Long.MAX_VALUE; bytesMax = 0
         firstSize = null; lastSize = null; lastSizeCheckFrame = -1
-        retryWaitTotalMicros = 0; requestStats.reset(); lockWaitStats.reset()
+        retryWaitTotalMicros = 0; pacingWaitTotalMicros = 0; replies.fill(0); tcamMs = null
+        requestStats.reset(); lockWaitStats.reset()
     }
 
     /** One request: time spent waiting for the session lock and in the transaction. */
@@ -73,6 +77,12 @@ class LiveViewMetrics {
     /** Time the loop spent in its back-off delay after a failed request (measured, not assumed). */
     @Synchronized fun retryWait(micros: Long) { retryWaitTotalMicros += micros }
 
+    /** Time spent holding to the minimum request spacing (not a retry). */
+    @Synchronized fun pacingWait(micros: Long) { pacingWaitTotalMicros += micros }
+
+    /** One classified reply; [tcamMs] is the scheduler's current frame-period estimate. */
+    @Synchronized fun reply(c: ReplyClass, tcamMs: Double?) { replies[c.ordinal]++; this.tcamMs = tcamMs }
+
     @Synchronized fun counters(): LiveViewCounters? {
         if (requests == 0L) return null
         val size = lastSize ?: firstSize
@@ -84,6 +94,8 @@ class LiveViewMetrics {
             lockWaitP95Micros = lockWaitStats.percentile(95.0),
             meanObjectBytes = if (frames + nonJpeg > 0) bytesTotal / (frames + nonJpeg) else 0,
             frameWidth = size?.first ?: 0, frameHeight = size?.second ?: 0,
+            replies = ReplyClass.entries.associateWith { replies[it.ordinal] }.filterValues { it > 0 },
+            pacingWaitTotalMicros = pacingWaitTotalMicros, framePeriodMs = tcamMs,
         )
     }
 
@@ -123,6 +135,8 @@ class LiveViewMetrics {
         appendLine("  per request: mean lock wait %d µs (max %d µs) · mean transaction %d µs (p50 %s, p95 %s µs) · retry wait total %d ms"
             .format(lockWaitTotalMicros / requests, lockWaitMaxMicros, requestTotalMicros / requests,
                 requestStats.percentile(50.0) ?: "?", requestStats.percentile(95.0) ?: "?", retryWaitTotalMicros / 1000))
+        if (replies.any { it > 0 }) appendLine("  reply classes: " + ReplyClass.entries.filter { replies[it.ordinal] > 0 }.joinToString(" · ") { "${it.name} ${replies[it.ordinal]}" } +
+            (tcamMs?.let { " · learned frame period %.1f ms".format(it) } ?: "") + " · pacing wait total %d ms".format(pacingWaitTotalMicros / 1000))
         if (frames > 0) appendLine("  object bytes min/mean/max %d/%d/%d · JPEG size first %s, latest %s"
             .format(bytesMin, bytesTotal / (frames + nonJpeg), bytesMax, firstSize?.let { "${it.first}×${it.second}" } ?: "?", lastSize?.let { "${it.first}×${it.second}" } ?: "?"))
     }

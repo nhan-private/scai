@@ -32,6 +32,14 @@ class TelemetryTest {
     @Test fun decodeBound() = assertEquals(Stage.DECODE_BOUND, snap(drop = 0.5f, decodeMs = 40f, recvFps = 30f).verdict.stage)
     @Test fun displayBound() = assertEquals(Stage.DISPLAY_BOUND, snap(drop = 0.5f, decodeMs = 5f, recvFps = 30f).verdict.stage)
     @Test fun retryBound() = assertEquals(Stage.RETRY_BOUND, snap(camera = loop(notOk = 30, retryMs = 7_500)).verdict.stage)
+    @Test fun waitingForTheCameraIsCameraBoundNotRetryBound() {
+        // 90 frames, 3.2 s of retry waits (32 % of loop time) = 35.6 ms per frame, learned period 33 ms.
+        val c = loop(frames = 90, notOk = 90, retryMs = 3_200).copy(framePeriodMs = 33.0)
+        assertEquals(Stage.CAMERA_BOUND, snap(camera = c).verdict.stage)
+        // The same waits with frames arriving far less often than they are waited for stay RETRY_BOUND.
+        assertEquals(Stage.RETRY_BOUND, snap(camera = loop(frames = 10, notOk = 30, retryMs = 7_500).copy(framePeriodMs = 33.0)).verdict.stage)
+    }
+
     @Test fun lockBound() = assertEquals(Stage.LOCK_BOUND, snap(camera = loop(lockMs = 4_000)).verdict.stage)
     @Test fun cameraBound() = assertEquals(Stage.CAMERA_BOUND, snap(camera = loop(frames = 30, nonJpeg = 70)).verdict.stage)
     @Test fun transferBound() = assertEquals(Stage.TRANSFER_BOUND, snap(camera = loop(txMs = 9_000)).verdict.stage)

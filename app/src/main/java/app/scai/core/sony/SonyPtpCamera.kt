@@ -17,7 +17,10 @@ import app.scai.core.camera.PropOption
 import app.scai.core.camera.SessionEvent
 import app.scai.core.camera.TransferOrigin
 import app.scai.core.camera.UnsupportedByCameraException
+import app.scai.core.live.FrameFingerprint
 import app.scai.core.live.LiveViewMetrics
+import app.scai.core.live.PtpPullScheduler
+import app.scai.core.live.ReplyClass
 import app.scai.core.log.ScaiLog
 import app.scai.core.ptp.ByteArraySink
 import app.scai.core.ptp.JpegLocator
@@ -545,14 +548,32 @@ class SonyPtpCamera(
     /** Live-view loop measurements (diagnostics only). */
     val liveViewMetrics = LiveViewMetrics()
 
+    /**
+     * PTP live view: one GetObject(0xFFFFC002) per frame, paced by [PtpPullScheduler] from the
+     * classified reply (new frame, duplicate, no JPEG, busy, other code, transport failure).
+     * The camera decides the frame rate; SCAI only decides when to ask again.
+     */
     override fun liveView(): Flow<LiveFrame> = flow {
         var frames = 0
         var windowStart = System.nanoTime()
-        var failures = 0
+        val scheduler = PtpPullScheduler()
+        var lastFingerprint = 0L
+        var lastEmitNs = 0L
+        var lastRequestNs = 0L
         liveViewMetrics.reset()
         while (coroutineContext.isActive && !closed) {
+            // Minimum spacing between request starts (≤ 200 requests/s), measured separately from retries.
+            if (lastRequestNs != 0L) {
+                val early = PtpPullScheduler.MIN_INTERVAL_NS - (System.nanoTime() - lastRequestNs)
+                if (early > 0) {
+                    val w0 = System.nanoTime()
+                    delay((early + 999_999) / 1_000_000)
+                    liveViewMetrics.pacingWait((System.nanoTime() - w0) / 1000)
+                }
+            }
             val sink = ByteArraySink()
             val asked = System.nanoTime()
+            lastRequestNs = asked
             var locked = 0L
             val r = runCatching {
                 session.exclusive {
@@ -560,31 +581,60 @@ class SonyPtpCamera(
                     tx(PtpOp.GetObject, LIVE_VIEW_HANDLE, sink = sink, timeoutMs = 3000)
                 }
             }
+            r.exceptionOrNull()?.let { if (it is kotlinx.coroutines.CancellationException) throw it }
             val done = System.nanoTime()
             if (locked == 0L) locked = done
             liveViewMetrics.request((locked - asked) / 1000, (done - locked) / 1000)
             val resp = r.getOrNull()
-            if (resp == null) liveViewMetrics.exception() else if (!resp.ok) liveViewMetrics.notOk(resp.code)
-            if (resp == null || !resp.ok) {
-                failures++
-                if (failures > 50 && r.isFailure) throw r.exceptionOrNull()!!
-                val waitStart = System.nanoTime()
-                delay(if (resp?.code == PtpRc.DeviceBusy) 60 else 250)
-                liveViewMetrics.retryWait((System.nanoTime() - waitStart) / 1000)
-                continue
+            var bytes: ByteArray? = null
+            var range: IntRange? = null
+            var fingerprint = 0L
+            val cls = when {
+                resp == null -> { liveViewMetrics.exception(); ReplyClass.HARD }
+                !resp.ok -> { liveViewMetrics.notOk(resp.code); ReplyClass.ofCode(resp.code) }
+                else -> {
+                    val b = sink.bytes(); bytes = b
+                    range = JpegLocator.locate(b)
+                    val rg = range
+                    if (rg == null) { liveViewMetrics.noJpeg(b.size); ReplyClass.NO_JPEG }
+                    else {
+                        fingerprint = FrameFingerprint.of(b, rg.first, rg.last - rg.first + 1)
+                        if (fingerprint == lastFingerprint) ReplyClass.FRAME_DUP else ReplyClass.FRAME_NEW
+                    }
+                }
             }
-            failures = 0
-            val bytes = sink.bytes()
-            val range = JpegLocator.locate(bytes)
-            if (range == null) { liveViewMetrics.noJpeg(bytes.size); continue }
-            liveViewMetrics.frame(bytes, bytes.size, range.first, range.last - range.first + 1)
-            emit(LiveFrame(bytes, range.first, range.last - range.first + 1, System.nanoTime()))
-            frames++
             val now = System.nanoTime()
-            if (now - windowStart > 1_000_000_000L) {
-                val fps = frames * 1e9f / (now - windowStart)
-                _status.update { it.copy(liveViewFps = fps) }
-                frames = 0; windowStart = now
+            val wait = scheduler.onReply(cls, now)
+            liveViewMetrics.reply(cls, scheduler.tcamMs)
+            when (cls) {
+                ReplyClass.FRAME_NEW -> {
+                    val b = bytes!!; val rg = range!!
+                    lastFingerprint = fingerprint
+                    liveViewMetrics.frame(b, b.size, rg.first, rg.last - rg.first + 1)
+                    emit(LiveFrame(b, rg.first, rg.last - rg.first + 1, now))
+                    lastEmitNs = now
+                    frames++
+                    if (now - windowStart > 1_000_000_000L) {
+                        val fps = frames * 1e9f / (now - windowStart)
+                        _status.update { it.copy(liveViewFps = fps) }
+                        frames = 0; windowStart = now
+                    }
+                }
+                // A static picture must not look like a stall: re-show the same frame now and then.
+                ReplyClass.FRAME_DUP -> if (now - lastEmitNs > PtpPullScheduler.DUP_KEEPALIVE_NS) {
+                    val b = bytes!!; val rg = range!!
+                    emit(LiveFrame(b, rg.first, rg.last - rg.first + 1, now))
+                    lastEmitNs = now
+                }
+                ReplyClass.HARD -> if (!session.transport.isOpen || scheduler.consecutiveHard >= PtpPullScheduler.MAX_HARD) {
+                    throw r.exceptionOrNull() ?: PtpException("Live view: session not open", resp?.code ?: 0)
+                }
+                else -> {}
+            }
+            if (wait > 0) {
+                val w0 = System.nanoTime()
+                delay(wait)
+                liveViewMetrics.retryWait((System.nanoTime() - w0) / 1000)
             }
         }
     }.flowOn(Dispatchers.IO)

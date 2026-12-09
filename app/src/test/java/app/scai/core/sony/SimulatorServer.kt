@@ -22,6 +22,7 @@ class SimulatorServer {
         assumeTrue("set SCAI_SIM_MINUTES to run the simulator", minutes != null)
         SimulatedSonyCamera(photoProps = true, recordingStateProp = true, listenPort = 15740).use { sim ->
             sim.liveJpeg = ScriptedCamera.sceneJpeg(640, 360)
+            sim.liveUniqueFrames = true
             println("SIMULATOR READY on 15740 for $minutes min")
             val end = System.currentTimeMillis() + minutes!! * 60_000
             var last = ""

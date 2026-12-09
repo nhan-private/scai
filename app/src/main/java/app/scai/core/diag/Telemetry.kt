@@ -47,6 +47,8 @@ data class TelemetrySnapshot(
         put("loop.lock_wait_p95_us", c?.lockWaitP95Micros); put("loop.retry_wait_share", c?.retryWaitShare)
         put("loop.lock_wait_share", c?.lockWaitShare); put("loop.transaction_share", c?.transactionShare)
         put("loop.empty_reply_share", c?.emptyReplyShare); put("loop.mean_object_bytes", c?.meanObjectBytes)
+        for (rc in app.scai.core.live.ReplyClass.entries) put("loop.reply." + rc.name.lowercase(), c?.let { it.replies[rc] ?: 0L })
+        put("loop.frame_period_ms", c?.framePeriodMs); put("loop.pacing_wait_share", c?.pacingWaitShare)
         put("loop.frame_size", c?.takeIf { it.frameWidth > 0 }?.let { "${it.frameWidth}x${it.frameHeight}" })
         put("pipe.presented_fps", presentedFps); put("pipe.received_fps", receivedFps); put("pipe.drop_ratio", dropRatio)
         put("pipe.decode_ms", decodeMillis); put("pipe.analysis_ms", analysisMillis); put("pipe.arrival_to_display_ms", arrivalToDisplayMillis)
@@ -123,6 +125,13 @@ object LimitingStageClassifier {
     const val EMPTY_REPLY_SHARE = 0.5
     const val TRANSACTION_SHARE = 0.7
 
+    /** True when retry waits average no more than 1.1 learned frame periods per new frame. */
+    fun waitsTrackCamera(c: app.scai.core.live.LiveViewCounters): Boolean {
+        val period = c.framePeriodMs ?: return false
+        if (c.frames <= 0) return false
+        return c.retryWaitTotalMicros / 1000.0 / c.frames <= period * 1.1
+    }
+
     fun classify(s: TelemetrySnapshot): Verdict {
         val reasons = mutableListOf<String>()
         // Phone side first: it is measured directly.
@@ -144,7 +153,9 @@ object LimitingStageClassifier {
         }
         fun pct(x: Double) = "%.0f%%".format(java.util.Locale.US, x * 100)
         return when {
-            c.retryWaitShare > RETRY_SHARE -> Verdict(Stage.RETRY_BOUND, listOf("retry wait ${pct(c.retryWaitShare)} of loop time"))
+            // Waiting at most about one learned frame period per new frame is waiting *for the camera*
+            // (adaptive scheduler), not a retry penalty; only longer waits make the loop retry-bound.
+            c.retryWaitShare > RETRY_SHARE && !waitsTrackCamera(c) -> Verdict(Stage.RETRY_BOUND, listOf("retry wait ${pct(c.retryWaitShare)} of loop time"))
             c.lockWaitShare > LOCK_SHARE -> Verdict(Stage.LOCK_BOUND, listOf("lock wait ${pct(c.lockWaitShare)} of loop time"))
             c.emptyReplyShare > EMPTY_REPLY_SHARE -> Verdict(Stage.CAMERA_BOUND, listOf("${pct(c.emptyReplyShare)} of replies had no new frame"))
             c.transactionShare > TRANSACTION_SHARE -> Verdict(Stage.TRANSFER_BOUND, listOf("transactions ${pct(c.transactionShare)} of loop time"))

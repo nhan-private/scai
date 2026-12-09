@@ -111,7 +111,7 @@ class LiveViewBottleneckBenchmark {
 
         fun run(frameDelay: Long, propDelay: Long, pollMs: Long, seconds: Int = 6, tools: Boolean = false, newFrameEvery: Long = 0, notReady: Int = 0x2019): String {
             SimulatedSonyCamera(photoProps = true).use { sim ->
-                sim.liveNewFrameEveryMs = newFrameEvery; sim.liveNotReadyCode = notReady
+                sim.liveNewFrameEveryMs = newFrameEvery; sim.liveNotReadyCode = notReady; sim.liveUniqueFrames = true
                 sim.liveJpeg = jpg; sim.liveFrameDelayMs = frameDelay; sim.propertyDelayMs = propDelay
                 val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
                 try {
