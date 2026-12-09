@@ -40,6 +40,15 @@ class ControlSupportTest {
         }
     }
 
+    @Test fun rawCodeValuesArePartial() {
+        val raw = p(PropId.PICTURE_PROFILE, options = listOf(PropOption("1", "Code 0x01"), PropOption("2", "Code 0x02")))
+        val s = ControlSupport.evaluate(ControlFeature.PICTURE_PROFILE, listOf(raw), emptySet())
+        assertEquals(SupportLevel.PARTIAL, s.level)
+        assertTrue(s.reason, s.reason.contains("raw camera codes"))
+        val named = p(PropId.PICTURE_PROFILE, options = listOf(PropOption("1", "PP1"), PropOption("2", "PP2")))
+        assertEquals(SupportLevel.FULL, level(ControlFeature.PICTURE_PROFILE, listOf(named)))
+    }
+
     @Test fun nothingIsMarkedHardwareVerified() {
         val all = ControlSupport.evaluate(PropId.entries.map { p(it) }, Capability.entries.toSet())
         assertEquals(ControlFeature.entries.size, all.size)

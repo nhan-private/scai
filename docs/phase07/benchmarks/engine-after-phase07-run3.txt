@@ -1,0 +1,60 @@
+LIVE VIEW ENGINE BENCHMARK (current code) — SCAI code against the scripted simulator, host JVM
+NOT a camera or phone measurement. Camera behaviour is an input. CPU/alloc = SCAI's coroutine threads only.
+Host: 4 cores, amd64
+Frame: 1024x680 JPEG, 119131 bytes, unique per served frame
+
+L1  instant camera (always a new frame, no delay)
+    L1   served  182.8/s · requests   182.8/s · received  182.6/s · displayed  182.8/s · drop  -0% · latency p50   2.3 p95   2.9 ms · client CPU   48% · alloc    0.8 MB/s · GC 5 (26 ms) · polls 0.4/s · bitmaps 3
+       PTP live view: JPEG 1024×680 · request 0.3 ms (lock wait 0.0 ms) · non-JPEG 0 · not-OK 0
+       buffers: receive allocated 2 / reused 1185 · mailbox drops 0 · scopes run 0 / skipped 0 (last 0.0 ms)
+
+L2  camera takes 33 ms per GetObject (blocking)
+    L2   served   29.6/s · requests    29.6/s · received   29.6/s · displayed   29.6/s · drop   0% · latency p50   2.8 p95   3.7 ms · client CPU   10% · alloc    0.1 MB/s · GC 0 (0 ms) · polls 0.4/s · bitmaps 3
+       PTP live view: JPEG 1024×680 · request 33.7 ms (lock wait 0.0 ms) · non-JPEG 0 · not-OK 0
+       buffers: receive allocated 2 / reused 191 · mailbox drops 0 · scopes run 0 / skipped 0 (last 0.0 ms)
+
+L3  new frame every 33 ms; early request → DeviceBusy
+    L3   served   29.0/s · requests    64.2/s · received   29.0/s · displayed   29.0/s · drop   0% · latency p50   2.8 p95   3.8 ms · client CPU   11% · alloc    0.2 MB/s · GC 1 (4 ms) · polls 0.4/s · bitmaps 3
+       PTP live view: JPEG 1024×680 · request 0.4 ms (lock wait 0.0 ms) · non-JPEG 0 · not-OK 225
+       buffers: receive allocated 2 / reused 410 · mailbox drops 0 · scopes run 0 / skipped 0 (last 0.0 ms)
+
+L4  new frame every 33 ms; early request → GeneralError 0x2002
+    L4   served   29.0/s · requests    64.8/s · received   29.0/s · displayed   29.0/s · drop   0% · latency p50   2.7 p95   3.7 ms · client CPU   11% · alloc    0.2 MB/s · GC 0 (0 ms) · polls 0.4/s · bitmaps 3
+       PTP live view: JPEG 1024×680 · request 0.4 ms (lock wait 0.0 ms) · non-JPEG 0 · not-OK 227
+       buffers: receive allocated 2 / reused 412 · mailbox drops 0 · scopes run 0 / skipped 0 (last 0.0 ms)
+
+L5  new frame every 66 ms; early request → GeneralError 0x2002
+    L5   served   14.8/s · requests    59.2/s · received   14.8/s · displayed   14.8/s · drop   0% · latency p50   2.5 p95   3.4 ms · client CPU    6% · alloc    0.2 MB/s · GC 1 (4 ms) · polls 0.4/s · bitmaps 3
+       PTP live view: JPEG 1024×680 · request 0.2 ms (lock wait 0.0 ms) · non-JPEG 0 · not-OK 291
+       buffers: receive allocated 2 / reused 386 · mailbox drops 0 · scopes run 0 / skipped 0 (last 0.0 ms)
+
+L6  new frame every 33 ms; early request → previous frame again (duplicate)
+    L6   served   29.0/s · requests    65.0/s · received   29.0/s · displayed   29.0/s · drop   0% · latency p50   2.4 p95   3.4 ms · client CPU   10% · alloc    0.2 MB/s · GC 0 (0 ms) · polls 0.6/s · bitmaps 3
+       PTP live view: JPEG 1024×680 · request 0.4 ms (lock wait 0.0 ms) · non-JPEG 0 · not-OK 0
+       buffers: receive allocated 1 / reused 415 · mailbox drops 0 · scopes run 0 / skipped 0 (last 0.0 ms)
+
+L7  new frame every 33 ms; early request → OK without JPEG
+    L7   served   29.0/s · requests    64.8/s · received   29.0/s · displayed   29.0/s · drop   0% · latency p50   2.7 p95   3.4 ms · client CPU   10% · alloc    0.2 MB/s · GC 3 (12 ms) · polls 0.4/s · bitmaps 3
+       PTP live view: JPEG 1024×680 · request 0.3 ms (lock wait 0.0 ms) · non-JPEG 229 · not-OK 0
+       buffers: receive allocated 2 / reused 414 · mailbox drops 0 · scopes run 0 / skipped 0 (last 0.0 ms)
+
+L8  33 ms blocking camera + 100 ms property-table reads, 700 ms poll
+    L8   served   28.4/s · requests    28.4/s · received   28.4/s · displayed   28.4/s · drop   0% · latency p50   2.7 p95   3.5 ms · client CPU    9% · alloc    0.1 MB/s · GC 0 (0 ms) · polls 0.4/s · bitmaps 3
+       PTP live view: JPEG 1024×680 · request 33.6 ms (lock wait 1.7 ms) · non-JPEG 0 · not-OK 0
+       buffers: receive allocated 2 / reused 182 · mailbox drops 0 · scopes run 0 / skipped 0 (last 0.0 ms)
+
+L9  33 ms blocking camera + 100 ms table reads + property event every 100 ms
+    L9   served   23.6/s · requests    23.6/s · received   23.6/s · displayed   23.6/s · drop   0% · latency p50   2.9 p95   4.1 ms · client CPU    9% · alloc    0.2 MB/s · GC 1 (5 ms) · polls 2.0/s · bitmaps 3
+       PTP live view: JPEG 1024×680 · request 33.7 ms (lock wait 9.5 ms) · non-JPEG 0 · not-OK 0
+       buffers: receive allocated 2 / reused 149 · mailbox drops 0 · scopes run 0 / skipped 0 (last 0.0 ms)
+
+L10  33 ms blocking camera, all monitoring tools + scopes on
+    L10  served   29.6/s · requests    29.6/s · received   29.6/s · displayed   29.6/s · drop   0% · latency p50  11.2 p95  13.9 ms · client CPU   48% · alloc    0.1 MB/s · GC 0 (0 ms) · polls 0.4/s · bitmaps 12
+       PTP live view: JPEG 1024×680 · request 33.7 ms (lock wait 0.0 ms) · non-JPEG 0 · not-OK 0
+       buffers: receive allocated 2 / reused 191 · mailbox drops 0 · scopes run 192 / skipped 0 (last 3.2 ms)
+
+L11  instant camera, all monitoring tools + scopes on
+    L11  served  180.0/s · requests   180.0/s · received  179.8/s · displayed   95.8/s · drop  47% · latency p50  13.5 p95  16.3 ms · client CPU  140% · alloc    0.6 MB/s · GC 4 (19 ms) · polls 0.6/s · bitmaps 12
+       PTP live view: JPEG 1024×680 · request 0.3 ms (lock wait 0.0 ms) · non-JPEG 0 · not-OK 0
+       buffers: receive allocated 4 / reused 1169 · mailbox drops 522 · scopes run 648 / skipped 0 (last 2.9 ms)
+

@@ -63,7 +63,7 @@ enum class ControlFeature(
 
     MOVIE_FORMAT("Movie file format (recording format / codec family)", ControlModule.VIDEO, listOf(PropId.MOVIE_FORMAT)),
     MOVIE_RECORD_SETTING("Movie record setting (resolution, frame rate and bitrate as one Sony setting)", ControlModule.VIDEO, listOf(PropId.MOVIE_QUALITY)),
-    PICTURE_PROFILE("Picture profile (incl. S-Log when the camera lists it)", ControlModule.VIDEO, listOf(PropId.PICTURE_PROFILE)),
+    PICTURE_PROFILE("Picture profile (S-Log etc. only when the camera names its values)", ControlModule.VIDEO, listOf(PropId.PICTURE_PROFILE)),
     MOVIE_RECORD("Start / stop recording", ControlModule.VIDEO, capability = Capability.MOVIE_RECORD),
     CINE_EI("Cine EI / base ISO", ControlModule.VIDEO,
         missingCommand = "no documented PTP property code for Cine EI or base ISO is known to SCAI"),
@@ -78,6 +78,9 @@ data class FeatureSupport(
 )
 
 object ControlSupport {
+    /** Label prefix used for values whose meaning is undocumented (see `SonyProps`). */
+    const val RAW_CODE_PREFIX = "Code "
+
     /** Evaluates every [ControlFeature] against what the session reports right now. */
     fun evaluate(properties: List<CameraProp>, capabilities: Set<Capability>): List<FeatureSupport> =
         ControlFeature.entries.map { f -> evaluate(f, properties, capabilities) }
@@ -94,11 +97,14 @@ object ControlSupport {
         val readOnly = found.filter { !it.writable }
         val stepOnly = found.filter { it.writable && it.stepOnly }
         val noChoices = found.filter { it.writable && !it.stepOnly && it.options.isEmpty() && it.numericRange == null }
+        // Values shown as raw codes ("Code 0x…") can be selected, but the user cannot tell what they mean.
+        val rawCodes = found.filter { it.writable && it.options.isNotEmpty() && it.options.all { o -> o.label.startsWith(RAW_CODE_PREFIX) } }
         val limits = buildList {
             if (missing.isNotEmpty()) add("only part reported (missing ${missing.joinToString()})")
             if (readOnly.isNotEmpty()) add("read-only in the current mode: ${readOnly.joinToString { it.label }}")
             if (stepOnly.isNotEmpty()) add("relative steps only: ${stepOnly.joinToString { it.label }}")
             if (noChoices.isNotEmpty()) add("no list of values reported: ${noChoices.joinToString { it.label }}")
+            if (rawCodes.isNotEmpty()) add("values are raw camera codes whose meaning is not documented: ${rawCodes.joinToString { it.label }}")
         }
         return if (limits.isEmpty()) FeatureSupport(f, SupportLevel.FULL, "reported and changeable (${found.size} of ${f.props.size} properties)")
         else FeatureSupport(f, SupportLevel.PARTIAL, limits.joinToString("; "))
