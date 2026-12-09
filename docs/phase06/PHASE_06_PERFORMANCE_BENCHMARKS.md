@@ -12,7 +12,8 @@
 - `engine-0-baseline.txt`: before Phase 06.
 - `engine-1-scheduler.txt`: after P6-1.
 - `engine-2-property-coalescing.txt`: after P6-2.
-- `engine-3-pipeline.txt`: final, after P6-3.
+- `engine-3-pipeline.txt`: after P6-3 (first Phase 06 report).
+- `engine-4-p65.txt`, `engine-4-p65-run2.txt`, `engine-4-p65-run3.txt`: after P6-5 (continuation), three independent runs of the same code to show run-to-run variation.
 - `bottleneck-0-baseline.txt`, `bottleneck-1-scheduler.txt`, `bottleneck-3-final.txt`: the older E1–E7 benchmark (`LiveViewBottleneckBenchmark`).
 
 ## 1. Method
@@ -110,7 +111,7 @@ Displayed frames/s for the key scenarios after each step:
 | L11 | 3 / 1,164 | 396 | 769 / 0 (3.2 ms) | 12 |
 
 **Tool cost at 960×640, measured separately** (`LiveViewHandoffTest`, `MonitoringPerformanceTest`):
-- **Overlay pass** (luma + zebra + peaking + false colour + bitmap upload): about 9 ms on the frame thread.
+- **Frame-thread analysis stage** (`analysisMillis`, last frame of the run: down-scale, pixel read, luma + zebra + peaking + false colour, bitmap upload): about 9 ms on the frame thread. The per-pixel tools alone are about 2 ms of that, warmed up (see §5b).
 - **Scope pass:** about 3–5 ms on the worker.
 - **Allocation per analysed frame with all tools:** 2,393 KB before → **0.1 KB** after (vectorscope fix).
 
@@ -142,11 +143,43 @@ From `bottleneck-0-baseline.txt` and `bottleneck-3-final.txt`. Same caveats: sim
 
 **E5 caveat.** The configured 120 ms poll is no longer honoured while live view runs: the backup poll becomes 2 s, and refreshes follow events. Capture flows that need fast polling (waiting for a shot, AF confirmation) poll directly and are unaffected.
 
+## 5b. P6-5 continuation (software-only)
+
+All numbers [SIM], host JVM. Three runs of the same code (`engine-4-p65*.txt`), compared with the single P6-3 run.
+
+| ID | P6-3 (`engine-3`) | P6-5 run 1 | P6-5 run 2 | P6-5 run 3 |
+|---|---|---|---|---|
+| L4 displayed/s (0x2002) | 28.8 | 28.6 | 28.6 | 28.6 |
+| L5 displayed/s (66 ms, 0x2002) | 14.8 | 14.8 | 14.8 | 14.8 |
+| L9 displayed/s (event storm) | 23.2 | 23.4 | 23.2 | 23.2 |
+| L10 displayed/s (tools on) | 29.4 | 29.6 | 29.8 | 29.6 |
+| L10 latency p50 / p95 ms | 9.1 / 13.7 | 9.8 / 12.0 | 9.2 / 12.3 | 9.5 / 10.8 |
+| L11 displayed/s (instant camera, tools on) | 114.2 | 125.0 | 110.8 | 128.0 |
+| L11 latency p50 / p95 ms | 11.8 / 14.7 | 11.0 / 14.4 | 12.1 / 14.8 | 10.9 / 13.8 |
+
+**Reading it honestly:**
+- **Frame rates are unchanged** (as expected: P6-5 did not touch the PTP/IP scheduling path the benchmark exercises).
+- **L10 latency p50 did not measurably change** (9.1 → 9.2–9.8 ms). p95 was lower in all three runs (10.8–12.3 vs 13.7 ms), but the P6-3 figure is a single run, so this is not claimed as an improvement.
+- **Why the two-band overlay pass barely shows end to end:** the isolated overlay pass (luma + zebra + peaking + false colour, 960×640, warmed up) went from **2.1 → 1.4 ms** (`MonitoringPerformanceTest.overlayPassOnTwoBands`). The frame-thread analysis stage as a whole (`pipe.analysis_ms`, ≈ 6–9 ms here) also contains the down-scale to processing width (≈ 1.2 ms), `getPixels` (≈ 1.5 ms), two `setPixels` uploads (≈ 0.4 ms each) and the copy handed to the scope worker. Those stages were not changed, so a ~0.7 ms saving is inside this host's run-to-run noise.
+- **L11** (camera faster than the phone can process, tools on) shows 111–128 displayed/s across three runs of the same code: this is the noise band for that scenario.
+- The two-band split runs only on phones with ≥ 4 cores. Whether it helps on the user's phone is **NOT VERIFIED**; `pipe.analysis_ms` in the export (H3b) will show it.
+
+**Changes that the benchmark cannot show** (tested instead):
+
+| Change | Why not in the benchmark | Evidence |
+|---|---|---|
+| USB merged response kept (P6-B8) | The benchmark uses PTP/IP; the defect is USB-only | `UsbPtpTransportTest.responseMergedIntoDataTransferIsNotLost`: each of six payload sizes completes without the 3 s timeout wait; the old code failed with "USB read timed out or failed" |
+| USB empty-read spin (P6-B9) | Same | `endlessEmptyTransfersFailInsteadOfSpinning`: fails with "stalled"; the old code never returned |
+| `prepareToDraw()` before publish | No GPU in the host JVM | None possible here; **NOT VERIFIED** |
+| Remote API pooling and counters | Not in the PTP benchmark | `RemoteApiSimulationTest.liveViewReusesBuffersAndReportsCounters`: 5 frames through the real stream parser with ≤ 3 receive arrays |
+
+**Single-probe stage timings** (1024×680 JPEG, host JVM, one probe run; for orientation only): decode ≈ 1.0 ms, down-scale to 960 px ≈ 1.2 ms, `getPixels` ≈ 1.5 ms, overlays ≈ 2.2 ms (one band), `setPixels` ≈ 0.4 ms, array copy ≈ 0.2 ms. The probe was a temporary test and is not committed.
+
 ## 6. Hardware and Monitor+ comparison: NOT VERIFIED
 
 | Measurement | Status |
 |---|---|
-| FX30 live view fps over USB, before/after | **NOT VERIFIED**: no camera or phone reachable from this environment |
+| FX30 live view fps over USB, before/after | **NOT VERIFIED**: no camera or phone reachable from this environment. Procedure: [PHASE_06_FX30_HARDWARE_TEST_PROCEDURE.md](PHASE_06_FX30_HARDWARE_TEST_PROCEDURE.md) |
 | Other Sony bodies | **NOT VERIFIED** |
 | Phone CPU, memory, GC, thermal | **NOT VERIFIED** |
 | USB negotiated speed and throughput | **NOT VERIFIED** (the app reports the endpoint packet size on hardware) |

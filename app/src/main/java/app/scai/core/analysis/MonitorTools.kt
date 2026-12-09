@@ -49,8 +49,11 @@ object LumaPlane {
 
     fun luma(c: Int): Int = (KR * ((c shr 16) and 0xFF) + KG * ((c shr 8) and 0xFF) + KB * (c and 0xFF) + 32768) shr 16
 
-    fun compute(px: IntArray, n: Int, out: IntArray) {
-        for (i in 0 until n) {
+    fun compute(px: IntArray, n: Int, out: IntArray) = compute(px, 0, n, out)
+
+    /** Luma of pixels [from] until [to] only (row bands can run on separate threads). */
+    fun compute(px: IntArray, from: Int, to: Int, out: IntArray) {
+        for (i in from until to) {
             val c = px[i]
             out[i] = (KR * ((c shr 16) and 0xFF) + KG * ((c shr 8) and 0xFF) + KB * (c and 0xFF) + 32768) shr 16
         }
@@ -217,7 +220,10 @@ object FalseColorTool {
 
     fun color(l: Int): Int = table[l]
 
-    fun render(luma: IntArray, n: Int, out: IntArray) { for (i in 0 until n) out[i] = table[luma[i]] }
+    fun render(luma: IntArray, n: Int, out: IntArray) = render(luma, 0, n, out)
+
+    /** Pixels [from] until [to] only. */
+    fun render(luma: IntArray, from: Int, to: Int, out: IntArray) { for (i in from until to) out[i] = table[luma[i]] }
 }
 
 /** Zebra stripes on pixels at or above [highPercent] (and optionally at or below [lowPercent]). */
@@ -226,10 +232,14 @@ object ZebraTool {
     const val LOW = 0xCC3D7BFF.toInt()
 
     /** Writes stripes into [overlay] (transparent elsewhere). [phase] animates the stripes. */
-    fun render(luma: IntArray, w: Int, h: Int, highPercent: Int, lowPercent: Int, phase: Int, overlay: IntArray) {
+    fun render(luma: IntArray, w: Int, h: Int, highPercent: Int, lowPercent: Int, phase: Int, overlay: IntArray) =
+        render(luma, w, h, highPercent, lowPercent, phase, overlay, 0, h)
+
+    /** Rows [y0] until [y1] only. */
+    fun render(luma: IntArray, w: Int, h: Int, highPercent: Int, lowPercent: Int, phase: Int, overlay: IntArray, y0: Int, y1: Int) {
         val hi = (highPercent * 255 + 50) / 100
         val lo = if (lowPercent > 0) (lowPercent * 255 + 50) / 100 else -1
-        for (y in 0 until h) {
+        for (y in y0 until minOf(y1, h)) {
             val row = y * w
             for (x in 0 until w) {
                 val l = luma[row + x]
@@ -247,10 +257,14 @@ object ZebraTool {
 object PeakingTool {
     fun threshold(sensitivity: Float): Int = (110 - sensitivity.coerceIn(0f, 1f) * 85).toInt()
 
-    fun render(luma: IntArray, w: Int, h: Int, sensitivity: Float, color: Int, overlay: IntArray) {
+    fun render(luma: IntArray, w: Int, h: Int, sensitivity: Float, color: Int, overlay: IntArray) =
+        render(luma, w, h, sensitivity, color, overlay, 0, h)
+
+    /** Rows [y0] until [y1] only; reads luma of the neighbouring rows, so the whole luma plane must be ready. */
+    fun render(luma: IntArray, w: Int, h: Int, sensitivity: Float, color: Int, overlay: IntArray, y0: Int, y1: Int) {
         val thr = threshold(sensitivity)
         val col = color or -0x1000000
-        for (y in 1 until h - 1) {
+        for (y in maxOf(1, y0) until minOf(h - 1, y1)) {
             val row = y * w
             for (x in 1 until w - 1) {
                 val i = row + x

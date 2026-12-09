@@ -46,6 +46,11 @@
 | `TelemetryTest.waitingForTheCameraIsCameraBoundNotRetryBound` | Unit | Classifier: waits within one frame period are CAMERA_BOUND | Pass |
 | `LiveViewTelemetrySimTest` (updated) | Simulator | End-to-end export: retry wait, frame period, verdict CAMERA_BOUND | Pass |
 | `LiveViewEngineBenchmark` | Benchmark | L1–L11 report (see benchmarks); asserts only that it runs | Pass |
+| `UsbPtpTransportTest.responseMergedIntoDataTransferIsNotLost` (P6-5) | Unit (scripted USB pipes) | **P6-B8:** a device that sends no zero-length packet: the RESPONSE merged into the data transfer is read, for six payload sizes incl. packet-aligned ones; no timeout wait; the next transaction still works. Fails on the pre-P6-5 code ("USB read timed out or failed") | Pass |
+| `UsbPtpTransportTest.endlessEmptyTransfersFailInsteadOfSpinning` (P6-5) | Unit | **P6-B9:** endless zero-length reads in a data phase end with "stalled". Hangs on the pre-P6-5 code | Pass |
+| `MonitoringPerformanceTest.overlayPassOnTwoBands` (P6-5) | Robolectric | Two-band overlay and false-colour output identical to one band, pixel for pixel; prints both timings | Pass |
+| `RemoteApiSimulationTest.liveViewReusesBuffersAndReportsCounters` (P6-5) | Simulator | Remote API stream: 5 frames, ≤ 3 receive arrays, counters filled, summary label, `pushed` flag | Pass |
+| `TelemetryTest.pushedStreamWaitingForPacketsIsCameraPaced` (P6-5) | Unit | Pushed stream waiting for packets → CAMERA_BOUND, reason text, `loop.pushed_stream` field | Pass |
 
 **Simulator change behind several updated tests:** `liveUniqueFrames` was added to the existing simulator setups. Real frames differ (sensor noise). Byte-identical frames would now correctly be treated as duplicates.
 
@@ -54,7 +59,7 @@
 | Area | Evidence |
 |---|---|
 | Camera control (settings, capture, recording, transfer) | All existing protocol/simulation suites pass unchanged: `SonyPtpCameraSimulationTest`, `PhotoSettingsProtocolTest`, `VideoProtocolTest`, `RemoteShootingProtocolTest`, `TransferManagerTest`, `ControlsConcurrencyTest`, `AppIntegrationTest` and others |
-| Remote API | `RemoteApiSimulationTest` (6) pass |
+| Remote API | `RemoteApiSimulationTest` (7, one new) pass |
 | Live view controller lifecycle | `LiveViewPipelineTest` (10): delivery, newest-wins, stall, recovery, failure + retry, session loss, unsupported camera, release with two holders |
 | Monitoring tool accuracy | `MonitoringAccuracyTest` (17) and `AnalysisTest` (11) pass; vectorscope output unchanged after the allocation fix |
 | UI | Screenshot and UI tests pass (`UiScreenshotTest`, `MonitorWithCameraTest`, `ScopesRenderTest`, `PhotoControlsUiTest`, `VideoControlsUiTest`, `MotionTest`, `LifecycleAndStateSyncTest`). No layout or visual change was made |
@@ -71,7 +76,7 @@
 
 | Test | Status |
 |---|---|
-| H1 USB connect, H2 link speed, H3 live view (FX30) | **NOT VERIFIED**: no hardware |
+| H1 USB connect, H2 link speed, H3 live view (FX30) | **NOT VERIFIED**: no hardware. Procedure: [PHASE_06_FX30_HARDWARE_TEST_PROCEDURE.md](PHASE_06_FX30_HARDWARE_TEST_PROCEDURE.md) |
 | H13 other bodies | **NOT VERIFIED** |
 | H14 Monitor+ comparison | **NOT VERIFIED** |
 | On-phone performance, thermal, memory | **NOT VERIFIED** |

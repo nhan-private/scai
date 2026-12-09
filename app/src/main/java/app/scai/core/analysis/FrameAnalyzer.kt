@@ -37,7 +37,14 @@ class ScopeData(
  * [VectorscopeTool], [ZebraTool], [PeakingTool], [FalseColorTool], [ExposureTool]).
  * Thread-confined: call [analyze] from one worker thread.
  */
-class FrameAnalyzer {
+class FrameAnalyzer(
+    /**
+     * Optional second thread for the per-pixel overlay pass. When set, luma and the overlay tools run
+     * on two row bands at once (the calling thread does the top band). Each band writes only its own
+     * rows; the luma plane is complete before any tool reads it (peaking reads neighbouring rows).
+     */
+    private val helper: java.util.concurrent.ExecutorService? = null,
+) {
     private var luma = IntArray(0)
     private val waveformTool = WaveformTool()
     private val vectorscopeTool = VectorscopeTool()
@@ -50,6 +57,21 @@ class FrameAnalyzer {
     }
     private val slots = Array(3) { Slot() }
     private var slotIndex = 0
+
+    /**
+     * Runs [block] over rows [0, h): on two bands in parallel when a helper thread is available and the
+     * frame is large enough, otherwise in one call. Returns when both bands are done; a failure in the
+     * helper band is rethrown here.
+     */
+    private inline fun inBands(h: Int, crossinline block: (y0: Int, y1: Int) -> Unit) {
+        val ex = helper
+        if (ex == null || h < MIN_PARALLEL_ROWS) { block(0, h); return }
+        val mid = h / 2
+        val other = ex.submit { block(mid, h) }
+        try { block(0, mid) } finally {
+            try { other.get() } catch (e: java.util.concurrent.ExecutionException) { throw e.cause ?: e }
+        }
+    }
 
     /** Large buffers allocated so far (frame-size or scope images); stays constant in steady state. */
     val allocations = AtomicLong()
@@ -71,15 +93,24 @@ class FrameAnalyzer {
         val needLuma = (scopes && (s.histogram || s.exposureMeter || s.waveform)) || (overlays && (s.zebra || s.peaking || s.falseColor))
         if (needLuma) {
             if (luma.size < n) { luma = IntArray(n); allocations.incrementAndGet() }
-            LumaPlane.compute(px, n, luma)
+            val l = luma
+            inBands(h) { y0, y1 -> LumaPlane.compute(px, y0 * w, y1 * w, l) }
         }
-        // Overlays: zebra writes every pixel; otherwise clear, then peaking draws on top.
-        if (overlays && overlay != null && (s.zebra || s.peaking)) {
-            if (s.zebra) ZebraTool.render(luma, w, h, s.zebraLevel, s.zebraLowLevel, ((frame / 2) % 8).toInt(), overlay)
-            else overlay.fill(0, 0, n)
-            if (s.peaking) PeakingTool.render(luma, w, h, s.peakingSensitivity, s.peakingColor, overlay)
+        val drawOverlay = overlays && overlay != null && (s.zebra || s.peaking)
+        val drawFalse = overlays && s.falseColor && falseColorOut != null
+        if (drawOverlay || drawFalse) {
+            val l = luma
+            val phase = ((frame / 2) % 8).toInt()
+            inBands(h) { y0, y1 ->
+                if (drawOverlay) {
+                    // Zebra writes every pixel of its rows; otherwise clear them, then peaking draws on top.
+                    if (s.zebra) ZebraTool.render(l, w, h, s.zebraLevel, s.zebraLowLevel, phase, overlay!!, y0, y1)
+                    else overlay!!.fill(0, y0 * w, y1 * w)
+                    if (s.peaking) PeakingTool.render(l, w, h, s.peakingSensitivity, s.peakingColor, overlay, y0, y1)
+                }
+                if (drawFalse) FalseColorTool.render(l, y0 * w, y1 * w, falseColorOut!!)
+            }
         }
-        if (overlays && s.falseColor && falseColorOut != null) FalseColorTool.render(luma, n, falseColorOut)
 
         if (!scopes || !wantsScopes(s)) return null
         slotIndex = (slotIndex + 1) % slots.size
@@ -103,6 +134,8 @@ class FrameAnalyzer {
 
     companion object {
         const val WAVEFORM_MAX_WIDTH = 360
+        /** Below this height the hand-over to the helper costs more than it saves [EST]. */
+        const val MIN_PARALLEL_ROWS = 96
 
         /** True when any scope or meter is switched on. */
         fun wantsScopes(s: MonitorSettings) = s.histogram || s.rgbHistogram || s.waveform || s.vectorscope || s.exposureMeter

@@ -69,6 +69,24 @@ class MonitoringPerformanceTest {
         assertTrue(report, everything < 250.0)
     }
 
+    /** Frame-thread overlay pass (luma + zebra + peaking + false colour), one band vs two bands. */
+    @Test fun overlayPassOnTwoBands() {
+        val px = natural(); val n = w * h
+        val ov1 = IntArray(n); val fc1 = IntArray(n); val ov2 = IntArray(n); val fc2 = IntArray(n)
+        val s = MonitorSettings(tools = 7, scopes = 0)
+        val one = FrameAnalyzer()
+        val pool = java.util.concurrent.Executors.newSingleThreadExecutor()
+        try {
+            val two = FrameAnalyzer(pool)
+            val t1 = time(60) { one.analyze(px, w, h, s, ov1, fc1, overlays = true, scopes = false) }
+            val t2 = time(60) { two.analyze(px, w, h, s, ov2, fc2, overlays = true, scopes = false) }
+            println("Overlay pass ${w}×${h} (JVM, not a phone): one band %.2f ms, two bands %.2f ms".format(t1, t2))
+            // Same frame count on both analyzers, so the zebra phase matches: outputs must be identical.
+            assertTrue("overlay identical", ov1.contentEquals(ov2))
+            assertTrue("false colour identical", fc1.contentEquals(fc2))
+        } finally { pool.shutdown() }
+    }
+
     /** T-LV-6 (analysis part): with every tool on, a steady-state frame allocates (almost) nothing. */
     @Test fun analysisDoesNotAllocatePerFrame() {
         val bean = runCatching { Class.forName("java.lang.management.ManagementFactory").getMethod("getThreadMXBean").invoke(null) }.getOrNull()

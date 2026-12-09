@@ -91,8 +91,15 @@ class MonitorPipeline(
     private val _frames = MutableStateFlow<MonitorFrame?>(null)
     val frames: StateFlow<MonitorFrame?> = _frames
 
-    /** Overlay pass; confined to the frame thread. */
-    private val analyzer = FrameAnalyzer()
+    /**
+     * Overlay pass; confined to the frame thread, which may hand the bottom half of each frame to one
+     * helper thread (phones have ≥ 4 cores; the thread is created on first use).
+     */
+    private val analyzer = FrameAnalyzer(
+        if (Runtime.getRuntime().availableProcessors() >= 4)
+            java.util.concurrent.Executors.newSingleThreadExecutor { r -> Thread(r, "lv-overlay").apply { isDaemon = true } }
+        else null,
+    )
     /** Scope pass; confined to the scope worker. */
     private val scopeAnalyzer = FrameAnalyzer()
     private val allocations = java.util.concurrent.atomic.AtomicLong()
@@ -314,6 +321,9 @@ class MonitorPipeline(
     val analysisAllocations: Long get() = analyzer.allocations.get()
 
     private fun publish(f: MonitorFrame) {
+        // Start the GPU texture upload now (Android 7+: asynchronous on the RenderThread), instead of
+        // when the next draw finds a changed bitmap. No effect on content; safe to call repeatedly.
+        f.image?.prepareToDraw(); f.overlay?.prepareToDraw(); f.falseColor?.prepareToDraw()
         _frames.value = f
         displayed.incrementAndGet()
         lastDisplayedNanos = System.nanoTime()

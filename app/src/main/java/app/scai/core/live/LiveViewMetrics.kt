@@ -34,7 +34,7 @@ object JpegInfo {
  * Measurements of the camera live-view request loop (diagnostics only; nothing here changes
  * behaviour). Thread-safe: updated by the live-view loop, read by the diagnostics report.
  */
-class LiveViewMetrics {
+class LiveViewMetrics(private val label: String = "PTP live view", private val pushed: Boolean = false) {
     private var startedAtMillis = 0L
     private var requests = 0L
     private var frames = 0L
@@ -113,6 +113,7 @@ class LiveViewMetrics {
             pacingWaitTotalMicros = pacingWaitTotalMicros, framePeriodMs = tcamMs,
             propertyReads = propertyReads, propertyReadTotalMicros = propertyReadMicros, propertyRefreshesDeferred = propertyDeferred,
             receiveBuffersAllocated = pool?.allocated ?: 0, receiveBuffersReused = pool?.reused ?: 0,
+            pushed = pushed,
         )
     }
 
@@ -140,7 +141,7 @@ class LiveViewMetrics {
     @Synchronized fun summary(): String? {
         if (requests == 0L) return null
         val size = (lastSize ?: firstSize)?.let { "${it.first}×${it.second}" } ?: "?"
-        return "PTP live view: JPEG $size · request %.1f ms (lock wait %.1f ms) · non-JPEG %d · not-OK %d"
+        return "$label: JPEG $size · request %.1f ms (lock wait %.1f ms) · non-JPEG %d · not-OK %d"
             .format(requestTotalMicros / requests / 1000.0, lockWaitTotalMicros / requests / 1000.0, nonJpeg, nonOk.values.sum())
     }
 

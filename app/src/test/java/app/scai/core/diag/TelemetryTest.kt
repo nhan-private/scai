@@ -43,6 +43,13 @@ class TelemetryTest {
     @Test fun lockBound() = assertEquals(Stage.LOCK_BOUND, snap(camera = loop(lockMs = 4_000)).verdict.stage)
     @Test fun cameraBound() = assertEquals(Stage.CAMERA_BOUND, snap(camera = loop(frames = 30, nonJpeg = 70)).verdict.stage)
     @Test fun transferBound() = assertEquals(Stage.TRANSFER_BOUND, snap(camera = loop(txMs = 9_000)).verdict.stage)
+    @Test fun pushedStreamWaitingForPacketsIsCameraPaced() {
+        val pushed = loop(txMs = 9_000).copy(pushed = true)
+        val v = snap(camera = pushed).verdict
+        assertEquals(Stage.CAMERA_BOUND, v.stage)
+        assertTrue(v.reasons.single().startsWith("pushed stream"))
+        assertEquals("true", snap(camera = pushed).fields()["loop.pushed_stream"])
+    }
     @Test fun unclassified() = assertEquals(Stage.UNCLASSIFIED, snap().verdict.stage)
 
     @Test fun fewPipelineFramesDoNotTriggerPhoneVerdicts() {

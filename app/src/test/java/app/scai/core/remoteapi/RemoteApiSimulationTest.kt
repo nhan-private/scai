@@ -7,6 +7,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.buffer
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
@@ -107,6 +108,32 @@ class RemoteApiSimulationTest {
             runBlocking { cam.start() }
             val f = runBlocking { withTimeout(10_000) { cam.liveView().first() } }
             assertArrayEquals(sim.liveFrame, f.jpeg.copyOfRange(f.offset, f.offset + f.length))
+            runBlocking { cam.close() }
+        }
+    }
+
+    /** Phase 06: the stream reuses receive arrays when the consumer releases frames, and is measured. */
+    @Test fun liveViewReusesBuffersAndReportsCounters() {
+        Sim(originalPostview = true).use { sim ->
+            val cam = RemoteApiCamera(RemoteApiClient("${sim.base}/sony", null), null, RecordingReceiver(), scope)
+            runBlocking { cam.start() }
+            var frames = 0
+            runBlocking {
+                withTimeout(10_000) {
+                    // buffer(0) as in MonitorPipeline: no hidden queue, so at most one frame is in flight.
+                    cam.liveView().buffer(0).collect { f ->
+                        assertArrayEquals(sim.liveFrame, f.jpeg.copyOfRange(f.offset, f.offset + f.length))
+                        f.release(); frames++
+                    }
+                }
+            }
+            val c = cam.liveViewCounters()!!
+            assertEquals(5, frames)
+            assertEquals(5L, c.frames)
+            assertTrue("arrays allocated ${c.receiveBuffersAllocated}", c.receiveBuffersAllocated <= 3)
+            assertTrue("reused ${c.receiveBuffersReused}", c.receiveBuffersReused >= 2)
+            assertTrue(cam.liveViewSummary()!!.startsWith("Remote API live view"))
+            assertTrue("pushed-stream flag", c.pushed)
             runBlocking { cam.close() }
         }
     }

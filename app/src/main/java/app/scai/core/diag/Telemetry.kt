@@ -52,6 +52,7 @@ data class TelemetrySnapshot(
         put("loop.property_reads", c?.propertyReads); put("loop.property_read_share", c?.propertyReadShare)
         put("loop.property_refreshes_coalesced", c?.propertyRefreshesDeferred)
         put("loop.receive_buffers_allocated", c?.receiveBuffersAllocated); put("loop.receive_buffers_reused", c?.receiveBuffersReused)
+        put("loop.pushed_stream", c?.pushed)
         put("loop.frame_size", c?.takeIf { it.frameWidth > 0 }?.let { "${it.frameWidth}x${it.frameHeight}" })
         put("pipe.presented_fps", presentedFps); put("pipe.received_fps", receivedFps); put("pipe.drop_ratio", dropRatio)
         put("pipe.decode_ms", decodeMillis); put("pipe.analysis_ms", analysisMillis); put("pipe.arrival_to_display_ms", arrivalToDisplayMillis)
@@ -161,6 +162,9 @@ object LimitingStageClassifier {
             c.retryWaitShare > RETRY_SHARE && !waitsTrackCamera(c) -> Verdict(Stage.RETRY_BOUND, listOf("retry wait ${pct(c.retryWaitShare)} of loop time"))
             c.lockWaitShare > LOCK_SHARE -> Verdict(Stage.LOCK_BOUND, listOf("lock wait ${pct(c.lockWaitShare)} of loop time"))
             c.emptyReplyShare > EMPTY_REPLY_SHARE -> Verdict(Stage.CAMERA_BOUND, listOf("${pct(c.emptyReplyShare)} of replies had no new frame"))
+            // A pushed stream has no requests: its "transaction" time is the wait for the camera's next
+            // packet, so a high share means the camera (or the Wi-Fi link) sets the pace, not a slow transfer.
+            c.pushed && c.transactionShare > TRANSACTION_SHARE -> Verdict(Stage.CAMERA_BOUND, listOf("pushed stream: waiting for the camera's next packet ${pct(c.transactionShare)} of loop time (camera or network pace)"))
             c.transactionShare > TRANSACTION_SHARE -> Verdict(Stage.TRANSFER_BOUND, listOf("transactions ${pct(c.transactionShare)} of loop time"))
             else -> Verdict(Stage.UNCLASSIFIED, listOf("retry ${pct(c.retryWaitShare)}, lock ${pct(c.lockWaitShare)}, transactions ${pct(c.transactionShare)}"))
         }

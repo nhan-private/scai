@@ -64,6 +64,17 @@ class FrameBufferPool(private val keep: Int = DEFAULT_KEEP) {
 
         val isReleased: Boolean get() = released.get()
 
+        /**
+         * For readers that fill the array themselves (e.g. the Remote API stream parser): returns an
+         * array of at least [n] bytes and sets [length] to [n]. Contents are not preserved.
+         */
+        fun ensureCapacity(n: Int): ByteArray {
+            check(!released.get()) { "use after release" }
+            if (bytes.size < n) { allocations.incrementAndGet(); bytes = ByteArray(n) }
+            length = n
+            return bytes
+        }
+
         /** Returns the array to the pool; later calls do nothing. */
         fun release() {
             if (released.compareAndSet(false, true)) giveBack(bytes)

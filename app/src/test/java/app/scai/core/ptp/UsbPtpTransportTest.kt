@@ -28,7 +28,12 @@ class UsbPtpTransportTest {
         val params: LongArray = LongArray(0),
     )
 
-    class ScriptedDevice(override val inPacketSize: Int = 512, val reply: (op: Int, params: LongArray, dataOut: ByteArray?) -> Reply) : UsbPipes {
+    class ScriptedDevice(
+        override val inPacketSize: Int = 512,
+        /** false: no zero-length packet after a whole-packet transfer, so the next container joins the same transfer. */
+        val sendsZlp: Boolean = true,
+        val reply: (op: Int, params: LongArray, dataOut: ByteArray?) -> Reply,
+    ) : UsbPipes {
         override val description = "scripted USB"
         override val outPacketSize = inPacketSize
         override val hasInterruptIn = true
@@ -49,8 +54,13 @@ class UsbPtpTransportTest {
                 .putInt(lenField.toInt()).putShort(type.toShort()).putShort(code.toShort()).putInt(tid).put(payload).array()
 
         private fun queueTransfer(bytes: ByteArray) {
+            val last = transfers.lastOrNull()
+            if (!sendsZlp && last != null && last.isNotEmpty() && last.size % inPacketSize == 0) {
+                // The host's read only ends at a short packet: the two containers arrive as one transfer.
+                transfers.removeLast(); transfers += last + bytes; return
+            }
             transfers += bytes
-            if (bytes.isNotEmpty() && bytes.size % inPacketSize == 0) transfers += ByteArray(0) // ZLP
+            if (sendsZlp && bytes.isNotEmpty() && bytes.size % inPacketSize == 0) transfers += ByteArray(0) // ZLP
         }
 
         override fun bulkOut(buf: ByteArray, offset: Int, length: Int, timeoutMs: Int): Int {
@@ -140,6 +150,39 @@ class UsbPtpTransportTest {
             // The next transaction must not be confused by a leftover ZLP.
             assertEquals(PtpRc.OK, t.transaction(PtpOp.GetDeviceInfo, LongArray(0), null, ByteArraySink(), 1000).code)
         }
+    }
+
+    /** A device without ZLPs: the RESPONSE arrives in the same transfer as a whole-packet data phase. */
+    @Test fun responseMergedIntoDataTransferIsNotLost() {
+        for (size in listOf(512 - 12, 1024 - 12, 4096 - 12, 300_000 - 12 - (300_000 - 12) % 512 + 500, 512 * 1024 - 12, 1_048_576 - 12)) {
+            val payload = bytes(size)
+            val dev = ScriptedDevice(sendsZlp = false) { _, _, _ -> Reply(payload) }
+            val t = UsbPtpTransport(dev)
+            val sink = ByteArraySink()
+            val started = System.nanoTime()
+            val r = t.transaction(PtpOp.GetObject, longArrayOf(1), null, sink, 3000)
+            assertEquals("size $size", PtpRc.OK, r.code)
+            assertArrayEquals("size $size", payload, sink.bytes())
+            assertTrue("size $size: no timeout wait", (System.nanoTime() - started) / 1_000_000 < 1000)
+            assertEquals(PtpRc.OK, t.transaction(PtpOp.GetDeviceInfo, LongArray(0), null, ByteArraySink(), 1000).code)
+        }
+    }
+
+    @Test fun endlessEmptyTransfersFailInsteadOfSpinning() {
+        val base = ScriptedDevice { _, _, _ -> Reply(ByteArray(0)) }
+        val dev = object : UsbPipes by base {
+            var reads = 0
+            override fun bulkIn(buf: ByteArray, length: Int, timeoutMs: Int): Int {
+                reads++
+                if (reads == 1) { // DATA container announcing 10,000 bytes, then nothing but empty transfers
+                    ByteBuffer.wrap(buf).order(ByteOrder.LITTLE_ENDIAN).putInt(10_012).putShort(PtpContainer.DATA.toShort()).putShort(PtpOp.GetObject.toShort()).putInt(1)
+                    return 12
+                }
+                return 0
+            }
+        }
+        val r = runCatching { UsbPtpTransport(dev).transaction(PtpOp.GetObject, longArrayOf(1), null, ByteArraySink(), 1000) }
+        assertTrue(r.exceptionOrNull()?.message, r.exceptionOrNull()?.message?.contains("stalled") == true)
     }
 
     @Test fun superSpeedPacketSizeWorks() {

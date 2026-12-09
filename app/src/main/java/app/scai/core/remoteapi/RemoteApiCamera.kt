@@ -18,6 +18,8 @@ import app.scai.core.camera.SessionEvent
 import app.scai.core.camera.TransferOrigin
 import app.scai.core.camera.UnsupportedByCameraException
 import app.scai.core.camera.ValueTag
+import app.scai.core.live.FrameBufferPool
+import app.scai.core.live.LiveViewMetrics
 import app.scai.core.log.ScaiLog
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -467,6 +469,13 @@ class RemoteApiCamera(
 
     // ---------------------------------------------------------------- live view
 
+    /** Live-view stream measurements (export v2 `loop.*` fields; Phase 06 closes known issue K-3 for Remote API). */
+    private val liveViewMetrics = LiveViewMetrics("Remote API live view", pushed = true)
+
+    override fun liveViewSummary(): String? = liveViewMetrics.summary()
+
+    override fun liveViewCounters(): app.scai.core.live.LiveViewCounters? = liveViewMetrics.counters()
+
     override fun liveView(): Flow<LiveFrame> = flow {
         val url = runCatching { client.camera("startLiveviewWithSize", "L").getString(0) }
             .recoverCatching { client.camera("startLiveview").getString(0) }.getOrThrow()
@@ -479,17 +488,31 @@ class RemoteApiCamera(
             var frames = 0; var t0 = System.nanoTime()
             var focusFrames = emptyList<app.scai.core.camera.FocusFrame>()
             var focusAt = 0L
+            // Phase 06: JPEG payloads are read into reused arrays; the pipeline releases each after decoding.
+            val pool = FrameBufferPool()
+            liveViewMetrics.reset()
+            liveViewMetrics.attachPool(pool)
             while (coroutineContext.isActive && !closed) {
-                val p = parser.next() ?: break
-                if (p.type == 0x02) {
-                    focusFrames = LiveviewFrameInfo.parse(p.header ?: ByteArray(0), p.data, p.size)
-                    focusAt = System.nanoTime()
-                    continue
-                }
-                if (p.type != 0x01) continue
-                // Frame info older than 1 s is stale (the camera stopped sending it).
-                val ff = if (System.nanoTime() - focusAt < 1_000_000_000L) focusFrames else emptyList()
-                emit(LiveFrame(p.data, 0, p.size, System.nanoTime(), ff))
+                val lease = pool.acquire()
+                var handedOn = false
+                try {
+                    val t0 = System.nanoTime()
+                    val p = parser.next { size -> lease.ensureCapacity(size) } ?: break
+                    // The camera pushes frames, so the "request" time is the wait for the next packet.
+                    liveViewMetrics.request(0, (System.nanoTime() - t0) / 1000)
+                    if (p.type == 0x02) {
+                        focusFrames = LiveviewFrameInfo.parse(p.header ?: ByteArray(0), p.data, p.size)
+                        focusAt = System.nanoTime()
+                        continue
+                    }
+                    if (p.type != 0x01) { liveViewMetrics.noJpeg(p.size); continue }
+                    liveViewMetrics.reply(app.scai.core.live.ReplyClass.FRAME_NEW, null)
+                    liveViewMetrics.frame(p.data, p.size, 0, p.size)
+                    // Frame info older than 1 s is stale (the camera stopped sending it).
+                    val ff = if (System.nanoTime() - focusAt < 1_000_000_000L) focusFrames else emptyList()
+                    handedOn = true
+                    emit(LiveFrame(p.data, 0, p.size, System.nanoTime(), ff, onRelease = lease::release))
+                } finally { if (!handedOn) lease.release() }
                 frames++
                 val now = System.nanoTime()
                 if (now - t0 > 1_000_000_000L) {

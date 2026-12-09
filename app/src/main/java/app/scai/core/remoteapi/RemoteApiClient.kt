@@ -81,7 +81,10 @@ class LiveviewStreamParser(input: InputStream) {
      * Returns the next packet, or null at end of stream. On corrupt data the parser pushes the
      * bytes back and advances one byte at a time, so a valid header is never skipped.
      */
-    fun next(buffer: ByteArray? = null): Packet? {
+    fun next(buffer: ByteArray? = null): Packet? = next { size -> if (buffer != null && buffer.size >= size) buffer else ByteArray(size) }
+
+    /** Like [next], with the payload array supplied by [alloc] (called with the payload size). */
+    fun next(alloc: (Int) -> ByteArray): Packet? {
         try {
             while (true) {
                 din.readFully(common)
@@ -97,7 +100,7 @@ class LiveviewStreamParser(input: InputStream) {
                 val size = ((payloadHeader[4].toInt() and 0xFF) shl 16) or
                     ((payloadHeader[5].toInt() and 0xFF) shl 8) or (payloadHeader[6].toInt() and 0xFF)
                 val padding = payloadHeader[7].toInt() and 0xFF
-                val buf = if (buffer != null && buffer.size >= size) buffer else ByteArray(size)
+                val buf = alloc(size)
                 din.readFully(buf, 0, size)
                 if (padding > 0) din.skipBytes(padding)
                 return Packet(type, seq, buf, size, if (type == 0x02) payloadHeader.copyOf() else null)

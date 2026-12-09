@@ -11,9 +11,9 @@ What Phase 06 changes for each live-view path, and what is still to be measured:
 
 | Path | Bodies (from SCAI's registry, generation) | Phase 06 change | Expected effect [EST] | Hardware result |
 |---|---|---|---|---|
-| **USB PTP "PC Remote"** (`SonyPtpCamera` over USB) | Creators'-generation bodies (e.g. FX30, FX3, α7 IV, α6700, ZV-E1) and PC-Remote-generation bodies (e.g. α7 III, α6400, α9 II) | Adaptive scheduler, property coalescing, pooled receive, mailbox, present-before-analyse | If a body answers early live-view requests with a non-Busy code, the old fixed 250 ms back-off capped it at 4 fps; the scheduler removes that cap. If a body is instead limited by its own frame production or USB, fps will not change much | **NOT VERIFIED** |
+| **USB PTP "PC Remote"** (`SonyPtpCamera` over USB) | Creators'-generation bodies (e.g. FX30, FX3, α7 IV, α6700, ZV-E1) and PC-Remote-generation bodies (e.g. α7 III, α6400, α9 II) | Adaptive scheduler, property coalescing, pooled receive, mailbox, present-before-analyse. P6-5 (USB only): a response merged into the data transfer is no longer lost (was a 3 s stall), and endless empty reads fail instead of spinning | If a body answers early live-view requests with a non-Busy code, the old fixed 250 ms back-off capped it at 4 fps; the scheduler removes that cap. If a body is instead limited by its own frame production or USB, fps will not change much | **NOT VERIFIED** |
 | **Wi-Fi PTP/IP** (`SonyPtpCamera` over PTP/IP) | Same bodies when connected over Wi-Fi with Access Authentication off | Same code as USB: the scheduler is transport-independent | As above, plus Wi-Fi throughput limits | **NOT VERIFIED** |
-| **Camera Remote API** (HTTP live-view stream) | Older bodies (e.g. α6000/6300/6500, α7 II family) | Mailbox, present-before-analyse, allocation-free scopes (the stream itself is pushed by the camera; no request scheduling) | Less GC with tools on; frame rate set by the camera | **NOT VERIFIED** |
+| **Camera Remote API** (HTTP live-view stream) | Older bodies (e.g. α6000/6300/6500, α7 II family) | Mailbox, present-before-analyse, allocation-free scopes (the stream itself is pushed by the camera; no request scheduling). P6-5: pooled receive buffers and loop counters (`loop.*` with `loop.pushed_stream=true`); waiting for packets is classified as the camera's (or network's) pace | Less GC; frame rate set by the camera. The export now shows the packet wait and frame rate for these bodies too | **NOT VERIFIED** |
 | **UVC "USB Streaming"** (Camera2 EXTERNAL) | Bodies with USB Streaming (e.g. FX30, FX3, α7S III, ZV-1) on phones that expose UVC cameras | Scopes moved to their worker; display uses the camera surface as before | Smoother scopes; video path unchanged | **NOT VERIFIED** |
 
 ## 2. Multi-camera design checks (code, not hardware)
@@ -29,16 +29,17 @@ What Phase 06 changes for each live-view path, and what is still to be measured:
 
 ## 3. What each body's first hardware export will show
 
-Export v2 from the Diagnostics screen, after 5 minutes of live view (test H3):
+Export v2 from the Diagnostics screen, after 5 minutes of live view (test H3). The full step-by-step procedure is [PHASE_06_FX30_HARDWARE_TEST_PROCEDURE.md](PHASE_06_FX30_HARDWARE_TEST_PROCEDURE.md).
 
 | Field | Tells us |
 |---|---|
 | `loop.reply.frame_new` / elapsed, `loop.frame_period_ms` | The body's real frame production rate over this link |
-| `loop.reply.not_ready`, `loop.reply.busy`, `loop.not_ok` codes | How the body answers early requests: confirms or rules out F1 as the cause of the old 4 fps |
+| `loop.reply.not_ready`, `loop.reply.busy`, `loop.not_ok` | How the body answers early requests: confirms or rules out F1 as the cause of the old 4 fps |
 | `loop.reply.frame_dup`, `loop.reply.no_jpeg` | Whether the body repeats frames or sends empty objects |
 | `loop.retry_wait_share`, `loop.lock_wait_*`, `loop.property_read_share` | Where SCAI's loop spends its time |
 | `loop.receive_buffers_allocated` | Pool reuse works on the phone (should stay ≤ 4) |
-| Verdict (`LimitingStageClassifier`) | CAMERA_BOUND / LINK_BOUND / DECODE_BOUND / … (an inference, labelled as such) |
+| Link line `responses merged into data transfers: N` (USB) | Whether the body omits zero-length packets (P6-B8) |
+| Verdict (`LimitingStageClassifier`) | CAMERA_BOUND / TRANSFER_BOUND / DECODE_BOUND / … (an inference, labelled as such) |
 
 ## 4. Status per body
 

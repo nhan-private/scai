@@ -19,6 +19,8 @@ Companion reports:
 - [known issues](PHASE_06_KNOWN_ISSUES.md)
 - [build](PHASE_06_BUILD_REPORT.md)
 - [handoff](PHASE_06_NEXT_PHASE_HANDOFF.md)
+- [root-cause analysis](PHASE_06_ROOT_CAUSE_ANALYSIS.md)
+- [FX30 hardware test procedure](PHASE_06_FX30_HARDWARE_TEST_PROCEDURE.md)
 
 ## 1. The 4 fps problem: what was found
 
@@ -82,6 +84,7 @@ The Phase 04 architecture (pull scheduler → mailbox → decoder → presenter,
 | P6-2 | this phase's final commit | §5 lanes, D3 default (WP4-lite) | Property-refresh coalescing during live view (F4) |
 | P6-3 | same | §4 rules 1–2, §6, §8 (WP5) | Receive-buffer pool, release-on-drop mailbox, scopes off the frame thread, SOF-header sizing, allocation-free vectorscope, fewer recompositions (F5, F6) |
 | P6-4 | same | §9 T-LV-9 (WP9 fix) | Recovery budget reset (F7), telemetry fields, reports |
+| P6-5 | `a4e4667` + 1 (continuation) | §4, §6, §8; WP6 (Remote API part) | USB transport hardening (P6-B8, P6-B9), two-band overlay pass, `prepareToDraw`, Remote API pooled receive + loop counters, push-stream classification; [root-cause analysis](PHASE_06_ROOT_CAUSE_ANALYSIS.md) and [FX30 hardware procedure](PHASE_06_FX30_HARDWARE_TEST_PROCEDURE.md) |
 
 ### A/B. Camera communication and non-blocking reception: `PtpPullScheduler` (new) + `SonyPtpCamera.liveView()`
 
@@ -201,7 +204,7 @@ Then it publishes.
 - After this phase, effects no longer block the camera link or decoding of the next frame:
   - the mailbox keeps the camera loop independent;
   - scopes run on their own worker.
-- On the host the overlay pass is now the largest per-frame cost with tools on (≈ 9 ms at 960 px) [SIM]. On a phone it is likely several times larger [EST]. It is the first candidate for the GPU path. See handoff.
+- On the host the frame-thread analysis stage is now the largest per-frame cost with tools on (≈ 9 ms at 960 px including down-scale and pixel copies; the per-pixel tools are ≈ 2 ms of it) [SIM]. On a phone it is likely several times larger [EST]. It is the first candidate for the GPU path. See handoff.
 
 ### I. Interruption and recovery
 
@@ -220,6 +223,45 @@ Then it publishes.
 | Histogram, RGB histogram, waveform/parade, vectorscope, exposure | Scope worker | No; skipped when busy |
 | LUT preview / log → Rec.709 | Frame thread (must match the picture) | No (latency only) |
 | Frame guides, image overlay, anamorphic desqueeze, digital zoom, rotation/flip | Compose draw (geometry only) | No: unchanged, not per-pixel |
+
+### P6-5: software-level continuation (no hardware)
+
+After the first Phase 06 report the user asked to continue all work possible without a camera. P6-5 audited the remaining paths (USB transport, overlay pass, display hand-off, Remote API) and fixed what the code and tests showed.
+
+**USB transport (`UsbPtpTransport`)** [CODE, tests]
+- **Merged response (P6-B8).** USB ends a bulk transfer with a short packet. When a data phase is an exact multiple of the packet size and the device sends no zero-length packet, the RESPONSE container continues in the same transfer. The old reader kept only the announced data length and threw the rest away. The response was lost, the next read waited for the full timeout (3 s in live view), and the session then resynchronised.
+  - Now the bytes after the data phase (at most 1024) are kept and returned by the next container read.
+  - The count is shown in the link info: `responses merged into data transfers: N`.
+  - The new test covers six payload sizes including packet-aligned ones; it fails on the old code with "USB read timed out or failed".
+  - Whether Sony bodies omit the zero-length packet is **NOT VERIFIED**. If one does, about 1 in 512 frame sizes is packet-aligned on USB 2.0 [EST], so the old code would have frozen for 3 s at irregular intervals.
+- **Empty-read spin (P6-B9).** Zero-length reads during a known-length data phase were retried forever. Now 16 consecutive empty reads fail the transaction and the normal recovery runs. The new test hangs on the old code.
+
+**Overlay pass on two threads** (`FrameAnalyzer`, `MonitorTools`) [SIM]
+- Luma, zebra, peaking and false colour now have row-range variants. On phones with ≥ 4 cores, the frame thread computes the top half and one helper thread (`lv-overlay`, daemon) the bottom half, then they join. Below 96 rows, or on smaller phones, it runs as one band as before.
+- Peaking reads neighbouring luma rows, so luma for the whole frame is finished before any overlay band starts (two phases).
+- **Output is identical** to the one-band pass (`MonitoringPerformanceTest.overlayPassOnTwoBands`, pixel-exact).
+- Host time for the overlay pass, 960 px: about 2.1 → 1.4 ms [SIM]. End to end (L10 latency) the saving is within this host's noise over three runs, because the down-scale and pixel copies around it are unchanged (benchmarks §5b). On a phone the effect depends on its cores [NV].
+- Overlays still run before the frame is shown, so they stay in step with the picture (design deviation explained above).
+
+**Display hand-off** (`MonitorPipeline.publish`)
+- `Bitmap.prepareToDraw()` is called on the frame thread for the picture and overlays before publishing. On Android this starts the GPU texture upload off the UI thread. The effect cannot be measured on the host [NV]; it changes no pixels.
+
+**Remote API live view** (`RemoteApiCamera`, `RemoteApiClient`, `FrameBufferPool`) [SIM]
+- Receive buffers now come from `FrameBufferPool` (`Lease.ensureCapacity` grows a pooled array when a frame is larger). The lease is released by the final consumer, as on the PTP path. Info packets and non-JPEG packets release it at once.
+- `LiveViewMetrics("Remote API live view", pushed = true)` records the wait for each packet, reply classes and frames. Remote API sessions now fill `loop.*` in the export (closes the Remote API part of K-3 and P6-K6).
+- Test: 5 frames through the real stream parser use at most 3 arrays.
+
+**Classifier for pushed streams** (`LimitingStageClassifier`)
+- On a pushed stream, "transaction" time is the wait for the camera's next packet. Without a change, a camera pushing 10 fps would have been labelled TRANSFER_BOUND. Now such a stream is CAMERA_BOUND with the reason "camera or network pace". New export field `loop.pushed_stream`.
+
+**Audited, no change needed** [CODE]
+- PTP/IP (`PtpIpTransport`): reads into the caller's sink in large chunks, `tcpNoDelay` on both sockets; no equivalent of the USB merge problem because TCP is a byte stream with explicit lengths.
+- Compose display: the picture is drawn in the draw phase from one `StateFlow`; no recomposition per frame (P6-3).
+- Decode: full-resolution `BitmapFactory` into the `inBitmap` ring. Host stage timings for a 1024×680 frame: decode ≈ 1.0 ms, downscale to 960 px ≈ 1.2 ms, `getPixels` ≈ 1.5 ms, `setPixels` ≈ 0.4 ms [SIM, single probe run, host JVM]. None of these limits a 30 fps stream on the host; phone values are [NV].
+
+**Not built, with reasons**
+- **GPU (AGSL) effects.** Still the main remaining lever for tools-on latency on a phone. Not built because shader output cannot be checked on the host JVM and no phone is available; an untested shader would risk a runtime failure on the user's device. The CPU path remains, now on two threads.
+- **Dedicated `ptp-io` thread / arbiter (WP3).** No measured lock contention apart from property reads (handled in P6-2).
 
 ## 3. Multi-camera design
 
@@ -254,8 +296,7 @@ Then it publishes.
 | Dedicated `ptp-io` thread + transaction arbiter (WP3) | No measured contention left apart from property reads, which P6-2 handles. Arbiter lanes change capture timing and need hardware to verify; deferred |
 | GPU (AGSL) effects (WP10) | Cannot be verified here; effects no longer block the pipeline. First candidate for Phase 07 with a phone |
 | Adaptive resolution / `inSampleSize` | Would reduce image quality; the brief forbids it without need. No evidence that decode limits fps (1024×680 decode 2.2 ms on host) |
-| Remote API / UVC request-loop counters (K-3) | Not on the measured bottleneck path |
-| Pooled receive for the Remote API HTTP stream | The HTTP stream parser allocates one `ByteArray` per frame; not measured as a bottleneck |
+| UVC request-loop counters (K-3, UVC part) | UVC frames come from Android's camera stack; there is no request loop to count. Pipeline counters apply |
 | Monitor+ comparison | Needs the user's phone, camera and Monitor+ (H14). **NOT VERIFIED** |
 
 ## 6. Changed source files
@@ -274,5 +315,11 @@ Then it publishes.
 | `core/live/LiveViewMetrics.kt`, `LiveViewCounters.kt`, `core/diag/Telemetry.kt` | New counters, export fields, classifier rule |
 | `domain/LiveViewController.kt` | Recovery-budget reset; corrected STALL_MS comment |
 | `ui/screens/MonitorScreen.kt` | `derivedStateOf` reads for scopes and EV readout (no visual change) |
+| `core/ptp/UsbPtpTransport.kt` (P6-5) | Keeps a response merged into the data transfer; fails after 16 empty reads; merged count in link info |
+| `core/analysis/FrameAnalyzer.kt`, `MonitorTools.kt` (P6-5) | Row-range variants; two-band overlay pass with an optional helper thread |
+| `core/live/MonitorPipeline.kt` (P6-5) | Creates the `lv-overlay` helper on ≥ 4-core phones; `prepareToDraw()` before publish |
+| `core/live/FrameBufferPool.kt` (P6-5) | `Lease.ensureCapacity` |
+| `core/remoteapi/RemoteApiCamera.kt`, `RemoteApiClient.kt` (P6-5) | Pooled receive, loop counters, parser with an allocator callback |
+| `core/live/LiveViewMetrics.kt`, `LiveViewCounters.kt`, `core/diag/Telemetry.kt` (P6-5) | Label and `pushed` flag; `loop.pushed_stream`; push-stream classifier rule |
 
 **Tests:** see the [test results](PHASE_06_TEST_RESULTS.md).

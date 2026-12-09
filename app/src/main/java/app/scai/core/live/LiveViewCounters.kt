@@ -33,6 +33,11 @@ data class LiveViewCounters(
     val receiveBuffersAllocated: Long = 0,
     /** Frames received into a reused buffer. */
     val receiveBuffersReused: Long = 0,
+    /**
+     * True for a stream the camera pushes (Remote API liveview): "request" time is then the wait for the
+     * camera's next packet, i.e. the camera's (or the network's) pacing, not a request/response transfer.
+     */
+    val pushed: Boolean = false,
 ) {
     private fun share(micros: Long) = if (elapsedMillis > 0) micros / 1000.0 / elapsedMillis else 0.0
     val retryWaitShare: Double get() = share(retryWaitTotalMicros)

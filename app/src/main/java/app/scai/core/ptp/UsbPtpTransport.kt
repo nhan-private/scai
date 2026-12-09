@@ -50,17 +50,29 @@ class UsbPtpTransport(private val pipes: UsbPipes) : PtpTransport {
     override val description: String get() = pipes.description
 
     override val linkSpeed: LinkSpeed get() = LinkSpeed.fromUsbPacketSize(pipes.inPacketSize)
-    override val linkInfo: String get() = "bulk-in max packet ${pipes.inPacketSize} B → ${usbSpeedLabel(pipes.inPacketSize)}"
+    override val linkInfo: String get() = "bulk-in max packet ${pipes.inPacketSize} B → ${usbSpeedLabel(pipes.inPacketSize)}" +
+        (if (mergedResponses > 0) "; responses merged into data transfers: $mergedResponses" else "")
 
     @Volatile private var open = true
     override val isOpen: Boolean get() = open
 
     private var tid = 1
     private val inBuf = ByteArray(IN_CHUNK)
+    /**
+     * Bytes read past the end of a data phase in the same USB transfer. A device that does not send
+     * the zero-length packet after a data phase that fills whole packets lets the following RESPONSE
+     * container arrive in the same transfer (the read only ends at a short packet). Without this
+     * buffer that response was lost and the next read waited for the full timeout (3 s in live view).
+     */
+    private val carry = ByteArray(CARRY_MAX)
+    private var carryLen = 0
     private val evBuf = ByteArray(64)
     private val packetSize = pipes.inPacketSize.coerceAtLeast(64)
 
     override fun resetTransactions() { tid = 1 }
+
+    /** Transfers in which a RESPONSE followed the data phase without a zero-length packet (diagnostics). */
+    @Volatile var mergedResponses = 0L; private set
 
     override fun transaction(op: Int, params: LongArray, dataOut: ByteArray?, sink: PtpDataSink?, timeoutMs: Int): PtpResponse {
         check(open) { "USB transport closed" }
@@ -110,16 +122,25 @@ class UsbPtpTransport(private val pipes: UsbPipes) : PtpTransport {
         val firstPayload = if (unknownLength) firstRead - PtpContainer.HEADER
         else minOf((firstRead - PtpContainer.HEADER).toLong(), payloadTotal).toInt()
         if (firstPayload > 0) sink?.write(inBuf, PtpContainer.HEADER, firstPayload)
+        if (!unknownLength) keepExcess(PtpContainer.HEADER + firstPayload, firstRead)
         var received = firstPayload.toLong()
         var lastWasShort = firstRead % packetSize != 0
+        var emptyReads = 0
         // Known length: stop at the announced size. Unknown length: stop at a short packet.
         while (if (unknownLength) !lastWasShort else received < payloadTotal) {
             val want = if (unknownLength) IN_CHUNK else roundUp(minOf(IN_CHUNK.toLong(), payloadTotal - received).toInt())
             val r = pipes.bulkIn(inBuf, want, timeoutMs)
             if (r < 0) throw PtpException("USB read failed during data phase of 0x%04X after %d bytes".format(op, received))
-            if (r == 0) { if (unknownLength) break else continue }
+            if (r == 0) {
+                if (unknownLength) break
+                // A device that keeps answering with empty transfers would otherwise spin here forever.
+                if (++emptyReads > MAX_EMPTY_READS) throw PtpException("USB data phase of 0x%04X stalled after %d bytes".format(op, received))
+                continue
+            }
+            emptyReads = 0
             val use = if (unknownLength) r else minOf(r.toLong(), payloadTotal - received).toInt()
             sink?.write(inBuf, 0, use)
+            if (!unknownLength) keepExcess(use, r)
             received += use
             lastWasShort = r % packetSize != 0
         }
@@ -131,8 +152,31 @@ class UsbPtpTransport(private val pipes: UsbPipes) : PtpTransport {
         return r.coerceAtMost(IN_CHUNK)
     }
 
+    /** Keeps inBuf[from until to) (bytes past the data phase in the same transfer) for [readNonEmpty]. */
+    private fun keepExcess(from: Int, to: Int) {
+        val n = to - from
+        if (n <= 0) return
+        if (n > CARRY_MAX) throw PtpException("USB transfer overran the data phase by $n bytes")
+        System.arraycopy(inBuf, from, carry, 0, n)
+        carryLen = n
+        mergedResponses++
+    }
+
     /** Reads a container, skipping zero-length packets that terminate a previous data phase. */
     private fun readNonEmpty(timeoutMs: Int): Int {
+        if (carryLen > 0) {
+            val n = carryLen
+            System.arraycopy(carry, 0, inBuf, 0, n)
+            carryLen = 0
+            if (n >= PtpContainer.HEADER) return n
+            // A partial container: complete it with the next transfer (rare; allocation is fine here).
+            val more = ByteArray(IN_CHUNK - n)
+            val m = pipes.bulkIn(more, more.size, timeoutMs)
+            if (m < 0) throw PtpException("USB read timed out or failed")
+            System.arraycopy(more, 0, inBuf, n, m)
+            if (n + m >= PtpContainer.HEADER) return n + m
+            throw PtpException("USB device returned an incomplete container")
+        }
         repeat(4) {
             val n = pipes.bulkIn(inBuf, IN_CHUNK, timeoutMs)
             if (n < 0) throw PtpException("USB read timed out or failed")
@@ -163,6 +207,7 @@ class UsbPtpTransport(private val pipes: UsbPipes) : PtpTransport {
      * bulk-in, then poll Get Device Status until the device reports OK (or give up after ~2 s).
      */
     private fun recover(id: Int, op: Int) {
+        carryLen = 0
         runCatching {
             ScaiLog.w(TAG, "Resynchronising USB after failed op 0x%04X (transaction %d)".format(op, id))
             val cancel = ByteBuffer.allocate(6).order(ByteOrder.LITTLE_ENDIAN).putShort(CANCEL_CODE.toShort()).putInt(id).array()
@@ -203,6 +248,9 @@ class UsbPtpTransport(private val pipes: UsbPipes) : PtpTransport {
         internal const val IN_CHUNK = 512 * 1024
         private const val OUT_CHUNK = 256 * 1024
         private const val MAX_STALE_RESPONSES = 3
+        private const val MAX_EMPTY_READS = 16
+        /** Largest tail kept after a data phase: a RESPONSE container is at most 32 bytes. */
+        private const val CARRY_MAX = 1024
         const val SONY_VENDOR_ID = 0x054C
 
         // USB Still Image Capture Device Definition 1.0, class-specific requests.

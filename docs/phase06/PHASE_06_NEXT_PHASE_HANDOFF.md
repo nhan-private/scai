@@ -12,7 +12,10 @@
 | Property traffic during live view (WP4-lite) | Done: coalesced, D3 default (events + 2 s backup) |
 | Buffers, mailbox, present-before-analyse (WP5) | Done; zero receive/bitmap allocation in steady state [SIM] |
 | Recovery (WP9 fix) | Done: retry budget resets after a healthy stream |
-| Telemetry | Reply classes, frame period, property-read share, pool counters in export v2 |
+| Telemetry | Reply classes, frame period, property-read share, pool counters in export v2; Remote API sessions now report `loop.*` too (`loop.pushed_stream=true`) |
+| USB transport (P6-5) | Response merged into a data transfer no longer lost (was a 3 s stall); endless empty reads fail instead of spinning |
+| Overlay pass (P6-5) | Split over two threads on ≥ 4-core phones, identical output; still on the CPU |
+| Root cause | Identified from source and reproduced in the simulator: [PHASE_06_ROOT_CAUSE_ANALYSIS.md](PHASE_06_ROOT_CAUSE_ANALYSIS.md). On hardware: **NOT VERIFIED** |
 | Transaction arbiter / `ptp-io` thread (WP3) | Not done (no measured need) |
 | GPU display effects (WP10) | Not done (needs a phone) |
 | Hardware verification | **None**: every hardware result is NOT VERIFIED |
@@ -20,6 +23,8 @@
 ## 2. Recommended next step: a hardware session
 
 The most valuable next step is one hardware session with the user's FX30 and phone, before more code. It confirms or refutes the 4 fps root cause and shows the next limit.
+
+**Full step-by-step procedure, field-by-field reading guide and results template:** [PHASE_06_FX30_HARDWARE_TEST_PROCEDURE.md](PHASE_06_FX30_HARDWARE_TEST_PROCEDURE.md). The summary below is kept for reference.
 
 **H3 Live view (5 min, USB)**
 - **Setup:** FX30, USB Connection Mode = Remote Shooting, direct USB-C cable, no phone paired.
@@ -42,7 +47,7 @@ The most valuable next step is one hardware session with the user's FX30 and pho
   |---|---|
   | `not_ready` ≫ 0 and fps now well above 4 | P6-B1 was the cause |
   | fps still ≈ 4 and CAMERA_BOUND with `frame_period_ms` ≈ 250 | The body itself produces 4 frames/s over this link (then compare H14) |
-  | LINK_BOUND | USB speed or cable: check H2 |
+  | TRANSFER_BOUND | USB speed or cable: check H2 |
 
 **H1 / H2 (connect, link speed).** Prerequisites for H3; unchanged from Phase 05.
 
@@ -73,7 +78,7 @@ Pick based on the H3/H14 results:
 
 Also:
 - **K-1:** the "about 2013–2018" text fix.
-- **K-3:** Remote API / UVC counters.
+- **K-3:** UVC counters (the Remote API part was done in P6-5).
 
 ## 4. Decisions waiting for the user
 
