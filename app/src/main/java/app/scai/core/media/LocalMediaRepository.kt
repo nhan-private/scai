@@ -93,8 +93,9 @@ class LocalMediaRepository(
             MediaStore.MediaColumns.HEIGHT, MediaStore.MediaColumns.RELATIVE_PATH, MediaStore.MediaColumns.DATE_TAKEN,
         )
         if (video) proj += MediaStore.MediaColumns.DURATION
-        val sel = if (all) null else "${MediaStore.MediaColumns.RELATIVE_PATH} LIKE ? OR ${MediaStore.MediaColumns.RELATIVE_PATH} LIKE ?"
-        val args = if (all) null else arrayOf("%/$album/", "%/SCAI/")
+        // The album folder itself and its date subfolders (Settings → Organise by date).
+        val sel = if (all) null else List(4) { "${MediaStore.MediaColumns.RELATIVE_PATH} LIKE ?" }.joinToString(" OR ")
+        val args = if (all) null else arrayOf("%/$album/", "%/SCAI/", "%/$album/$DATE_DIR_PATTERN/", "%/SCAI/$DATE_DIR_PATTERN/")
         return runCatching {
             resolver.query(collection, proj.toTypedArray(), sel, args, "${MediaStore.MediaColumns.DATE_ADDED} DESC")?.use { c ->
                 val out = ArrayList<LocalMedia>(c.count)
@@ -131,7 +132,8 @@ class LocalMediaRepository(
         val col = MediaStore.Downloads.getContentUri(MediaStore.VOLUME_EXTERNAL)
         resolver.query(col, arrayOf(MediaStore.MediaColumns._ID, MediaStore.MediaColumns.DISPLAY_NAME, MediaStore.MediaColumns.MIME_TYPE,
             MediaStore.MediaColumns.SIZE, MediaStore.MediaColumns.DATE_ADDED, MediaStore.MediaColumns.RELATIVE_PATH),
-            "${MediaStore.MediaColumns.RELATIVE_PATH} LIKE ?", arrayOf("%/$album/"), null)?.use { c ->
+            "${MediaStore.MediaColumns.RELATIVE_PATH} LIKE ? OR ${MediaStore.MediaColumns.RELATIVE_PATH} LIKE ?",
+            arrayOf("%/$album/", "%/$album/$DATE_DIR_PATTERN/"), null)?.use { c ->
             buildList {
                 while (c.moveToNext()) {
                     val name = c.getString(1) ?: continue
@@ -159,7 +161,9 @@ class LocalMediaRepository(
         val uri = settings.current.transfer.folderUri ?: return emptyList()
         val dir = runCatching { DocumentFile.fromTreeUri(context, Uri.parse(uri)) }.getOrNull() ?: return emptyList()
         return runCatching {
-            dir.listFiles().filter { it.isFile && it.name?.endsWith(".part") == false }.mapNotNull { d ->
+            // Files in the folder and in its date subfolders (Settings → Organise by date).
+            val dated = dir.listFiles().filter { it.isDirectory && it.name?.matches(DATE_DIR) == true }.flatMap { it.listFiles().toList() }
+            (dir.listFiles().toList() + dated).filter { it.isFile && it.name?.endsWith(".part") == false }.mapNotNull { d ->
                 val name = d.name ?: return@mapNotNull null
                 val kind = MediaKind.fromName(name)
                 if (kind == MediaKind.OTHER) null
@@ -325,6 +329,9 @@ class LocalMediaRepository(
     }
 
     companion object {
+        /** SQL LIKE pattern and regex for `yyyy-MM-dd` date subfolders. */
+        const val DATE_DIR_PATTERN = "____-__-__"
+        val DATE_DIR = Regex("\\d{4}-\\d{2}-\\d{2}")
         fun formatBytes(b: Long): String = when {
             b < 0 -> "—"
             b < 1024 -> "$b B"

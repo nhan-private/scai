@@ -33,11 +33,22 @@ class SimulatedSonyCamera(
     videoProps: Boolean = false,
     /** 0 = any free port; 15740 lets the real ConnectionManager connect as to a real camera. */
     listenPort: Int = 0,
+    /** MTP card browsing: lists the standard storage/object operations (and DeleteObject when [cardDelete]). */
+    val mtp: Boolean = false,
+    /** Whether DeviceInfo lists DeleteObject (only with [mtp]). */
+    val cardDelete: Boolean = false,
 ) : AutoCloseable {
     private val server = ServerSocket().apply { reuseAddress = true; bind(java.net.InetSocketAddress(listenPort)) }
     val port: Int get() = server.localPort
 
     data class StoredFile(val name: String, val bytes: ByteArray)
+
+    /** A file on the simulated memory card (MTP mode). */
+    class CardFile(val handle: Int, val name: String, val bytes: ByteArray, val date: String = "20261201T101500", @Volatile var protected: Boolean = false)
+    val card = CopyOnWriteArrayList<CardFile>()
+    /** DeleteObject answers OK but the file stays (a camera that does not really delete). */
+    @Volatile var deleteKeepsFile = false
+    val deleteCalls = java.util.concurrent.atomic.AtomicInteger(0)
 
     val pending = ConcurrentLinkedDeque<StoredFile>()
     val delivered = CopyOnWriteArrayList<StoredFile>()
@@ -110,6 +121,11 @@ class SimulatedSonyCamera(
     fun cameraRec(on: Boolean) { recording = on }
     /** What the next shutter release produces. */
     @Volatile var produceRawPlusJpeg = true
+    /** Sizes of the RAW and JPEG files a shot produces. */
+    @Volatile var rawBytes = 250_000
+    @Volatile var jpegBytes = 180_000
+    /** > 0: the captured-object transfer (0xFFFFC001) is paced to this many bytes per second (a slower link). */
+    @Volatile var objectBytesPerSecond = 0L
     /** Refuse the shutter button (e.g. camera busy / in a menu). */
     @Volatile var refuseShutter = false
     /** The next N GetObject requests for the in-memory object fail (object stays in the buffer). */
@@ -285,7 +301,25 @@ class SimulatedSonyCamera(
                     if (movieButtonToggles) { if (v == 2) recording = !recording } else recording = v == 2
                 }
             }
+            PtpOp.GetStorageIDs -> sendData(out, tid, PtpWriter().u32(1).u32(0x00010001).toByteArray())
+            PtpOp.GetStorageInfo -> sendData(out, tid, PtpWriter().u16(4).u16(2).u16(0).u64(64L shl 30).u64(32L shl 30).u32(0xFFFFFFFFL)
+                .string("Memory Card").string("").toByteArray())
+            PtpOp.GetObjectHandles -> sendData(out, tid, PtpWriter().u32(card.size.toLong()).apply { card.forEach { u32(it.handle.toLong()) } }.toByteArray())
+            PtpOp.GetThumb -> card.firstOrNull { it.handle == p[0] }?.let { sendData(out, tid, fakeJpeg(2000)) } ?: return respond(out, tid, PtpRc.InvalidObjectHandle)
+            PtpOp.DeleteObject -> {
+                deleteCalls.incrementAndGet()
+                if (!cardDelete) return respond(out, tid, PtpRc.OperationNotSupported)
+                val f = card.firstOrNull { it.handle == p[0] } ?: return respond(out, tid, PtpRc.InvalidObjectHandle)
+                if (f.protected) return respond(out, tid, OBJECT_WRITE_PROTECTED)
+                if (!deleteKeepsFile) card.remove(f)
+            }
             PtpOp.GetObjectInfo -> {
+                card.firstOrNull { it.handle == p[0] }?.let { f ->
+                    sendData(out, tid, PtpWriter().u32(0x00010001).u16(if (f.name.endsWith("ARW")) PtpFormat.SonyRaw else PtpFormat.ExifJpeg)
+                        .u16(if (f.protected) 1 else 0).u32(f.bytes.size.toLong()).u16(PtpFormat.ExifJpeg).u32(2000).u32(160).u32(120)
+                        .u32(6000).u32(4000).u32(0).u32(0).u16(0).u32(0).u32(0).string(f.name).string(f.date).string(f.date).toByteArray())
+                    return respond(out, tid, PtpRc.OK)
+                }
                 val f = pending.peekFirst()
                 if (p[0] != 0xFFFFC001.toInt() || f == null) return respond(out, tid, PtpRc.InvalidObjectHandle)
                 sendData(out, tid, PtpWriter().u32(0).u16(if (f.name.endsWith("ARW")) PtpFormat.SonyRaw else PtpFormat.ExifJpeg).u16(0)
@@ -297,7 +331,7 @@ class SimulatedSonyCamera(
                     getObjectCalls.incrementAndGet()
                     if (failGetObject.get() > 0) { failGetObject.decrementAndGet(); return respond(out, tid, PtpRc.GeneralError) }
                     val f = pending.pollFirst() ?: return respond(out, tid, PtpRc.InvalidObjectHandle)
-                    sendData(out, tid, f.bytes, chunk = 4096)
+                    sendData(out, tid, f.bytes, chunk = if (objectBytesPerSecond > 0) 64 * 1024 else 4096, bytesPerSecond = objectBytesPerSecond)
                     delivered += f
                 }
                 0xFFFFC002.toInt() -> {
@@ -318,7 +352,10 @@ class SimulatedSonyCamera(
                         sendData(out, tid, obj)
                     }
                 }
-                else -> return respond(out, tid, PtpRc.InvalidObjectHandle)
+                else -> {
+                    val f = card.firstOrNull { it.handle == p[0] } ?: return respond(out, tid, PtpRc.InvalidObjectHandle)
+                    sendData(out, tid, f.bytes, chunk = 64 * 1024)
+                }
             }
             else -> return respond(out, tid, PtpRc.OperationNotSupported)
         }
@@ -358,8 +395,8 @@ class SimulatedSonyCamera(
     private fun shoot() {
         if ((saveDest and 0x0001L) == 0L) return
         val n = "DSC%05d".format(shotNo++)
-        if (produceRawPlusJpeg) pending += StoredFile("$n.ARW", fakeArw(250_000))
-        pending += StoredFile("$n.JPG", fakeJpeg(180_000))
+        if (produceRawPlusJpeg) pending += StoredFile("$n.ARW", fakeArw(rawBytes))
+        pending += StoredFile("$n.JPG", fakeJpeg(jpegBytes))
     }
 
     private fun write(w: PtpWriter, p: SimProp) {
@@ -386,19 +423,30 @@ class SimulatedSonyCamera(
         return w.toByteArray()
     }
 
-    private fun deviceInfo(): ByteArray = PtpWriter().u16(100).u32(0x11).u16(100).string("").u16(0)
-        .u32(8).u16(PtpOp.GetDeviceInfo).u16(PtpOp.OpenSession).u16(PtpOp.GetObjectInfo).u16(PtpOp.GetObject)
-        .u16(PtpOp.SonySdioConnect).u16(PtpOp.SonyGetSdioExtDeviceInfo).u16(PtpOp.SonySetControlDeviceA).u16(PtpOp.SonySetControlDeviceB)
+    private fun deviceInfo(): ByteArray {
+        val ops = listOf(PtpOp.GetDeviceInfo, PtpOp.OpenSession, PtpOp.GetObjectInfo, PtpOp.GetObject,
+            PtpOp.SonySdioConnect, PtpOp.SonyGetSdioExtDeviceInfo, PtpOp.SonySetControlDeviceA, PtpOp.SonySetControlDeviceB) +
+            (if (mtp) listOf(PtpOp.GetStorageIDs, PtpOp.GetStorageInfo, PtpOp.GetObjectHandles, PtpOp.GetThumb) else emptyList()) +
+            (if (mtp && cardDelete) listOf(PtpOp.DeleteObject) else emptyList())
+        return PtpWriter().u16(100).u32(0x11).u16(100).string("").u16(0)
+        .u32(ops.size.toLong()).apply { ops.forEach { u16(it) } }
         .u32(1).u16(0xC201).u32(1).u16(SonyCode.MovieButton).u32(0).u32(0)
         .string("Sony Corporation").string("ILCE-7M4").string("3.00").string("SIM0001").toByteArray()
+    }
 
-    private fun sendData(out: OutputStream, tid: Int, payload: ByteArray, chunk: Int = payload.size.coerceAtLeast(1)) {
+    private fun sendData(out: OutputStream, tid: Int, payload: ByteArray, chunk: Int = payload.size.coerceAtLeast(1), bytesPerSecond: Long = 0) {
+        val t0 = System.nanoTime()
         val start = ByteBuffer.allocate(20).order(ByteOrder.LITTLE_ENDIAN).putInt(20).putInt(9).putInt(tid).putLong(payload.size.toLong())
         out.write(start.array())
         var off = 0
         while (payload.size - off > chunk) {
             val h = ByteBuffer.allocate(12).order(ByteOrder.LITTLE_ENDIAN).putInt(12 + chunk).putInt(10).putInt(tid)
             out.write(h.array()); out.write(payload, off, chunk); off += chunk
+            if (bytesPerSecond > 0) {
+                val due = t0 + off * 1_000_000_000L / bytesPerSecond
+                val wait = (due - System.nanoTime()) / 1_000_000L
+                if (wait > 0) Thread.sleep(wait)
+            }
         }
         val h = ByteBuffer.allocate(12).order(ByteOrder.LITTLE_ENDIAN).putInt(12 + payload.size - off).putInt(12).putInt(tid)
         out.write(h.array()); out.write(payload, off, payload.size - off)
@@ -416,6 +464,8 @@ class SimulatedSonyCamera(
         const val REC_VALUE = 0x20L
         /** PTP InvalidDevicePropValue. */
         const val INVALID_VALUE = 0x201C
+        /** PTP ObjectWriteProtected. */
+        const val OBJECT_WRITE_PROTECTED = 0x200D
         private fun le32(i: DataInputStream) = Integer.reverseBytes(i.readInt())
         private fun le16(i: DataInputStream) = java.lang.Short.reverseBytes(i.readShort()).toInt() and 0xFFFF
 

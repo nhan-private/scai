@@ -13,7 +13,10 @@ import app.scai.core.camera.RemoteMediaItem
 import app.scai.core.camera.SessionEvent
 import app.scai.core.camera.UnsupportedByCameraException
 import app.scai.core.log.ScaiLog
+import app.scai.core.ptp.PtpException
 import app.scai.core.ptp.PtpObjectInfo
+import app.scai.core.ptp.PtpOp
+import app.scai.core.ptp.PtpRc
 import app.scai.core.ptp.PtpSession
 import app.scai.core.ptp.StreamSink
 import kotlinx.coroutines.CoroutineScope
@@ -62,6 +65,8 @@ class PtpCardSession(
     suspend fun start() {
         val info = session.open()
         identity = CameraIdentity(info.manufacturer.ifBlank { "Sony" }, info.model, info.deviceVersion, info.serialNumber)
+        // Deleting is offered only when the camera itself lists DeleteObject for this session.
+        if (info.supports(PtpOp.DeleteObject)) _caps.update { it + Capability.CONTENT_DELETE }
         refreshStorage()
         knownHandles = session.exclusive { allHandles() }.toSet()
         job = scope.launch(Dispatchers.IO) { watchLoop() }
@@ -153,6 +158,36 @@ class PtpCardSession(
             sink.written
         }
 
+    /**
+     * Deletes one file on the card. Guards against deleting the wrong file: object handles are
+     * only valid for this session, so the file is looked up again and must still have the same
+     * name and size. Success is reported only when the camera no longer knows the handle.
+     */
+    override suspend fun deleteMedia(item: RemoteMediaItem) {
+        if (Capability.CONTENT_DELETE !in _caps.value) throw UnsupportedByCameraException("This camera does not offer deleting files over this connection.")
+        val handle = item.id.toLongOrNull() ?: throw IllegalArgumentException("Not a card file: ${item.name}")
+        session.exclusive {
+            val info = runCatching { objectInfo(handle) }.getOrNull()
+                ?: throw IllegalStateException("${item.name} is no longer on the card.")
+            if (info.filename != item.name || (item.size > 0 && info.compressedSize != item.size)) {
+                throw IllegalStateException("The card changed: ${item.name} is no longer at the same place. Refresh the list and try again.")
+            }
+            if (info.protection != 0) throw IllegalStateException("${item.name} is protected on the camera. Remove the protection on the camera first.")
+            val r = tx(PtpOp.DeleteObject, handle, 0L)
+            if (!r.ok) throw PtpException("The camera refused to delete ${item.name}: ${PtpRc.name(r.code)}", r.code)
+            val after = runCatching { objectInfo(handle) }
+            if (after.isSuccess) throw IllegalStateException("The camera reported ${item.name} as deleted, but still lists it.")
+            // Only "no such object" confirms the deletion; a broken link or another error does not.
+            val code = (after.exceptionOrNull() as? PtpException)?.responseCode
+            if (code != PtpRc.InvalidObjectHandle) {
+                throw IllegalStateException("Could not confirm that ${item.name} was deleted (${after.exceptionOrNull()?.message}). Refresh the list to check.")
+            }
+        }
+        infoCache.remove(handle)
+        knownHandles = knownHandles - handle
+        refreshStorage()
+    }
+
     private val unsupported get() = UnsupportedByCameraException(
         "The camera is in MTP (file transfer) mode. Select \"PC Remote\" as the camera's USB connection mode for remote control."
     )
@@ -166,6 +201,15 @@ class PtpCardSession(
     override suspend fun stopRecording() = throw unsupported
     override suspend fun touchFocus(x: Float, y: Float) = throw unsupported
     override suspend fun driveFocus(step: Int) = throw unsupported
+
+    override val capabilityEvidence: Map<Capability, String>
+        get() = if (Capability.CONTENT_DELETE in _caps.value) mapOf(Capability.CONTENT_DELETE to "DeviceInfo lists DeleteObject (0x100B)") else emptyMap()
+
+    /** DeviceInfo operations, so an export shows exactly what this camera offers in MTP mode. */
+    override fun diagnostics(): String = runCatching {
+        val ops = session.deviceInfo.operations.sorted().joinToString(" ") { "0x%04X".format(it) }
+        "MTP DeviceInfo operations: $ops\nDeleteObject offered: ${if (session.deviceInfo.supports(PtpOp.DeleteObject)) "yes" else "no"}\n"
+    }.getOrDefault("")
 
     override val linkInfo: String? get() = session.transport.linkInfo
     override val linkSpeed: app.scai.core.ptp.LinkSpeed get() = session.transport.linkSpeed

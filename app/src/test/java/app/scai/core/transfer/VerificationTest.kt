@@ -69,4 +69,15 @@ class VerificationTest {
         val round = MonitorSettings.fromJson(JSONObject(m.toJson().toString()))
         assertEquals(m, round)
     }
+
+    /** Phase 08: HEIF (.HIF, as Sony names it) and AVCHD/MTS signatures. */
+    @Test fun heifAndMtsSignaturesAreChecked() {
+        val hif = ByteArray(32).also { "ftypheix".toByteArray().copyInto(it, 4) }
+        assertNull(FormatCheck.check("DSC00001.HIF", hif, hif, 32))
+        assertNotNull(FormatCheck.check("DSC00001.HIF", ByteArray(32), ByteArray(32), 32))
+        val ts = ByteArray(192).also { it[4] = 0x47 }
+        assertNull(FormatCheck.check("00000.MTS", ts, ts, 192))
+        assertNotNull(FormatCheck.check("00000.MTS", ByteArray(192), ByteArray(192), 192))
+        assertEquals(MediaKind.PHOTO, MediaKind.fromName("DSC00001.HIF"))
+    }
 }

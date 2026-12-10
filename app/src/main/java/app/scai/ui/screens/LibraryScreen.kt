@@ -70,6 +70,8 @@ import androidx.compose.material.icons.rounded.AddPhotoAlternate
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.CreateNewFolder
 import androidx.compose.material.icons.rounded.Delete
+import androidx.compose.material.icons.rounded.PhoneAndroid
+import androidx.compose.material.icons.rounded.Warning
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.FavoriteBorder
@@ -519,6 +521,7 @@ private fun CameraCard(vm: AppViewModel) {
     val loading by vm.cardLoading.collectAsState()
     val selected = remember { mutableStateListOf<String>() }
     var preview by remember { mutableStateOf<RemoteMediaItem?>(null) }
+    var confirmDelete by remember { mutableStateOf<List<RemoteMediaItem>?>(null) }
     if (Capability.CONTENT_BROWSE !in caps) {
         GlassSurface(Modifier.padding(16.dp).fillMaxWidth(), shape = RoundedCornerShape(26.dp)) {
             EmptyState(Icons.Rounded.SdCard, t("Card browsing unavailable"),
@@ -549,12 +552,45 @@ private fun CameraCard(vm: AppViewModel) {
                 Row(Modifier.padding(8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     GlassIconButton(Icons.Rounded.Close, t("Cancel selection"), { selected.clear() }, size = 40.dp)
                     Text(t("%d selected", selected.size), style = ScaiType.headline, color = ScaiColors.TextPrimary)
+                    if (Capability.CONTENT_DELETE in caps) {
+                        GlassIconButton(Icons.Rounded.Delete, t("Delete from camera"), { confirmDelete = items.filter { it.id in selected } }, size = 40.dp)
+                    }
                     GlassButton(t("Import"), { vm.importFromCard(items.filter { it.id in selected }); selected.clear() }, icon = Icons.Rounded.Download, prominent = true)
                 }
             }
         }
     }
+    confirmDelete?.let { list ->
+        DeleteFromCameraDialog(vm, list, onConfirm = { vm.deleteFromCard(list); selected.clear(); confirmDelete = null }, onDismiss = { confirmDelete = null })
+    }
     preview?.let { p -> CardPreview(vm, p, onImport = { vm.importFromCard(listOf(p)); preview = null }, onDismiss = { preview = null }) }
+}
+
+/**
+ * Explicit confirmation before deleting originals on the camera card. States how many of the
+ * files are not saved on this phone, and that the deletion cannot be undone.
+ */
+@Composable
+private fun DeleteFromCameraDialog(vm: AppViewModel, items: List<RemoteMediaItem>, onConfirm: () -> Unit, onDismiss: () -> Unit) {
+    val notSaved by produceState<Int?>(null, items) { value = vm.countNotSaved(items) }
+    Dialog(onDismissRequest = onDismiss) {
+        GlassSurface(Modifier.fillMaxWidth(), shape = RoundedCornerShape(28.dp), tone = GlassTone.Thick) {
+            Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text(t("Delete %d file(s) from the camera's card?", items.size), style = ScaiType.headline, color = ScaiColors.TextPrimary)
+                Text(t("The files are removed from the memory card in the camera. This cannot be undone. Copies already saved on this phone are kept."),
+                    style = ScaiType.body, color = ScaiColors.TextSecondary)
+                when (val n = notSaved) {
+                    null -> Text(t("Checking which files are saved on this phone…"), style = ScaiType.caption, color = ScaiColors.TextTertiary)
+                    0 -> StatusPill(t("All of them are saved on this phone"), ScaiColors.Good, icon = Icons.Rounded.CheckCircle)
+                    else -> StatusPill(t("%d of them are NOT saved on this phone", n), ScaiColors.Warn, icon = Icons.Rounded.Warning)
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    GlassButton(t("Cancel"), onDismiss)
+                    GlassButton(t("Delete from camera"), onConfirm, icon = Icons.Rounded.Delete, enabled = notSaved != null)
+                }
+            }
+        }
+    }
 }
 
 /**
@@ -599,6 +635,7 @@ private fun CardThumb(vm: AppViewModel, item: RemoteMediaItem, selected: Boolean
     val bmp by produceState<Bitmap?>(null, item.id) {
         if (item.thumbnailAvailable) value = vm.cardThumb(item)?.let { b -> withContext(Dispatchers.Default) { BitmapFactory.decodeByteArray(b, 0, b.size) } }
     }
+    val saved by produceState<Boolean?>(null, item.id) { value = vm.cardItemSaved(item) }
     val scale by animateFloatAsState(if (selected) 0.88f else 1f, Motion.bouncy(), label = "csel")
     Box(Modifier.aspectRatio(1f).graphicsLayer { scaleX = scale; scaleY = scale }.clip(RoundedCornerShape(10.dp)).background(Color.White.copy(alpha = 0.05f)).combinedClickable(onClick = onClick, onLongClick = onLongClick)) {
         bmp?.let { Image(it.asImageBitmap(), item.name, Modifier.fillMaxSize(), contentScale = ContentScale.Crop) }
@@ -608,6 +645,8 @@ private fun CardThumb(vm: AppViewModel, item: RemoteMediaItem, selected: Boolean
             if (item.size > 0) Badge(LocalMediaRepository.formatBytes(item.size))
         }
         if (selected) Icon(Icons.Rounded.CheckCircle, null, Modifier.align(Alignment.TopStart).padding(6.dp).size(22.dp), tint = ScaiColors.Info)
+        // Distinguishes card files that already have a verified copy on this phone.
+        if (saved == true) Icon(Icons.Rounded.PhoneAndroid, t("Already saved on this phone"), Modifier.align(Alignment.TopEnd).padding(6.dp).size(18.dp), tint = ScaiColors.Good)
     }
 }
 

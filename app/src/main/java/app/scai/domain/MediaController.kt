@@ -65,6 +65,26 @@ class MediaController(
     /** Queues card files for verified import. Returns how many were queued (duplicates excluded). */
     fun importFromCard(items: List<RemoteMediaItem>): Int = transfers.enqueue(items, TransferOrigin.CARD_IMPORT)
 
+    /** Outcome of deleting card files: names deleted (confirmed by the camera) and failures with reasons. */
+    data class CardDeleteResult(val deleted: List<String>, val failed: List<String>)
+
+    /**
+     * Deletes card files one by one, only after the user confirmed in the UI. Each deletion is
+     * confirmed by the camera no longer listing the file; the list shows only confirmed removals.
+     */
+    fun deleteFromCard(items: List<RemoteMediaItem>, onResult: (CardDeleteResult) -> Unit): Job = scope.launch {
+        val deleted = ArrayList<String>(); val failed = ArrayList<String>()
+        errors.guard("Delete from camera") {
+            val s = store.requireCapability(Capability.CONTENT_DELETE, "Deleting files on the camera")
+            for (item in items) {
+                runCatching { s.deleteMedia(item) }
+                    .onSuccess { deleted += item.name; _cardItems.value = _cardItems.value.filterNot { it.id == item.id } }
+                    .onFailure { failed += "${item.name}: ${it.message}" }
+            }
+        }
+        onResult(CardDeleteResult(deleted, failed))
+    }
+
     fun refreshLibrary(all: Boolean): Job = scope.launch { errors.guard("Library") { library.refresh(all) } }
 
     /** Copies private-library / folder items into the Gallery (verified). Reports the outcome. */

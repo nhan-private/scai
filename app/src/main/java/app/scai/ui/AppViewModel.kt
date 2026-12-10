@@ -114,6 +114,18 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         toast(if (n == 0) "Nothing new to import" else "Importing $n file(s)")
     }
 
+    /** Deletes card files after the user confirmed; the message reports only confirmed deletions. */
+    fun deleteFromCard(items: List<RemoteMediaItem>) = media.deleteFromCard(items) { r ->
+        val parts = buildList {
+            if (r.deleted.isNotEmpty()) add("Deleted ${r.deleted.size} file(s) from the camera")
+            if (r.failed.isNotEmpty()) add("${r.failed.size} not deleted: ${r.failed.first()}")
+        }
+        if (parts.isNotEmpty()) toast(parts.joinToString(". "))
+    }
+
+    /** How many of [items] are not saved on this phone (shown before deleting them on the camera). */
+    suspend fun countNotSaved(items: List<RemoteMediaItem>): Int = items.count { !media.cardItemSaved(it) }
+
     fun refreshLibrary(all: Boolean) = media.refreshLibrary(all)
     suspend fun thumbnail(uri: Uri, kind: MediaKind?) = media.thumbnail(uri, kind)
 

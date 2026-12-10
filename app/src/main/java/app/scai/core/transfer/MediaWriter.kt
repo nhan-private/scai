@@ -120,15 +120,47 @@ class MediaWriter(private val context: Context) {
 
     val privateDir: File get() = privateDir(context)
 
-    fun create(settings: TransferSettings, name: String, kind: MediaKind): WriteTarget = when (settings.destination) {
-        StorageDestination.GALLERY -> mediaStore(settings.albumName, name, kind)
-        StorageDestination.SCAI_PRIVATE -> private(name)
-        StorageDestination.FOLDER -> settings.folderUri?.let { folder(Uri.parse(it), name, kind, settings.folderLabel) }
-            ?: mediaStore(settings.albumName, name, kind)
+    /**
+     * Opens a destination for [name]. With [TransferSettings.organizeByDate] the Gallery and
+     * chosen-folder destinations use a `yyyy-MM-dd` subfolder of [dateMillis] (the capture date
+     * the camera reported, or the time of receipt). SCAI's private library stays flat.
+     */
+    fun create(settings: TransferSettings, name: String, kind: MediaKind, dateMillis: Long? = null): WriteTarget {
+        val sub = if (settings.organizeByDate) dateFolder(dateMillis ?: System.currentTimeMillis()) else null
+        return when (settings.destination) {
+            StorageDestination.GALLERY -> mediaStore(settings.albumName, name, kind, sub)
+            StorageDestination.SCAI_PRIVATE -> private(name)
+            StorageDestination.FOLDER -> settings.folderUri?.let { folder(Uri.parse(it), name, kind, settings.folderLabel, sub) }
+                ?: mediaStore(settings.albumName, name, kind, sub)
+        }
     }
 
-    private fun mediaStore(album: String, name: String, kind: MediaKind): WriteTarget {
-        val safeAlbum = album.replace(Regex("[^A-Za-z0-9 _.-]"), "_").ifBlank { "SCAI" }
+    /**
+     * Free bytes where [settings] would save, or null when it cannot be known (a chosen folder may
+     * be an SD card, USB drive or cloud provider).
+     */
+    fun availableBytes(settings: TransferSettings): Long? {
+        @Suppress("DEPRECATION") val shared = Environment.getExternalStorageDirectory()
+        val dir = when (settings.destination) {
+            StorageDestination.SCAI_PRIVATE -> context.filesDir
+            StorageDestination.GALLERY -> shared
+            StorageDestination.FOLDER -> if (settings.folderUri == null) shared else return null
+        }
+        return allocatableBytes(dir)?.takeIf { it > 0 }
+    }
+
+    /**
+     * Bytes that can be written to [dir]'s volume, including cached data Android would clear for
+     * the write (StorageManager). Falls back to the file system's free bytes.
+     */
+    private fun allocatableBytes(dir: File): Long? {
+        val sm = context.getSystemService(android.os.storage.StorageManager::class.java)
+        return runCatching { sm!!.getAllocatableBytes(sm.getUuidForPath(dir)) }.getOrNull()
+            ?: runCatching { android.os.StatFs(dir.path).availableBytes }.getOrNull()
+    }
+
+    private fun mediaStore(album: String, name: String, kind: MediaKind, sub: String? = null): WriteTarget {
+        val safeAlbum = album.replace(Regex("[^A-Za-z0-9 _.-]"), "_").ifBlank { "SCAI" } + (sub?.let { "/$it" } ?: "")
         val mime = FormatCheck.mime(name, kind)
         val (collection, base) = when (kind) {
             MediaKind.PHOTO, MediaKind.RAW -> MediaStore.Images.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY) to Environment.DIRECTORY_PICTURES
@@ -193,14 +225,16 @@ class MediaWriter(private val context: Context) {
         )
     }
 
-    private fun folder(tree: Uri, name: String, kind: MediaKind, label: String?): WriteTarget {
-        val dir = DocumentFile.fromTreeUri(context, tree) ?: throw IOException("Selected folder is no longer available")
-        if (!dir.canWrite()) throw IOException("SCAI no longer has permission to write to the selected folder. Choose it again in Settings.")
+    private fun folder(tree: Uri, name: String, kind: MediaKind, label: String?, sub: String? = null): WriteTarget {
+        val root = DocumentFile.fromTreeUri(context, tree) ?: throw IOException("Selected folder is no longer available")
+        if (!root.canWrite()) throw IOException("SCAI no longer has permission to write to the selected folder. Choose it again in Settings.")
+        val dir = if (sub == null) root else (root.findFile(sub)?.takeIf { it.isDirectory } ?: root.createDirectory(sub)
+            ?: throw IOException("Could not create the folder $sub in the selected folder"))
         val doc = dir.createFile("application/octet-stream", "$name.part") ?: throw IOException("Could not create $name in the selected folder")
         val out = resolver.openOutputStream(doc.uri, "w") ?: throw IOException("Cannot write to the selected folder")
         return WriteTarget(
             output = out.buffered(256 * 1024),
-            label = "Folder · ${label ?: dir.name ?: "selected"}",
+            label = "Folder · ${label ?: root.name ?: "selected"}" + (sub?.let { "/$it" } ?: ""),
             sizeOnDisk = { DocumentFile.fromSingleUri(context, doc.uri)?.length() ?: -1L },
             doPublish = {
                 val existing = dir.findFile(name)
@@ -222,6 +256,9 @@ class MediaWriter(private val context: Context) {
     }
 
     companion object {
+        /** Date subfolder name (`yyyy-MM-dd`, local time). */
+        fun dateFolder(millis: Long): String = java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.US).format(java.util.Date(millis))
+
         /** SCAI's private library (internal app storage; hidden from gallery apps). */
         fun privateDir(context: Context): File = File(context.filesDir, "Library").apply { mkdirs() }
     }

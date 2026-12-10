@@ -28,6 +28,8 @@ data class TransferSettings(
     val transferVideos: Boolean = true,
     val maxRetries: Int = 3,
     val paused: Boolean = false,
+    /** Gallery and chosen-folder saves go into a <album>/yyyy-MM-dd subfolder (capture date). */
+    val organizeByDate: Boolean = false,
 )
 
 /** 0.3.0-compatible profile / signal / aspect identifiers. */
@@ -229,6 +231,7 @@ class SettingsRepository(context: Context) {
             transferVideos = t.optBoolean("transferVideos", true),
             maxRetries = t.optInt("maxRetries", 3).coerceIn(0, 10),
             paused = t.optBoolean("paused", false),
+            organizeByDate = t.optBoolean("organizeByDate", false),
         )
         val u = store.getString("v4.ui", null)?.let { runCatching { JSONObject(it) }.getOrNull() }
         val ui = if (u == null) InterfaceSettings() else InterfaceSettings(
@@ -267,7 +270,7 @@ class SettingsRepository(context: Context) {
             .put("folderUri", t.folderUri ?: "").put("folderLabel", t.folderLabel ?: "")
             .put("cameraSaveTarget", t.cameraSaveTarget.name).put("overWifi", t.overWifi).put("overUsb", t.overUsb)
             .put("autoImportNewCardFiles", t.autoImportNewCardFiles).put("transferVideos", t.transferVideos)
-            .put("maxRetries", t.maxRetries).put("paused", t.paused).toString()).apply()
+            .put("maxRetries", t.maxRetries).put("paused", t.paused).put("organizeByDate", t.organizeByDate).toString()).apply()
     }
 
     fun updateUi(f: (InterfaceSettings) -> InterfaceSettings) {

@@ -60,6 +60,8 @@ class TransferManager(
     private val db: TransferDatabase,
     private val writer: MediaWriter,
     private val scope: CoroutineScope,
+    /** Free bytes at the destination, or null when unknown (test hook; defaults to [MediaWriter.availableBytes]). */
+    private val freeSpace: (TransferSettings) -> Long? = writer::availableBytes,
 ) : CaptureReceiver {
 
     private val records = ConcurrentHashMap<Long, TransferRecord>()
@@ -189,6 +191,17 @@ class TransferManager(
             return Discard(db.insert(base.copy(state = TransferState.DUPLICATE, destUri = prev.destUri, destLabel = prev.destLabel,
                 error = "Already saved")).also { put(it, false) })
         }
+        storageShortfall(s, request.expectedSize, forceOriginal = keptNote != null)?.let { why ->
+            if (request.onlyCopy) {
+                // Never read the only copy into nothing: leave it in the camera's buffer. The camera
+                // keeps it until it is downloaded (SCAI retries with back-off), and the user is told.
+                noticeOnce("$why The photo stays in the camera's buffer until there is room.")
+                throw InsufficientStorageException(why)
+            }
+            ScaiLog.w(TAG, "Not saved (${request.name}): $why")
+            if (request.origin == TransferOrigin.REMOTE_CAPTURE || request.origin == TransferOrigin.AUTO_IMPORT) noticeOnce("$why The photo stays on the camera card.")
+            return Discard(db.insert(base.copy(state = TransferState.FAILED, error = "$why It stays on the camera card.", retryable = false)).also { put(it, false) })
+        }
         val record = db.insert(base.copy(error = keptNote))
         put(record, false)
         return try {
@@ -209,6 +222,30 @@ class TransferManager(
 
     private fun autoTransferOffReason(s: TransferSettings, link: ConnectionKind?): String =
         if (!s.autoTransfer) "Auto Transfer is off" else "Auto Transfer is off over ${if (link?.isUsb == true) "USB" else "Wi-Fi"}"
+
+    /**
+     * Null when the destination has room for [expected] bytes plus a reserve, otherwise the reason.
+     * Unknown free space (chosen folder) or unknown size never blocks a transfer.
+     */
+    private fun storageShortfall(s: TransferSettings, expected: Long, forceOriginal: Boolean = false): String? {
+        val free = freeSpace(s) ?: return null
+        val size = if (expected in 1 until 0xFFFFFFFFL) expected else 0L
+        // Optimized preview keeps a temporary original in cache plus a small JPEG: same need.
+        val need = size + STORAGE_RESERVE_BYTES
+        if (free >= need) return null
+        ScaiLog.w(TAG, "Storage: $free B free, $need B needed (forceOriginal=$forceOriginal)")
+        return "$NOT_ENOUGH_STORAGE (${formatMb(free)} free, ${formatMb(need)} needed)."
+    }
+
+    private fun formatMb(b: Long) = "%.0f MB".format(java.util.Locale.US, b / 1_048_576.0)
+
+    @Volatile private var lastStorageNotice = 0L
+    private fun noticeOnce(msg: String) {
+        val now = System.currentTimeMillis()
+        if (now - lastStorageNotice < 30_000) return
+        lastStorageNotice = now
+        _notices.tryEmit(msg)
+    }
 
     private fun noticeSkipped(reason: String) {
         val now = System.currentTimeMillis()
@@ -439,7 +476,8 @@ class TransferManager(
         var target: WriteTarget? = null
         var temp: File? = null
         try {
-            if (previewMode) temp = writer.tempFile(rec.name) else target = writer.create(s, rec.name, rec.kind)
+            storageShortfall(s, job.item.size)?.let { throw InsufficientStorageException(it) }
+            if (previewMode) temp = writer.tempFile(rec.name) else target = writer.create(s, rec.name, rec.kind, job.item.dateMillis)
             rec = rec.copy(destLabel = target?.label)
             val v = VerifyingOutputStream(temp?.let { FileOutputStream(it).buffered(256 * 1024) } ?: target!!.output) {
                 job.recordId in cancelled || settings.paused
@@ -457,6 +495,8 @@ class TransferManager(
         } catch (e: Exception) {
             target?.abort(); temp?.delete()
             when {
+                e is InsufficientStorageException -> put(rec.copy(state = TransferState.FAILED, bytes = 0, attempts = rec.attempts - 1,
+                    error = "${e.message} Free some space, then tap Retry."))
                 job.recordId in cancelled -> { cancelled.remove(job.recordId); put(rec.copy(state = TransferState.CANCELLED, error = null)) }
                 settings.paused -> { put(rec.copy(state = TransferState.QUEUED, bytes = 0, error = "Paused")); queue.addFirst(job) }
                 // The link dropped: keep the job for automatic resume on reconnect (no retry used).
@@ -562,8 +602,14 @@ class TransferManager(
         const val INTERRUPTED = "Interrupted (app was closed during transfer). It resumes when the camera reconnects (or tap Retry)."
         const val NOT_ON_CARD = "Could not find this file on the connected camera's card. Reconnect the camera that took it, or import it from Library → Camera."
         const val RESUME_WINDOW_MS = 7L * 24 * 3600 * 1000
+        const val NOT_ENOUGH_STORAGE = "Not enough free space on this phone"
+        /** Kept free beyond the file itself so Android and other apps are not starved. */
+        const val STORAGE_RESERVE_BYTES = 64L * 1024 * 1024
 
         /** Stable identity of a card file across sessions (object handles change on reconnect). */
         fun cardSourceId(item: RemoteMediaItem) = "card:${item.name}:${item.dateMillis ?: 0}"
     }
 }
+
+/** The destination has too little free space; nothing was read from the camera. */
+class InsufficientStorageException(message: String) : java.io.IOException(message)

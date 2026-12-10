@@ -236,5 +236,52 @@ object Vi {
         "Connect a camera first" to "Hãy kết nối máy ảnh trước", "Nothing new to import" to "Không có gì mới để nhập",
         "Diagnostic report copied" to "Đã sao chép báo cáo chẩn đoán", "Monitoring settings restored" to "Đã khôi phục cài đặt giám sát",
         "Turn on Bluetooth first." to "Hãy bật Bluetooth trước.", "Bluetooth permission is needed to find the camera." to "Cần quyền Bluetooth để tìm máy ảnh.",
+        // Phase 08: remote shooting & media
+        "Organise by date" to "Sắp xếp theo ngày", "One subfolder per day of capture (yyyy-MM-dd)" to "Mỗi ngày chụp một thư mục con (năm-tháng-ngày)",
+        "Delete from camera" to "Xóa trên máy ảnh", "Delete %d file(s) from the camera's card?" to "Xóa %d tệp trên thẻ nhớ máy ảnh?",
+        "The files are removed from the memory card in the camera. This cannot be undone. Copies already saved on this phone are kept." to
+            "Các tệp sẽ bị xóa khỏi thẻ nhớ trong máy ảnh và không thể khôi phục. Bản đã lưu trên điện thoại vẫn được giữ nguyên.",
+        "Checking which files are saved on this phone…" to "Đang kiểm tra tệp nào đã lưu trên điện thoại…",
+        "All of them are saved on this phone" to "Tất cả đã được lưu trên điện thoại",
+        "%d of them are NOT saved on this phone" to "%d tệp CHƯA được lưu trên điện thoại",
+        // Notices from the camera and the transfer engine (sentence by sentence; see I18n.translate)
+        "Auto Transfer is off" to "Tự động truyền đang tắt", "Auto Transfer is off over USB" to "Tự động truyền qua USB đang tắt",
+        "Auto Transfer is off over Wi-Fi" to "Tự động truyền qua Wi-Fi đang tắt", "Video transfer is turned off" to "Truyền video đang tắt",
+        "Filtered: JPEG-only transfer" to "Đã lọc: chỉ truyền JPEG", "Filtered: RAW-only transfer" to "Đã lọc: chỉ truyền RAW",
+        "RAW files are not kept in optimized-preview mode" to "Chế độ bản xem trước tối ưu không giữ tệp RAW",
+        "The photo stays in the camera's buffer until there is room." to "Ảnh được giữ trong bộ nhớ đệm của máy ảnh cho đến khi đủ chỗ.",
+        "The photo stays on the camera card." to "Ảnh vẫn nằm trên thẻ nhớ máy ảnh.", "It stays on the camera card." to "Tệp vẫn nằm trên thẻ nhớ máy ảnh.",
+        "Free some space, then tap Retry." to "Hãy giải phóng dung lượng rồi chạm Thử lại.",
+        "Recording started on the camera" to "Máy ảnh đã bắt đầu quay", "Recording stopped on the camera." to "Máy ảnh đã dừng quay.",
+        "Movie saved to the camera card." to "Video đã được lưu trên thẻ nhớ máy ảnh.",
+        "Sony PC Remote mode cannot transfer movies; switch the camera's USB mode to MTP (or use Wi-Fi contents transfer) and SCAI will import it with verification." to
+            "Chế độ PC Remote của Sony không truyền được video; hãy chuyển chế độ USB của máy ảnh sang MTP (hoặc dùng truyền nội dung qua Wi-Fi), SCAI sẽ nhập và kiểm tra tệp.",
+        "This camera cannot transfer movies over Wi-Fi remote control." to "Máy ảnh này không truyền được video khi điều khiển từ xa qua Wi-Fi.",
+        "Recorded movie is not transferable over Wi-Fi (format not offered by the camera)." to "Không truyền được video vừa quay qua Wi-Fi (máy ảnh không cung cấp định dạng này).",
+        "The camera did not deliver an image." to "Máy ảnh không gửi ảnh về.",
+        "Check that the save destination includes the phone (PC) and that a card/RAM buffer is available." to
+            "Hãy kiểm tra nơi lưu của máy ảnh có gồm điện thoại (PC) và máy còn thẻ nhớ hoặc bộ nhớ đệm.",
+        "The camera's recording state changed." to "Trạng thái quay của máy ảnh đã thay đổi.",
+        "Start or stop recording once from SCAI so it can follow the camera's REC button." to "Hãy bắt đầu hoặc dừng quay một lần từ SCAI để SCAI theo dõi được nút REC của máy ảnh.",
+        "LUT deleted" to "Đã xóa LUT",
+    )
+
+    /**
+     * Messages with variable parts (counts, file names, sizes). `{n}` inserts group n as is,
+     * `{tn}` inserts group n translated. Checked after the exact table.
+     */
+    val patterns: List<Pair<Regex, String>> = listOf(
+        Regex("Photo taken but not transferred: (.+)\\. It stays on the camera card\\.") to "Đã chụp nhưng chưa truyền ảnh: {t1}. Ảnh vẫn nằm trên thẻ nhớ máy ảnh.",
+        Regex("Saved to the SCAI library because the chosen destination failed: (.+)") to "Đã lưu vào thư viện SCAI vì nơi lưu đã chọn bị lỗi: {1}",
+        Regex("Resuming (\\d+) interrupted transfer\\(s\\)") to "Đang tiếp tục {1} lượt truyền bị gián đoạn",
+        Regex("Not enough free space on this phone \\((.+) free, (.+) needed\\)\\.(?: (.+))?") to "Điện thoại không đủ dung lượng trống (còn {1}, cần {2}). {t3}",
+        Regex("Importing (\\d+) file\\(s\\)") to "Đang nhập {1} tệp",
+        Regex("Deleted (\\d+) file\\(s\\) from the camera\\.?") to "Đã xóa {1} tệp khỏi máy ảnh.",
+        Regex("(\\d+) not deleted: (.+)") to "{1} tệp chưa xóa được: {2}",
+        Regex("Exported (\\d+) of (\\d+) file\\(s\\)") to "Đã xuất {1}/{2} tệp",
+        Regex("A photo could not be downloaded from the camera \\((.+)\\)\\. SCAI keeps retrying; it stays in the camera's buffer until then\\.") to
+            "Không tải được ảnh từ máy ảnh ({1}). SCAI sẽ tiếp tục thử; ảnh vẫn nằm trong bộ nhớ đệm của máy ảnh cho đến lúc đó.",
+        Regex("Movie stays on the camera card: (.+)") to "Video vẫn nằm trên thẻ nhớ máy ảnh: {1}",
+        Regex("Imported (.+)") to "Đã nhập {1}",
     )
 }

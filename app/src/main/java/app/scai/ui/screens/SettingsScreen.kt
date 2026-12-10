@@ -29,6 +29,7 @@ import androidx.compose.material.icons.rounded.Accessibility
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.CameraAlt
 import androidx.compose.material.icons.rounded.CloudSync
+import androidx.compose.material.icons.rounded.CalendarMonth
 import androidx.compose.material.icons.rounded.Folder
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.Language
@@ -162,6 +163,11 @@ fun SettingsScreen(vm: AppViewModel, contentPadding: Modifier, onLanguageChanged
                             }
                         }
                     }
+                }
+                if (tr.destination != StorageDestination.SCAI_PRIVATE) {
+                    Hairline()
+                    ToggleRow(t("Organise by date"), tr.organizeByDate, { v -> repo.updateTransfer { it.copy(organizeByDate = v) } },
+                        t("One subfolder per day of capture (yyyy-MM-dd)"), Icons.Rounded.CalendarMonth)
                 }
                 Hairline()
                 SettingRow(t("Chosen folder"), tr.folderLabel ?: t("None"), Icons.Rounded.Folder, onClick = { folderLauncher.launch(null) })
