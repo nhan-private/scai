@@ -92,6 +92,7 @@ Measured with the real pipeline on the build computer [SIM]. The full table is i
 - **Typical set (peaking + zebra + histogram):** about 10 ms.
 - **Everything on:** about 24 ms. A 30 fps source is still fully displayed on this computer.
 - **No frame drops** at 30 fps in any combination, and **no bitmap allocation** in steady state.
+- **Under CPU load** (the same benchmark run inside the full build, with lint and tests competing for the cores): "everything on" fell to 23.7 fps, while the typical set held 30 fps. This is the closest proxy available here for a slower phone.
 - **The Phase 06 engine benchmark** was re-run in the full build (see the build report).
 
 **Phone performance:** **NOT VERIFIED** (P9-K1).
