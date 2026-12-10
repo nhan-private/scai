@@ -148,6 +148,8 @@ import app.scai.settings.GridType
 import app.scai.settings.InputProfile
 import app.scai.settings.MonitorSettings
 import app.scai.settings.ScopeMode
+import app.scai.settings.HistogramChannels
+import androidx.compose.material.icons.rounded.Lock
 import app.scai.ui.AppViewModel
 import app.scai.ui.MonitorSourceKind
 import app.scai.ui.components.EmptyState
@@ -220,6 +222,9 @@ fun MonitorScreen(vm: AppViewModel, immersive: Boolean, onImmersive: (Boolean) -
     }
     fun closePanels(): Boolean { val any = toolsOpen || adjusting != null; toolsOpen = false; adjusting = null; return any }
     var sourceOpen by remember { mutableStateOf(false) }
+    /** Screen lock (Phase 09): blocks every touch on the monitor until a long press. Not saved. */
+    var locked by remember { mutableStateOf(false) }
+    androidx.activity.compose.BackHandler(enabled = locked) { }
     var zoom by remember { mutableFloatStateOf(1f) }
     var pan by remember { mutableStateOf(Offset.Zero) }
     /** Touch-AF target in normalised frame coordinates (stays on the subject while zooming). */
@@ -294,6 +299,7 @@ fun MonitorScreen(vm: AppViewModel, immersive: Boolean, onImmersive: (Boolean) -
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Row(Modifier.weight(1f).horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             GlassIconButton(Icons.Rounded.Tune, t("Monitoring tools"), { adjusting = null; toolsOpen = !toolsOpen }, active = toolsOpen)
+                            GlassIconButton(Icons.Rounded.Lock, t("Lock screen"), { closePanels(); locked = true })
                             GlassIconButton(if (m.overlaysVisible) Icons.Rounded.Layers else Icons.Rounded.LayersClear, t("Show overlays"),
                                 { vm.graph.settings.updateMonitor { it.copy(overlaysVisible = !it.overlaysVisible) } }, active = m.overlaysVisible)
                             GlassIconButton(Icons.Rounded.CropFree, t("Focus Peaking"), { vm.graph.settings.updateMonitor { it.withTool(4, !it.peaking) } }, active = m.peaking, activeColor = Color(m.peakingColor))
@@ -324,6 +330,14 @@ fun MonitorScreen(vm: AppViewModel, immersive: Boolean, onImmersive: (Boolean) -
         if (zoom > 1.05f) {
             Box(Modifier.align(Alignment.TopCenter).windowInsetsPadding(WindowInsets.safeDrawing).padding(top = 70.dp)) {
                 StatusPill(t("Digital magnification %s×", String.format(Locale.US, "%.1f", zoom)) + " · " + t("live view resolution limits detail"), ScaiColors.Accent)
+            }
+        }
+        if (locked) {
+            // Topmost layer: takes every touch (taps, pinch, capture buttons) until a long press.
+            Box(Modifier.fillMaxSize().pointerInput(Unit) { detectTapGestures(onLongPress = { locked = false }) }) {
+                Box(Modifier.align(Alignment.BottomCenter).windowInsetsPadding(WindowInsets.safeDrawing).padding(bottom = 24.dp)) {
+                    StatusPill(t("Screen locked · touch and hold to unlock"), ScaiColors.Accent)
+                }
             }
         }
     }
@@ -422,7 +436,7 @@ private fun LiveViewLayer(
                 })
         }
 
-        val guideColor = Color.White.copy(alpha = m.guideOpacity)
+        val guideColor = Color(m.guideColor).copy(alpha = m.guideOpacity)
         // The first picture after connecting/switching source fades in (one-shot; static afterwards).
         val hasPicture by remember { derivedStateOf { frameState.value?.image != null } }
         val pictureAlpha by animateFloatAsState(if (hasPicture) 1f else 0f, Motion.plain(), label = "lvIn")
@@ -604,7 +618,7 @@ private fun ScopesDock(frameState: State<MonitorFrame?>, m: MonitorSettings, vm:
     val scopes = scopesState.value
     Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.Bottom) {
         if (m.histogram && scopes?.hasLumaHistogram == true) ScopePanel(t("Histogram")) { Histogram(scopes, rgb = false) }
-        if (m.rgbHistogram && scopes?.hasRgbHistogram == true) ScopePanel(t("RGB Histogram")) { Histogram(scopes, rgb = true) }
+        if (m.rgbHistogram && scopes?.hasRgbHistogram == true) ScopePanel(t(histogramTitle(m.histogramChannels))) { Histogram(scopes, rgb = true, channels = m.histogramChannels) }
         if (m.falseColor) ScopePanel(t("False Color"), width = 150) { FalseColorLegend() }
         if (m.waveform && scopes?.waveform != null) ScopePanel(t(if (m.scopeMode == ScopeMode.RGB_PARADE) "RGB Parade" else "Waveform")) { Waveform(scopes) }
         if (m.vectorscope && scopes?.vectorscope != null) ScopePanel(t("Vectorscope"), square = true) { Vectorscope(scopes) }
@@ -627,7 +641,7 @@ private fun ScopePanel(title: String, square: Boolean = false, width: Int = 200,
 }
 
 @Composable
-internal fun Histogram(s: ScopeData, rgb: Boolean) {
+internal fun Histogram(s: ScopeData, rgb: Boolean, channels: HistogramChannels = HistogramChannels.RGB) {
     Canvas(Modifier.fillMaxSize()) {
         // Height = sqrt(count / max) so small populations stay visible. RGB channels share one scale
         // and add up (Plus blend): where R, G and B coincide the curve is white, as on a reference scope.
@@ -640,9 +654,15 @@ internal fun Histogram(s: ScopeData, rgb: Boolean) {
             drawPath(path, c, blendMode = blend)
         }
         fun peak(vararg hs: IntArray) = hs.maxOf { it.max() }.coerceAtLeast(1).toFloat()
-        if (rgb) {
-            val m = peak(s.rHist, s.gHist, s.bHist)
-            curve(s.rHist, Color(0xFFD03030), m, BlendMode.Plus); curve(s.gHist, Color(0xFF30D030), m, BlendMode.Plus); curve(s.bHist, Color(0xFF3030D0), m, BlendMode.Plus)
+        if (rgb) when (channels) {
+            HistogramChannels.RGB -> {
+                val m = peak(s.rHist, s.gHist, s.bHist)
+                curve(s.rHist, Color(0xFFD03030), m, BlendMode.Plus); curve(s.gHist, Color(0xFF30D030), m, BlendMode.Plus); curve(s.bHist, Color(0xFF3030D0), m, BlendMode.Plus)
+            }
+            // One channel on its own scale (its own peak), so a weak channel is still readable.
+            HistogramChannels.RED -> curve(s.rHist, Color(0xFFE04848), peak(s.rHist))
+            HistogramChannels.GREEN -> curve(s.gHist, Color(0xFF48D060), peak(s.gHist))
+            HistogramChannels.BLUE -> curve(s.bHist, Color(0xFF5A8CFF), peak(s.bHist))
         } else curve(s.lumaHist, Color.White.copy(alpha = 0.8f), peak(s.lumaHist))
         for (f in listOf(0.25f, 0.5f, 0.75f)) drawLine(Color.White.copy(alpha = 0.12f), Offset(size.width * f, 0f), Offset(size.width * f, size.height), 1f)
         if (s.clippedPercent > 0.5) drawRect(ScaiColors.Rec, Offset(size.width - 3.dp.toPx(), 0f), Size(3.dp.toPx(), size.height))
@@ -695,6 +715,11 @@ private fun rememberScopeBitmap(pixels: IntArray?, w: Int, h: Int, seq: Long): I
         b.setPixels(pixels, 0, w, 0, 0, w, h)
         b.asImageBitmap()
     }
+}
+
+private fun histogramTitle(c: HistogramChannels) = when (c) {
+    HistogramChannels.RGB -> "RGB Histogram"; HistogramChannels.RED -> "Red channel"
+    HistogramChannels.GREEN -> "Green channel"; HistogramChannels.BLUE -> "Blue channel"
 }
 
 @Composable
@@ -768,10 +793,18 @@ private fun ToolsPanel(vm: AppViewModel, m: MonitorSettings, onClose: () -> Unit
                 GlassChip(t("Zebra"), m.zebra, { s.updateMonitor { it.withTool(1, !it.zebra) } })
                 GlassChip(t("False Color"), m.falseColor, { s.updateMonitor { it.withTool(2, !it.falseColor) } })
                 GlassChip(t("Exposure meter"), m.exposureMeter, { s.updateMonitor { it.copy(exposureMeter = !it.exposureMeter) } })
+                GlassChip(t("Highlight & shadow warning"), m.clipWarning, { s.updateMonitor { it.copy(clipWarning = !it.clipWarning) } })
+            }
+            if (m.clipWarning) {
+                SliderRow(t("Highlight warning"), m.highlightWarnLevel.toFloat(), 80f..100f, "≥ ${m.highlightWarnLevel}%", { v -> s.updateMonitor { it.copy(highlightWarnLevel = v.roundToInt()) } })
+                SliderRow(t("Shadow warning"), m.shadowWarnLevel.toFloat(), 0f..20f, if (m.shadowWarnLevel == 0) t("Off") else "≤ ${m.shadowWarnLevel}%", { v -> s.updateMonitor { it.copy(shadowWarnLevel = v.roundToInt()) } })
+                Text(t("Solid red: at or above the highlight level. Solid blue: at or below the shadow level. Levels are percent of the live view's 8-bit luma, not of the camera's recorded signal."),
+                    style = ScaiType.caption, color = ScaiColors.TextTertiary, modifier = Modifier.padding(start = 16.dp, bottom = 6.dp))
             }
             if (m.zebra) SliderRow(t("Zebra level"), m.zebraLevel.toFloat(), 70f..105f, "${m.zebraLevel}%", { v -> s.updateMonitor { it.copy(zebraLevel = v.toInt()) } })
             if (m.zebra) SliderRow(t("Low zebra (shadows)"), m.zebraLowLevel.toFloat(), 0f..20f, if (m.zebraLowLevel == 0) t("Off") else "${m.zebraLowLevel}%", { v -> s.updateMonitor { it.copy(zebraLowLevel = v.toInt()) } })
             if (m.peaking) {
+                GlassChip(t("Peaking noise filter"), m.peakingNoiseFilter, { s.updateMonitor { it.copy(peakingNoiseFilter = !it.peakingNoiseFilter) } }, modifier = Modifier.padding(start = 16.dp, top = 4.dp))
                 SliderRow(t("Peaking sensitivity"), m.peakingSensitivity, 0f..1f, "${(m.peakingSensitivity * 100).toInt()}%", { v -> s.updateMonitor { it.copy(peakingSensitivity = v) } })
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.padding(start = 16.dp, bottom = 6.dp)) {
                     listOf(0xFFFF2D55, 0xFFFFD60A, 0xFF64D2FF, 0xFF30D158, 0xFFFFFFFF).forEach { c ->
@@ -787,6 +820,8 @@ private fun ToolsPanel(vm: AppViewModel, m: MonitorSettings, onClose: () -> Unit
             FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 GlassChip(t("Histogram"), m.histogram, { s.updateMonitor { it.withScope(1, !it.histogram) } })
                 GlassChip(t("RGB Histogram"), m.rgbHistogram, { s.updateMonitor { it.copy(rgbHistogram = !it.rgbHistogram) } })
+                if (m.rgbHistogram) GlassChip(t("Channels") + ": " + t(when (m.histogramChannels) { HistogramChannels.RGB -> "RGB"; HistogramChannels.RED -> "Red"; HistogramChannels.GREEN -> "Green"; HistogramChannels.BLUE -> "Blue" }), true,
+                    { s.updateMonitor { it.copy(histogramChannels = HistogramChannels.entries[(it.histogramChannels.ordinal + 1) % HistogramChannels.entries.size]) } })
                 GlassChip(t("Waveform"), m.waveform, { s.updateMonitor { it.withScope(2, !it.waveform) } })
                 GlassChip(t("Vectorscope"), m.vectorscope, { s.updateMonitor { it.withScope(4, !it.vectorscope) } })
                 GlassChip(t("Audio meters"), m.audioMeters, {
@@ -810,12 +845,12 @@ private fun ToolsPanel(vm: AppViewModel, m: MonitorSettings, onClose: () -> Unit
                 GlassChip(t("Diagonals"), m.diagonals, { s.updateMonitor { it.copy(diagonals = !it.diagonals) } })
                 GlassChip(t("Center mark"), m.centerMark, { s.updateMonitor { it.copy(centerMark = !it.centerMark) } })
                 GlassChip(t("Safe areas"), m.safeAreas, { s.updateMonitor { it.copy(safeAreas = !it.safeAreas) } })
-                if (m.safeAreas) GlassChip(t(if (m.safeAreaPreset == SafeAreaPreset.Classic) "Safe 90/80 %" else "Safe 93/90 %"), true,
+                if (m.safeAreas) GlassChip(t(if (m.safeAreaPreset == SafeAreaPreset.Classic) "Action 90 % · Title 80 %" else "Action 93 % · Title 90 %"), true,
                     { s.updateMonitor { it.copy(safeAreaPreset = if (it.safeAreaPreset == SafeAreaPreset.Classic) SafeAreaPreset.Modern else SafeAreaPreset.Classic) } })
                 GlassChip(t("Focus indicators"), m.focusIndicators, { s.updateMonitor { it.copy(focusIndicators = !it.focusIndicators) } })
                 GlassChip(t("Layout") + ": " + t(if (m.previewLayout == PreviewLayout.Fit) "Fit" else "Fill"), m.previewLayout == PreviewLayout.Fill,
                     { s.updateMonitor { it.copy(previewLayout = if (it.previewLayout == PreviewLayout.Fit) PreviewLayout.Fill else PreviewLayout.Fit) } })
-                GlassChip(t("Aspect") + ": " + t(m.aspect.label), m.aspect != AspectGuide.None, { picker = "aspect" }, icon = Icons.Rounded.AspectRatio)
+                GlassChip(t("Aspect") + ": " + (if (m.aspect == AspectGuide.Custom) "%.2f:1".format(Locale.US, m.customAspect) else t(m.aspect.label)), m.aspect != AspectGuide.None, { picker = "aspect" }, icon = Icons.Rounded.AspectRatio)
                 GlassChip(t("Anamorphic") + ": " + if (m.anamorphic > 1.01f) "%.2f×".format(m.anamorphic) else t("Off"), m.anamorphic > 1.01f, { picker = "anamorphic" })
                 GlassChip(t("Mirror"), m.mirror, { s.updateMonitor { it.copy(mirror = !it.mirror) } })
                 GlassChip(t("Rotate 90°"), m.extraRotation != 0, { s.updateMonitor { it.copy(extraRotation = (it.extraRotation + 1) % 4) } })
@@ -827,7 +862,21 @@ private fun ToolsPanel(vm: AppViewModel, m: MonitorSettings, onClose: () -> Unit
             }
             if (m.grid && m.gridType == GridType.Square)
                 SliderRow(t("Square grid rows"), m.gridRows.toFloat(), 2f..12f, "${m.gridRows}", { v -> s.updateMonitor { it.copy(gridRows = v.roundToInt()) } })
+            if (m.aspect == AspectGuide.Custom)
+                SliderRow(t("Custom frame (width : height)"), m.customAspect, MonitorSettings.MIN_CUSTOM_ASPECT..MonitorSettings.MAX_CUSTOM_ASPECT, "%.2f:1".format(Locale.US, m.customAspect),
+                    { v -> s.updateMonitor { it.copy(customAspect = (v * 100).roundToInt() / 100f) } })
             SliderRow(t("Guide opacity"), m.guideOpacity, 0.15f..1f, "${(m.guideOpacity * 100).roundToInt()}%", { v -> s.updateMonitor { it.copy(guideOpacity = v) } })
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(start = 16.dp, bottom = 6.dp)) {
+                Text(t("Guide colour"), style = ScaiType.caption, color = ScaiColors.TextSecondary)
+                listOf(0xFFFFFFFF, 0xFFFFD60A, 0xFF64D2FF, 0xFF30D158, 0xFFFF2D55).forEach { c ->
+                    Box(Modifier.size(26.dp).clip(CircleShape).background(Color(c)).clickable { s.updateMonitor { it.copy(guideColor = c.toInt()) } }
+                        .then(if (m.guideColor == c.toInt()) Modifier.padding(3.dp).clip(CircleShape).background(Color.Black.copy(alpha = 0.4f)) else Modifier))
+                }
+            }
+            SliderRow(t("Display sharpening"), m.sharpen, 0f..1f, if (m.sharpen <= 0f) t("Off") else "${(m.sharpen * 100).roundToInt()}%",
+                { v -> s.updateMonitor { it.copy(sharpen = if (v < 0.05f) 0f else v) } })
+            if (m.sharpen > 0f) Text(t("Sharpening changes only the picture on this screen. Tools and recorded files are not affected. It also makes live view compression noise more visible."),
+                style = ScaiType.caption, color = ScaiColors.TextTertiary, modifier = Modifier.padding(start = 16.dp, bottom = 6.dp))
             Spacer(Modifier.height(10.dp))
             Text(t("Colour").uppercase(), style = ScaiType.label, color = ScaiColors.TextTertiary)
             Spacer(Modifier.height(6.dp))

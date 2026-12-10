@@ -134,8 +134,12 @@ class MonitoringPerformanceTest {
             val luma = IntArray(bw * bh).also { LumaPlane.compute(jpg, it.size, it) }
             val ov = IntArray(bw * bh); PeakingTool.render(luma, bw, bh, 1f, 0xFF0000, ov)
             val inside = (0 until bw * bh).count { i -> val x = i % bw; val xb = x % barW; ov[i] != 0 && xb in 8 until barW - 8 }
+            val ovf = IntArray(bw * bh); PeakingTool.renderFiltered(luma, bw, bh, 1f, 0xFF0000, ovf, ByteArray(bw * bh))
+            val insideF = (0 until bw * bh).count { i -> val x = i % bw; val xb = x % barW; ovf[i] != 0 && xb in 8 until barW - 8 }
+            val edgeRaw = ov.count { it != 0 } - inside; val edgeF = ovf.count { it != 0 } - insideF
             lines.append("  quality $q: luma error at bar centres ≤ $worstLuma code(s), vectorscope offset ≤ $spread px, " +
-                "peaking marks inside flat bars at max sensitivity: $inside\n")
+                "peaking marks inside flat bars at max sensitivity: $inside (noise filter: $insideF); marks near bar edges $edgeRaw (filter: $edgeF)\n")
+            assertTrue("filter never adds marks", insideF <= inside)
             assertTrue("q$q luma", worstLuma <= 6)
         }
         println(lines)

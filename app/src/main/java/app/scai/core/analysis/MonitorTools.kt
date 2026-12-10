@@ -21,7 +21,7 @@ enum class MonitorTool(val title: String) {
     HISTOGRAM("Histogram"), RGB_HISTOGRAM("RGB Histogram"), WAVEFORM("Waveform"), VECTORSCOPE("Vectorscope"),
     FALSE_COLOR("False Color"), ZEBRA("Zebra"), FOCUS_PEAKING("Focus Peaking"), LUT_PREVIEW("LUT preview"),
     LUT_MANAGEMENT("LUT management"), ANAMORPHIC("Anamorphic desqueeze"), EXPOSURE("Exposure monitoring"),
-    MAGNIFICATION("Image magnification");
+    MAGNIFICATION("Image magnification"), CLIP_WARNING("Highlight / shadow warning"), SHARPEN("Display sharpening");
 
     /** Whether the tool is switched on in [s] (management and magnification are always available). */
     fun enabled(s: MonitorSettings, lutLoaded: Boolean = true): Boolean = when (this) {
@@ -36,6 +36,8 @@ enum class MonitorTool(val title: String) {
         LUT_MANAGEMENT, MAGNIFICATION -> true
         ANAMORPHIC -> s.anamorphic > 1.01f
         EXPOSURE -> s.exposureMeter
+        CLIP_WARNING -> s.clipWarning
+        SHARPEN -> s.sharpen > 0f
     }
 }
 
@@ -253,10 +255,16 @@ object ZebraTool {
  * Focus peaking: luma gradient (horizontal, vertical, diagonal central differences) above a
  * sensitivity-derived threshold, drawn in [color] over the overlay. Sensitivity 0 = only very hard
  * edges, 1 = soft edges too.
+ *
+ * Noise filter (Phase 09, default on): an edge pixel is drawn only when at least one of its eight
+ * neighbours is an edge pixel too. Real edges are lines, so they keep their marks; sensor noise and
+ * JPEG block artefacts that cross the threshold on single pixels are dropped. It needs the whole edge
+ * mask first, so it runs as two passes ([mask], then [draw]).
  */
 object PeakingTool {
     fun threshold(sensitivity: Float): Int = (110 - sensitivity.coerceIn(0f, 1f) * 85).toInt()
 
+    /** Unfiltered single pass (every pixel above the threshold is marked). */
     fun render(luma: IntArray, w: Int, h: Int, sensitivity: Float, color: Int, overlay: IntArray) =
         render(luma, w, h, sensitivity, color, overlay, 0, h)
 
@@ -266,17 +274,103 @@ object PeakingTool {
         val col = color or -0x1000000
         for (y in maxOf(1, y0) until minOf(h - 1, y1)) {
             val row = y * w
+            for (x in 1 until w - 1) if (isEdge(luma, row + x, w, thr)) overlay[row + x] = col
+        }
+    }
+
+    /** Both passes on one thread, with the noise filter. [mask] must hold w × h bytes. */
+    fun renderFiltered(luma: IntArray, w: Int, h: Int, sensitivity: Float, color: Int, overlay: IntArray, mask: ByteArray) {
+        mask(luma, w, h, sensitivity, mask, 0, h)
+        draw(mask, w, h, color, overlay, 0, h)
+    }
+
+    /** Pass 1: edge mask of rows [y0] until [y1] (1 = above the threshold; border pixels are 0). */
+    fun mask(luma: IntArray, w: Int, h: Int, sensitivity: Float, mask: ByteArray, y0: Int, y1: Int) {
+        val thr = threshold(sensitivity)
+        for (y in y0 until minOf(h, y1)) {
+            val row = y * w
+            if (y == 0 || y == h - 1) { mask.fill(0, row, row + w); continue }
+            mask[row] = 0; mask[row + w - 1] = 0
+            for (x in 1 until w - 1) mask[row + x] = if (isEdge(luma, row + x, w, thr)) 1 else 0
+        }
+    }
+
+    /** Pass 2: draws mask pixels of rows [y0] until [y1] that have at least one edge neighbour. Needs the whole mask. */
+    fun draw(mask: ByteArray, w: Int, h: Int, color: Int, overlay: IntArray, y0: Int, y1: Int) {
+        val col = color or -0x1000000
+        for (y in maxOf(1, y0) until minOf(h - 1, y1)) {
+            val row = y * w
             for (x in 1 until w - 1) {
                 val i = row + x
-                val gx = luma[i + 1] - luma[i - 1]
-                val gy = luma[i + w] - luma[i - w]
-                val gd = (abs(luma[i + w + 1] - luma[i - w - 1]) + abs(luma[i + w - 1] - luma[i - w + 1])) shr 1
-                if (maxOf(abs(gx), abs(gy), gd) > thr) overlay[i] = col
+                if (mask[i].toInt() == 0) continue
+                val up = i - w; val dn = i + w
+                if ((mask[up - 1] + mask[up] + mask[up + 1] + mask[i - 1] + mask[i + 1] + mask[dn - 1] + mask[dn] + mask[dn + 1]) > 0)
+                    overlay[i] = col
             }
         }
     }
 
+    private fun isEdge(luma: IntArray, i: Int, w: Int, thr: Int): Boolean {
+        val gx = luma[i + 1] - luma[i - 1]
+        val gy = luma[i + w] - luma[i - w]
+        val gd = (abs(luma[i + w + 1] - luma[i - w - 1]) + abs(luma[i + w - 1] - luma[i - w + 1])) shr 1
+        return maxOf(abs(gx), abs(gy), gd) > thr
+    }
+
     private fun abs(v: Int) = if (v < 0) -v else v
+}
+
+/**
+ * Highlight and shadow warning: solid colour on every pixel at or above [highPercent] / at or below
+ * [lowPercent] of full scale (luma). Unlike zebra (striped, at a user level such as 70 % skin or
+ * 95 %), this marks clipping-risk areas in full so small specular clips are not missed between stripes.
+ */
+object ClipWarningTool {
+    const val HIGH = 0xD9FF1744.toInt()
+    const val LOW = 0xD92962FF.toInt()
+
+    fun level(percent: Int) = (percent * 255 + 50) / 100
+
+    /** Writes warnings into rows [y0] until [y1] of [overlay]; other pixels are left as they are. */
+    fun render(luma: IntArray, w: Int, h: Int, highPercent: Int, lowPercent: Int, overlay: IntArray, y0: Int = 0, y1: Int = h) {
+        val hi = level(highPercent)
+        val lo = if (lowPercent > 0) level(lowPercent) else -1
+        for (i in y0 * w until minOf(y1, h) * w) {
+            val l = luma[i]
+            if (l >= hi) overlay[i] = HIGH else if (l <= lo) overlay[i] = LOW
+        }
+    }
+}
+
+/**
+ * Display sharpening (unsharp, 4-neighbour Laplacian): out = c + amount · (4c − up − down − left − right)
+ * per channel, clamped. Amount 1 equals the classic 3 × 3 sharpen kernel. It works on the picture that
+ * is shown only; the tools always measure the unsharpened pixels. It also amplifies JPEG block noise,
+ * which is why it is off by default.
+ */
+object SharpenTool {
+    /** Rows [y0] until [y1] of [dst] from [src] (the whole of [src] must be ready). Border pixels are copied. */
+    fun apply(src: IntArray, dst: IntArray, w: Int, h: Int, amount: Float, y0: Int = 0, y1: Int = h) {
+        val k = (amount.coerceIn(0f, 1f) * 256).toInt()
+        for (y in y0 until minOf(h, y1)) {
+            val row = y * w
+            if (y == 0 || y == h - 1 || k == 0) { System.arraycopy(src, row, dst, row, w); continue }
+            dst[row] = src[row]; dst[row + w - 1] = src[row + w - 1]
+            for (x in 1 until w - 1) {
+                val i = row + x
+                val c = src[i]; val u = src[i - w]; val d = src[i + w]; val l = src[i - 1]; val r = src[i + 1]
+                dst[i] = (c and -0x1000000) or
+                    (ch(c, u, d, l, r, 16, k) shl 16) or (ch(c, u, d, l, r, 8, k) shl 8) or ch(c, u, d, l, r, 0, k)
+            }
+        }
+    }
+
+    private fun ch(c: Int, u: Int, d: Int, l: Int, r: Int, sh: Int, k: Int): Int {
+        val cv = (c shr sh) and 0xFF
+        val lap = 4 * cv - ((u shr sh) and 0xFF) - ((d shr sh) and 0xFF) - ((l shr sh) and 0xFF) - ((r shr sh) and 0xFF)
+        val v = cv + ((k * lap + 128) shr 8)
+        return if (v < 0) 0 else if (v > 255) 255 else v
+    }
 }
 
 data class ExposureReading(

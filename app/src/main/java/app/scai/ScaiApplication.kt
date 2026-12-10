@@ -12,6 +12,7 @@ import app.scai.core.log.LogLevel
 import app.scai.core.log.LogSink
 import app.scai.core.log.ScaiLog
 import app.scai.core.live.MonitorPipeline
+import app.scai.core.analysis.FrameAnalyzer
 import app.scai.core.media.LocalMediaRepository
 import app.scai.core.transfer.MediaWriter
 import app.scai.core.transfer.TransferDatabase
@@ -79,6 +80,10 @@ class AppGraph(val context: Context) {
         appendLine("Pipeline counters: received ${c.received} · displayed ${c.displayed} · corrupt ${c.corrupt} · " +
             "bitmap allocations ${c.bitmapAllocations} · analysis allocations ${pipeline.analysisAllocations} · main-thread frames ${c.mainThreadFrames}")
         appendLine("Processing width ${settings.current.processingWidth} px")
+        val m = settings.current.monitor
+        appendLine("Monitoring tools on: " + FrameAnalyzer.activeTools(m).ifEmpty { listOf("none") }.joinToString(", "))
+        appendLine("Scopes: run ${c.scopeRuns} · skipped while busy ${c.scopeSkips} · last %.1f ms · sharpening last %.1f ms"
+            .format(c.lastScopeMillis, pipeline.sharpenMillis))
         camera.profile.value?.let { appendLine("--- camera profile ---"); appendLine(it.describe()) }
         append(telemetry().toKeyValue())
     }

@@ -35,7 +35,7 @@ object GuideGeometry {
         val masks = mutableListOf<Box>()
         val edges = mutableListOf<Segment>()
         var area = frame
-        m.aspect.ratio?.let { ratio ->
+        m.aspectRatio?.let { ratio ->
             val cur = frame.width / frame.height
             if (ratio > cur + 1e-3f) {
                 val h = frame.width / ratio; val bar = (frame.height - h) / 2

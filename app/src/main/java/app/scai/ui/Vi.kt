@@ -264,6 +264,24 @@ object Vi {
         "The camera's recording state changed." to "Trạng thái quay của máy ảnh đã thay đổi.",
         "Start or stop recording once from SCAI so it can follow the camera's REC button." to "Hãy bắt đầu hoặc dừng quay một lần từ SCAI để SCAI theo dõi được nút REC của máy ảnh.",
         "LUT deleted" to "Đã xóa LUT",
+        // Phase 09 monitoring tools
+        "Highlight & shadow warning" to "Cảnh báo vùng sáng & vùng tối",
+        "Highlight warning" to "Cảnh báo vùng sáng",
+        "Shadow warning" to "Cảnh báo vùng tối",
+        "Solid red: at or above the highlight level. Solid blue: at or below the shadow level. Levels are percent of the live view's 8-bit luma, not of the camera's recorded signal." to
+            "Tô đỏ: từ mức cảnh báo vùng sáng trở lên. Tô xanh: từ mức cảnh báo vùng tối trở xuống. Mức tính theo phần trăm độ sáng 8-bit của Live View, không phải của tín hiệu máy ảnh ghi lại.",
+        "Peaking noise filter" to "Lọc nhiễu peaking",
+        "Channels" to "Kênh", "Red" to "Đỏ", "Green" to "Lục", "Blue" to "Lam",
+        "Red channel" to "Kênh đỏ", "Green channel" to "Kênh lục", "Blue channel" to "Kênh lam",
+        "Action 90 % · Title 80 %" to "Vùng hành động 90 % · Vùng chữ 80 %",
+        "Action 93 % · Title 90 %" to "Vùng hành động 93 % · Vùng chữ 90 %",
+        "Custom frame (width : height)" to "Khung tùy chỉnh (rộng : cao)",
+        "Guide colour" to "Màu đường kẻ",
+        "Display sharpening" to "Làm nét hiển thị",
+        "Sharpening changes only the picture on this screen. Tools and recorded files are not affected. It also makes live view compression noise more visible." to
+            "Làm nét chỉ thay đổi hình trên màn hình này. Các công cụ đo và tệp ghi trên máy ảnh không bị ảnh hưởng. Làm nét cũng khiến nhiễu nén của Live View dễ thấy hơn.",
+        "Lock screen" to "Khóa màn hình",
+        "Screen locked · touch and hold to unlock" to "Đã khóa màn hình · chạm và giữ để mở khóa",
     )
 
     /**

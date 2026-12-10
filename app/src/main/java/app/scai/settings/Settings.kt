@@ -37,8 +37,14 @@ enum class InputProfile { Rec709, SLog3, Hlg }
 enum class SignalFormat { Auto, Bt709Legal, Bt709Full, Bt601Full }
 enum class AspectGuide(val ratio: Float?, val label: String) {
     None(null, "None"), Scope(2.39f, "2.39:1"), Flat(1.85f, "1.85:1"), Wide(2.0f, "2:1"),
-    FourThree(4f / 3f, "4:3"), Square(1f, "1:1"), FourFive(0.8f, "4:5"), Vertical(0.5625f, "9:16")
+    FourThree(4f / 3f, "4:3"), Square(1f, "1:1"), FourFive(0.8f, "4:5"), Vertical(0.5625f, "9:16"),
+    // --- Phase 09 ---
+    Dci(256f / 135f, "1.90:1"), Academy(1.66f, "1.66:1"),
+    /** Ratio from [MonitorSettings.customAspect]. */
+    Custom(null, "Custom")
 }
+/** Which channels the RGB histogram shows. */
+enum class HistogramChannels { RGB, RED, GREEN, BLUE }
 enum class GridType { Off, Thirds, Quarters, Crosshair, Square, Custom }
 /** Safe-area frames: Classic = 90 % action / 80 % title; Modern = 93 % / 90 % (SMPTE ST 2046-1). */
 enum class SafeAreaPreset { Classic, Modern }
@@ -95,7 +101,26 @@ data class MonitorSettings(
     /** RGB histogram as its own tool (the luma histogram is [histogram]). */
     val rgbHistogram: Boolean = false,
     val scopesSource: ScopesSource = ScopesSource.Display,
+    // --- new in Phase 09 ---
+    /** Solid highlight / shadow clipping warning (separate from zebra stripes). */
+    val clipWarning: Boolean = false,
+    /** Highlight warning at or above this percent of full scale. */
+    val highlightWarnLevel: Int = 98,
+    /** Shadow warning at or below this percent of full scale (0 = off). */
+    val shadowWarnLevel: Int = 2,
+    /** Peaking marks only edge pixels that touch another edge pixel (drops isolated noise specks). */
+    val peakingNoiseFilter: Boolean = true,
+    val histogramChannels: HistogramChannels = HistogramChannels.RGB,
+    /** Display sharpening amount, 0 = off. Applied to the displayed picture only, never to the tools. */
+    val sharpen: Float = 0f,
+    /** Colour of composition guides (ARGB, alpha from [guideOpacity]). */
+    val guideColor: Int = 0xFFFFFFFF.toInt(),
+    /** Width : height for [AspectGuide.Custom]. */
+    val customAspect: Float = 2f,
 ) {
+    /** Active aspect guide ratio, including the custom one (null = no guide). */
+    val aspectRatio: Float? get() = if (aspect == AspectGuide.Custom) customAspect else aspect.ratio
+
     val zebra get() = tools and 1 != 0
     val falseColor get() = tools and 2 != 0
     val peaking get() = tools and 4 != 0
@@ -121,6 +146,9 @@ data class MonitorSettings(
         .put("guideOpacity", guideOpacity.toDouble()).put("safeAreaPreset", safeAreaPreset.name)
         .put("previewLayout", previewLayout.name).put("focusIndicators", focusIndicators)
         .put("rgbHistogram", rgbHistogram).put("scopesSource", scopesSource.name)
+        .put("clipWarning", clipWarning).put("highlightWarnLevel", highlightWarnLevel).put("shadowWarnLevel", shadowWarnLevel)
+        .put("peakingNoiseFilter", peakingNoiseFilter).put("histogramChannels", histogramChannels.name)
+        .put("sharpen", sharpen.toDouble()).put("guideColor", guideColor).put("customAspect", customAspect.toDouble())
 
     companion object {
         private inline fun <reified E : Enum<E>> enumOr(name: String?, def: E): E =
@@ -162,7 +190,18 @@ data class MonitorSettings(
             focusIndicators = o.optBoolean("focusIndicators", true),
             rgbHistogram = o.optBoolean("rgbHistogram", false),
             scopesSource = enumOr(o.optString("scopesSource"), ScopesSource.Display),
+            clipWarning = o.optBoolean("clipWarning", false),
+            highlightWarnLevel = o.optInt("highlightWarnLevel", 98).coerceIn(80, 100),
+            shadowWarnLevel = o.optInt("shadowWarnLevel", 2).coerceIn(0, 20),
+            peakingNoiseFilter = o.optBoolean("peakingNoiseFilter", true),
+            histogramChannels = enumOr(o.optString("histogramChannels"), HistogramChannels.RGB),
+            sharpen = o.optDouble("sharpen", 0.0).toFloat().coerceIn(0f, 1f),
+            guideColor = o.optInt("guideColor", 0xFFFFFFFF.toInt()),
+            customAspect = o.optDouble("customAspect", 2.0).toFloat().coerceIn(MIN_CUSTOM_ASPECT, MAX_CUSTOM_ASPECT),
         )
+
+        const val MIN_CUSTOM_ASPECT = 0.5f
+        const val MAX_CUSTOM_ASPECT = 3f
     }
 }
 

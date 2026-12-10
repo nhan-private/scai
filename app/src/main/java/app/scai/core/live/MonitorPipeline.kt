@@ -95,11 +95,11 @@ class MonitorPipeline(
      * Overlay pass; confined to the frame thread, which may hand the bottom half of each frame to one
      * helper thread (phones have ≥ 4 cores; the thread is created on first use).
      */
-    private val analyzer = FrameAnalyzer(
+    private val helper: java.util.concurrent.ExecutorService? =
         if (Runtime.getRuntime().availableProcessors() >= 4)
             java.util.concurrent.Executors.newSingleThreadExecutor { r -> Thread(r, "lv-overlay").apply { isDaemon = true } }
-        else null,
-    )
+        else null
+    private val analyzer = FrameAnalyzer(helper)
     /** Scope pass; confined to the scope worker. */
     private val scopeAnalyzer = FrameAnalyzer()
     private val allocations = java.util.concurrent.atomic.AtomicLong()
@@ -108,6 +108,10 @@ class MonitorPipeline(
     private val smallPool = BitmapRing(RING, allocations)
     private val overlayPool = BitmapRing(RING, allocations)
     private val falsePool = BitmapRing(RING, allocations)
+    private val sharpPool = BitmapRing(RING, allocations)
+    private var sharpIn = IntArray(0)
+    private var sharpOut = IntArray(0)
+    @Volatile private var lastSharpenMillis = 0f
     private val received = java.util.concurrent.atomic.AtomicLong()
     private val displayed = java.util.concurrent.atomic.AtomicLong()
     private val corrupt = java.util.concurrent.atomic.AtomicLong()
@@ -149,7 +153,7 @@ class MonitorPipeline(
     fun release() {
         clear()
         latestScopes = null
-        listOf(displayPool, smallPool, overlayPool, falsePool).forEach { it.clear() }
+        listOf(displayPool, smallPool, overlayPool, falsePool, sharpPool).forEach { it.clear() }
     }
 
     /**
@@ -223,7 +227,35 @@ class MonitorPipeline(
     }
 
     private fun needsAnalysis(s: MonitorSettings, lut: Lut?) =
-        s.tools != 0 || s.scopes != 0 || s.rgbHistogram || s.exposureMeter || (lut != null && s.lutEnabled) || s.profile != InputProfile.Rec709
+        s.tools != 0 || s.scopes != 0 || s.rgbHistogram || s.exposureMeter || s.clipWarning || (lut != null && s.lutEnabled) || s.profile != InputProfile.Rec709
+
+    /**
+     * Display sharpening (Phase 09): a sharpened copy of [img] in a pooled bitmap, or [img] itself when
+     * sharpening is off. Runs after the tools have read their pixels, so it never changes a measurement.
+     */
+    private fun sharpened(img: Bitmap?, s: MonitorSettings): Bitmap? {
+        if (img == null || s.sharpen <= 0f) return img
+        val t0 = System.nanoTime()
+        val w = img.width; val h = img.height; val n = w * h
+        if (sharpIn.size < n) { sharpIn = IntArray(n); sharpOut = IntArray(n) }
+        val src = sharpIn; val dst = sharpOut
+        img.getPixels(src, 0, w, 0, 0, w, h)
+        val ex = helper
+        if (ex != null && h >= FrameAnalyzer.MIN_PARALLEL_ROWS) {
+            val mid = h / 2
+            val other = ex.submit { app.scai.core.analysis.SharpenTool.apply(src, dst, w, h, s.sharpen, mid, h) }
+            try { app.scai.core.analysis.SharpenTool.apply(src, dst, w, h, s.sharpen, 0, mid) } finally {
+                try { other.get() } catch (e: java.util.concurrent.ExecutionException) { throw e.cause ?: e }
+            }
+        } else app.scai.core.analysis.SharpenTool.apply(src, dst, w, h, s.sharpen)
+        val out = sharpPool.next(w, h)
+        out.setPixels(dst, 0, w, 0, 0, w, h)
+        lastSharpenMillis = (System.nanoTime() - t0) / 1e6f
+        return out
+    }
+
+    /** Duration of the last display sharpening pass, ms (0 = never ran). */
+    val sharpenMillis: Float get() = lastSharpenMillis
 
     private fun processJpeg(f: LiveFrame) {
         val t0 = System.nanoTime()
@@ -248,15 +280,23 @@ class MonitorPipeline(
         scopesWanted = FrameAnalyzer.wantsScopes(s)
         if (!scopesWanted) latestScopes = null
         if (!needsAnalysis(s, lut)) {
-            publish(MonitorFrame(full, null, null, null, full.width, full.height, ++seq, (t1 - t0) / 1e6f, 0f, currentFocus, currentReceived))
+            val shown = sharpened(full, s)
+            // With only sharpening on, "analysis" time is the sharpening pass.
+            publish(MonitorFrame(shown, null, null, null, full.width, full.height, ++seq, (t1 - t0) / 1e6f, (System.nanoTime() - t1) / 1e6f, currentFocus, currentReceived))
             return
         }
-        val pw = minOf(settings.current.processingWidth, full.width)
+        val pw = processingWidthFor(full.width, settings.current.processingWidth)
         val ph = (full.height.toLong() * pw / full.width).toInt().coerceAtLeast(1)
         val small = smallPool.next(pw, ph)
-        Canvas(small).drawBitmap(full, null, Rect(0, 0, pw, ph), paint)
         ensure(pw * ph)
-        small.getPixels(px, 0, pw, 0, 0, pw, ph)
+        if (pw == full.width) {
+            // Phase 09: the frame is already at (or within 10 % of) the processing width, so read its
+            // pixels directly instead of drawing a scaled copy first (one full-frame pass saved).
+            full.getPixels(px, 0, pw, 0, 0, pw, ph)
+        } else {
+            Canvas(small).drawBitmap(full, null, Rect(0, 0, pw, ph), paint)
+            small.getPixels(px, 0, pw, 0, 0, pw, ph)
+        }
         // Tools measure either the camera signal (before LUT / log curve) or the displayed image.
         val signalFirst = s.scopesSource == ScopesSource.Signal
         val early = if (signalFirst) analyse(pw, ph, s) else null
@@ -301,7 +341,7 @@ class MonitorPipeline(
      * hands [px] to the scope worker, and returns the newest finished scopes.
      */
     private fun analyse(w: Int, h: Int, s: MonitorSettings): Analysis {
-        val wantOverlay = s.zebra || s.peaking
+        val wantOverlay = FrameAnalyzer.wantsOverlayLayer(s)
         val ov = if (wantOverlay) overlayPx else null
         val fc = if (s.falseColor) falsePx else null
         if (FrameAnalyzer.wantsOverlays(s)) analyzer.analyze(px, w, h, s, ov, fc, overlays = true, scopes = false)
@@ -313,8 +353,9 @@ class MonitorPipeline(
 
     private fun finish(image: Bitmap?, w: Int, h: Int, s: MonitorSettings, srcW: Int, srcH: Int, t0: Long, t1: Long, early: Analysis? = null) {
         val a = early ?: analyse(w, h, s)
+        val shown = sharpened(image, s)
         val t2 = System.nanoTime()
-        publish(MonitorFrame(image, a.falseColor, a.overlay, a.scopes, srcW, srcH, ++seq, (t1 - t0) / 1e6f, (t2 - t1) / 1e6f, currentFocus, currentReceived))
+        publish(MonitorFrame(shown, a.falseColor, a.overlay, a.scopes, srcW, srcH, ++seq, (t1 - t0) / 1e6f, (t2 - t1) / 1e6f, currentFocus, currentReceived))
     }
 
     /** Large analysis buffers allocated so far (constant in steady state). */
@@ -349,6 +390,14 @@ class MonitorPipeline(
     }
 
     companion object {
+        /**
+         * Width the tools work at: the user's processing width, but never more than the frame, and the
+         * frame's own width when it is at most 10 % wider (scaling 1024 → 960 cost more than the 7 %
+         * extra pixels it saved, Phase 09 benchmark).
+         */
+        fun processingWidthFor(frameWidth: Int, processingWidth: Int): Int =
+            if (frameWidth <= processingWidth * 11 / 10) frameWidth else processingWidth
+
         private const val TAG = "MonitorPipeline"
         private const val RING = 3
     }

@@ -46,6 +46,7 @@ class FrameAnalyzer(
     private val helper: java.util.concurrent.ExecutorService? = null,
 ) {
     private var luma = IntArray(0)
+    private var edgeMask = ByteArray(0)
     private val waveformTool = WaveformTool()
     private val vectorscopeTool = VectorscopeTool()
     private var frame = 0L
@@ -90,26 +91,35 @@ class FrameAnalyzer(
     ): ScopeData? {
         val n = w * h
         frame++
-        val needLuma = (scopes && (s.histogram || s.exposureMeter || s.waveform)) || (overlays && (s.zebra || s.peaking || s.falseColor))
+        val needLuma = (scopes && (s.histogram || s.exposureMeter || s.waveform)) || (overlays && wantsOverlays(s))
         if (needLuma) {
             if (luma.size < n) { luma = IntArray(n); allocations.incrementAndGet() }
             val l = luma
             inBands(h) { y0, y1 -> LumaPlane.compute(px, y0 * w, y1 * w, l) }
         }
-        val drawOverlay = overlays && overlay != null && (s.zebra || s.peaking)
+        val drawOverlay = overlays && overlay != null && wantsOverlayLayer(s)
         val drawFalse = overlays && s.falseColor && falseColorOut != null
         if (drawOverlay || drawFalse) {
             val l = luma
             val phase = ((frame / 2) % 8).toInt()
+            val filtered = drawOverlay && s.peaking && s.peakingNoiseFilter
+            if (filtered && edgeMask.size < n) { edgeMask = ByteArray(n); allocations.incrementAndGet() }
+            val mask = edgeMask
             inBands(h) { y0, y1 ->
                 if (drawOverlay) {
-                    // Zebra writes every pixel of its rows; otherwise clear them, then peaking draws on top.
+                    // Zebra writes every pixel of its rows; otherwise clear them. Clip warnings and peaking draw on top.
                     if (s.zebra) ZebraTool.render(l, w, h, s.zebraLevel, s.zebraLowLevel, phase, overlay!!, y0, y1)
                     else overlay!!.fill(0, y0 * w, y1 * w)
-                    if (s.peaking) PeakingTool.render(l, w, h, s.peakingSensitivity, s.peakingColor, overlay, y0, y1)
+                    if (s.clipWarning) ClipWarningTool.render(l, w, h, s.highlightWarnLevel, s.shadowWarnLevel, overlay, y0, y1)
+                    if (s.peaking) {
+                        if (filtered) PeakingTool.mask(l, w, h, s.peakingSensitivity, mask, y0, y1)
+                        else PeakingTool.render(l, w, h, s.peakingSensitivity, s.peakingColor, overlay, y0, y1)
+                    }
                 }
                 if (drawFalse) FalseColorTool.render(l, y0 * w, y1 * w, falseColorOut!!)
             }
+            // The filter reads neighbouring rows of the mask, so it runs after the whole mask is ready.
+            if (filtered) inBands(h) { y0, y1 -> PeakingTool.draw(mask, w, h, s.peakingColor, overlay!!, y0, y1) }
         }
 
         if (!scopes || !wantsScopes(s)) return null
@@ -141,7 +151,26 @@ class FrameAnalyzer(
         fun wantsScopes(s: MonitorSettings) = s.histogram || s.rgbHistogram || s.waveform || s.vectorscope || s.exposureMeter
 
         /** True when any per-pixel display effect is switched on. */
-        fun wantsOverlays(s: MonitorSettings) = s.zebra || s.peaking || s.falseColor
+        fun wantsOverlays(s: MonitorSettings) = s.zebra || s.peaking || s.falseColor || s.clipWarning
+
+        /** Names of the pipeline tools switched on in [s] (for the diagnostics report). */
+        fun activeTools(s: MonitorSettings): List<String> = buildList {
+            if (s.zebra) add("zebra ${s.zebraLevel}%" + if (s.zebraLowLevel > 0) "/${s.zebraLowLevel}%" else "")
+            if (s.peaking) add("peaking ${(s.peakingSensitivity * 100).toInt()}%" + if (s.peakingNoiseFilter) " (noise filter)" else "")
+            if (s.falseColor) add("false colour")
+            if (s.clipWarning) add("highlight ≥${s.highlightWarnLevel}% / shadow ≤${s.shadowWarnLevel}%")
+            if (s.histogram) add("histogram")
+            if (s.rgbHistogram) add("RGB histogram (${s.histogramChannels})")
+            if (s.waveform) add("waveform ${s.scopeMode}")
+            if (s.vectorscope) add("vectorscope")
+            if (s.exposureMeter) add("exposure meter")
+            if (s.sharpen > 0f) add("sharpening ${(s.sharpen * 100).toInt()}%")
+            if (s.profile != app.scai.settings.InputProfile.Rec709) add("${s.profile} view")
+            if (s.lutFile != null && s.lutEnabled) add("LUT")
+        }
+
+        /** True when the transparent overlay layer (zebra, clip warnings, peaking) has something to draw. */
+        fun wantsOverlayLayer(s: MonitorSettings) = s.zebra || s.peaking || s.clipWarning
 
         /** False-colour mapping of a luma value (see [FalseColorTool.bands]). */
         fun falseColor(l: Int): Int = FalseColorTool.color(l)
