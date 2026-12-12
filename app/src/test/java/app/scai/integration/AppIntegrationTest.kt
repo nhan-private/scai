@@ -1,5 +1,7 @@
 package app.scai.integration
 
+import app.scai.domain.ApplyStatus
+import app.scai.domain.PresetKind
 import androidx.test.core.app.ApplicationProvider
 import app.scai.ScaiApplication
 import app.scai.core.camera.Capability
@@ -90,6 +92,33 @@ class AppIntegrationTest {
         assertTrue("no failure shown for $s", graph.controls.feedback.value[c.code] == null)
     }
 
+    /**
+     * Phase 11 presets over the real graph and the simulated PTP/IP camera: save the camera's values,
+     * change two of them, apply the preset, and every value reported as applied is what the camera
+     * now reports. Says nothing about a real body.
+     */
+    @Test fun presetSaveAndApplyRoundTripsThroughTheCamera() {
+        connect()
+        val saved = graph.presets.saveCurrent("Integration", PresetKind.PHOTO)
+        assertNotNull("preset saved from the camera's values", saved)
+        val iso0 = sim.prop(SonyCode.Iso).current
+        val wb0 = sim.prop(SonyCode.WhiteBalance).current
+        selectAndVerify(PhotoSetting.ISO, SonyCode.Iso, if (iso0 == 800L) 400 else 800)
+        selectAndVerify(PhotoSetting.WHITE_BALANCE, SonyCode.WhiteBalance, if (wb0 == 0x0004L) 0x0002 else 0x0004)
+        val plan = graph.presets.plan(saved!!)
+        assertTrue(plan.items.toString(), plan.toSend >= 2 && plan.blockedReason == null)
+        val r = runBlocking { graph.presets.apply(saved) }
+        assertTrue(r.items.toString(), r.blockedReason == null)
+        waitFor("ISO restored on camera") { sim.prop(SonyCode.Iso).current == iso0 }
+        waitFor("WB restored on camera") { sim.prop(SonyCode.WhiteBalance).current == wb0 }
+        for (i in r.items.filter { it.status == ApplyStatus.APPLIED }) {
+            assertEquals("${i.value.label} reported as applied", i.value.key, graph.camera.properties.value.first { it.code == i.value.code }.currentKey)
+        }
+        assertEquals("complete only if nothing failed or was skipped", r.items.all { it.status == ApplyStatus.APPLIED || it.status == ApplyStatus.ALREADY }, r.complete)
+        File("build/reports/scai-preset-apply-sample.txt").apply { parentFile.mkdirs() }.writeText(
+            r.items.joinToString("\n") { "${it.status} ${it.value.label} -> ${it.value.valueLabel} ${it.detail.orEmpty()}" } + "\ncomplete=${r.complete}\n")
+    }
+
     @Test fun cameraConnectionLiveViewControlsShootingRecordingAndRecovery() {
         // ---- connection
         connect()
@@ -116,7 +145,7 @@ class AppIntegrationTest {
         val report = app.graph.diagnosticsReport()
         for (needle in listOf("--- camera probe ---", "Link: TCP", "DeviceInfo:", "Sony SDIO: protocol", "Property table:",
             "Live-view loop", "JPEG size first 640×360", "--- live view (phone side) ---", "Pipeline counters:",
-            "Per-operation statistics", "0x1009(0xFFFFC002)", "0x9209", "LUT last", "Colour view: ")) {
+            "Per-operation statistics", "0x1009(0xFFFFC002)", "0x9209", "LUT last", "Colour view: ", "--- workflow (Phase 11) ---", "photo modes offered:", "Presets: ")) {
             assertTrue("report contains '$needle'", report.contains(needle))
         }
         assertNotNull(session.liveViewSummary())

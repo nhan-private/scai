@@ -143,10 +143,18 @@ fun ControlScreen(vm: AppViewModel, contentPadding: Modifier) {
                 }
             }
             if (filter == 0) item(span = { GridItemSpan(maxLineSpan) }) {
-                Column { PhotoControlsPanel(vm) { FocusPanel(vm, caps) } }
+                Column {
+                    WorkflowCard(vm, app.scai.core.camera.Workflow.PHOTO)
+                    PhotoControlsPanel(vm) { FocusPanel(vm, caps) }
+                    ColourWorkflowCard(vm)
+                }
             }
             if (filter == 1) item(span = { GridItemSpan(maxLineSpan) }) {
-                Column { VideoControlsPanel(vm) { FocusPanel(vm, caps) } }
+                Column {
+                    WorkflowCard(vm, app.scai.core.camera.Workflow.VIDEO)
+                    VideoControlsPanel(vm) { FocusPanel(vm, caps) }
+                    ColourWorkflowCard(vm)
+                }
             }
             for (g in visibleGroups) {
                 val list = props.filter { it.id.group == g }

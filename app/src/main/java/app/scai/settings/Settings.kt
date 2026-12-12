@@ -237,6 +237,11 @@ data class InterfaceSettings(
     val glassIntensity: Float = 1f,
     val shutterSound: Boolean = false,
     val halfPressBeforeCapture: Boolean = true,
+    /**
+     * Phase 11: names of the camera settings on the monitor's exposure strip, in order (custom control
+     * layout). Null = SCAI's default layout. A SCAI display preference only; it never changes the camera.
+     */
+    val stripLayout: List<String>? = null,
 )
 
 data class AppSettings(
@@ -305,6 +310,7 @@ class SettingsRepository(context: Context) {
             glassIntensity = u.optDouble("glassIntensity", 1.0).toFloat().coerceIn(0f, 1f),
             shutterSound = u.optBoolean("shutterSound", false),
             halfPressBeforeCapture = u.optBoolean("halfPressBeforeCapture", true),
+            stripLayout = u.optJSONArray("stripLayout")?.let { a -> List(a.length()) { a.optString(it) }.filter { it.isNotBlank() } },
         )
         return AppSettings(
             language = lang.getString("language", null),
@@ -343,7 +349,8 @@ class SettingsRepository(context: Context) {
             .put("reduceTransparency", u.reduceTransparency).put("reduceMotion", u.reduceMotion)
             .put("haptics", u.haptics).put("keepScreenOn", u.keepScreenOn)
             .put("glassIntensity", u.glassIntensity.toDouble()).put("shutterSound", u.shutterSound)
-            .put("halfPressBeforeCapture", u.halfPressBeforeCapture).toString()).apply()
+            .put("halfPressBeforeCapture", u.halfPressBeforeCapture)
+            .apply { u.stripLayout?.let { put("stripLayout", org.json.JSONArray(it)) } }.toString()).apply()
     }
 
     fun setProcessingWidth(w: Int) {

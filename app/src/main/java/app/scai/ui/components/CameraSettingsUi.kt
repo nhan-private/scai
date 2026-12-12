@@ -108,6 +108,14 @@ val ExposureStripSettings = listOf(
     PhotoSetting.DRIVE_MODE,
 )
 
+/**
+ * Phase 11 custom control layout: the strip settings from a saved list of [PhotoSetting] names.
+ * Null (never customised) → [ExposureStripSettings]. Unknown names are ignored; an empty saved list
+ * stays empty (the user removed every cell).
+ */
+fun stripLayoutOf(saved: List<String>?): List<PhotoSetting> =
+    saved?.mapNotNull { n -> PhotoSetting.entries.firstOrNull { it.name == n } }?.distinct() ?: ExposureStripSettings
+
 /** Short strip label (full titles are used in the adjustment panel). */
 fun stripLabel(s: PhotoSetting): String = when (s) {
     PhotoSetting.EXPOSURE_MODE -> "MODE"
@@ -142,9 +150,9 @@ fun stripValue(c: PhotoControl, kelvin: PhotoControl?): String = when {
 @Composable
 fun ExposureStrip(
     controls: List<PhotoControl>, pending: Set<String>, open: PhotoSetting?, focus: FocusState,
-    onOpen: (PhotoSetting) -> Unit, modifier: Modifier = Modifier,
+    onOpen: (PhotoSetting) -> Unit, modifier: Modifier = Modifier, layout: List<PhotoSetting> = ExposureStripSettings,
 ) {
-    val cells = ExposureStripSettings.mapNotNull { s -> controls.firstOrNull { it.setting == s } }
+    val cells = layout.mapNotNull { s -> controls.firstOrNull { it.setting == s } }
     if (cells.isEmpty()) return
     val kelvin = controls.firstOrNull { it.setting == PhotoSetting.COLOR_TEMP }
     // Thick: camera values must stay readable over bright parts of the picture.

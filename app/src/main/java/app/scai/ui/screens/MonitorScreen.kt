@@ -305,7 +305,8 @@ fun MonitorScreen(vm: AppViewModel, immersive: Boolean, onImmersive: (Boolean) -
                     }
                     // ---- camera exposure / colour / focus strip
                     if (cameraControls) {
-                        ExposureStrip(controls, pending, adjusting, status.focus, onOpen = { st -> toolsOpen = false; adjusting = if (adjusting == st) null else st })
+                        ExposureStrip(controls, pending, adjusting, status.focus, onOpen = { st -> toolsOpen = false; adjusting = if (adjusting == st) null else st },
+                            layout = app.scai.ui.components.stripLayoutOf(settings.ui.stripLayout))
                         Spacer(Modifier.height(8.dp))
                     }
                     // ---- tool strip (+ capture controls in portrait)

@@ -66,6 +66,7 @@ class AppGraph(val context: Context) {
     val controls = CameraControlsController(camera, errors, scope)
     val mediaControl = MediaController(camera, transfers, media, errors, scope)
     val monitoring = MonitoringController(settings, luts, videoSource, audio, errors, scope)
+    val presets = app.scai.domain.PresetController(camera, controls, app.scai.domain.PresetStore(File(context.filesDir, "presets.json")), errors, scope)
 
     /** Live-view pipeline measurements for the support report (read-only). */
     fun liveViewReport(): String = buildString {
@@ -89,6 +90,11 @@ class AppGraph(val context: Context) {
             else -> "input profile ${m.profile}, no LUT"
         })
         camera.profile.value?.let { appendLine("--- camera profile ---"); appendLine(it.describe()) }
+        if (camera.state.value.connected) {
+            appendLine("--- workflow (Phase 11) ---")
+            append(app.scai.core.camera.WorkflowSupport.report(camera.properties.value, camera.capabilities.value))
+        }
+        appendLine(presets.report())
         append(telemetry().toKeyValue())
     }
 

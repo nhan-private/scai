@@ -227,7 +227,7 @@ private fun EditLutDialog(l: LutInfo, categories: List<String>, onSave: (String,
 }
 
 @Composable
-private fun TextInput(value: String, onChange: (String) -> Unit, hint: String, icon: androidx.compose.ui.graphics.vector.ImageVector? = null) {
+internal fun TextInput(value: String, onChange: (String) -> Unit, hint: String, icon: androidx.compose.ui.graphics.vector.ImageVector? = null) {
     GlassSurface(Modifier.fillMaxWidth().height(44.dp), shape = RoundedCornerShape(22.dp), tone = GlassTone.Regular, elevation = 4.dp) {
         Row(Modifier.padding(horizontal = 14.dp).height(44.dp), verticalAlignment = Alignment.CenterVertically) {
             icon?.let { Icon(it, null, Modifier.size(18.dp), tint = ScaiColors.TextTertiary); Spacer(Modifier.width(8.dp)) }

@@ -147,6 +147,23 @@ class CameraControlsController(
         }
     }
 
+    /**
+     * Phase 11 (presets): [setAndVerify] under the same per-setting lock as [setProperty], with the
+     * busy spinner, but the failure is thrown to the caller (which reports a combined result) instead
+     * of being shown per control. A user tap on the same setting waits for this change, then wins.
+     */
+    suspend fun setVerifiedExclusive(p: CameraProp, key: String) {
+        locks.getOrPut(p.code) { Mutex() }.withLock {
+            _pending.update { it + p.code }
+            try {
+                setAndVerify(p, key)
+                _feedback.update { it - p.code }
+            } finally {
+                if (!wanted.containsKey(p.code)) _pending.update { it - p.code }
+            }
+        }
+    }
+
     /** Sets [key] on [p] and waits until the camera reports it. Throws on failure. */
     suspend fun setAndVerify(p: CameraProp, key: String) {
         val s = store.requireCapability(Capability.PROPERTY_CONTROL, "Camera settings")
