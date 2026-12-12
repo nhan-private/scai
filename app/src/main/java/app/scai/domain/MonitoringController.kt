@@ -63,6 +63,30 @@ class MonitoringController(
         _notices.tryEmit("LUT deleted")
     }
 
+    fun renameLut(fileName: String, name: String): Job = scope.launch { luts.rename(fileName, name) }
+    fun setLutFavorite(fileName: String, favorite: Boolean): Job = scope.launch { luts.setFavorite(fileName, favorite) }
+    fun setLutCategory(fileName: String, category: String): Job = scope.launch { luts.setCategory(fileName, category) }
+
+    /**
+     * Next / previous LUT in library order (quick switching). With no LUT active it starts at the first
+     * (or last). Turns the LUT on.
+     */
+    fun stepLut(forward: Boolean) {
+        val list = luts.luts.value
+        if (list.isEmpty()) return
+        val cur = list.indexOfFirst { it.fileName == settings.current.monitor.lutFile }
+        val next = when {
+            cur < 0 -> if (forward) 0 else list.size - 1
+            else -> Math.floorMod(cur + if (forward) 1 else -1, list.size)
+        }
+        settings.updateMonitor { it.copy(lutFile = list[next].fileName, lutEnabled = true) }
+    }
+
+    /** Back to the camera picture as received: LUT off, input profile Rec.709, no compare split, no sharpening. */
+    fun resetView() {
+        settings.updateMonitor { it.copy(lutEnabled = false, profile = app.scai.settings.InputProfile.Rec709, lutCompare = false, sharpen = 0f) }
+    }
+
     companion object {
         fun lutMessage(e: Throwable): String {
             val le = e as? LutException ?: return "Could not read the LUT: ${e.message}"

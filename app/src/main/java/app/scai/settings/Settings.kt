@@ -52,7 +52,13 @@ enum class SafeAreaPreset { Classic, Modern }
 enum class PreviewLayout { Fit, Fill }
 /** What the scopes and exposure tools measure: the displayed image (after LUT / log curve) or the camera signal. */
 enum class ScopesSource { Display, Signal }
-enum class ScopeMode { LUMA, RGB_OVERLAY, RGB_PARADE }
+enum class ScopeMode { LUMA, RGB_OVERLAY, RGB_PARADE, RED, GREEN, BLUE }
+/** Waveform graticule: percent of full scale or 8-bit code values (same signal, different labels). */
+enum class WaveformScale { PERCENT, CODE8 }
+/** Where the scopes dock sits on the Monitor screen. */
+enum class ScopePosition { BottomStart, BottomEnd, TopStart, TopEnd }
+/** Scope panel size. */
+enum class ScopeSize(val factor: Float) { Small(0.8f), Medium(1f), Large(1.35f) }
 
 data class MonitorSettings(
     // --- fields stored by SCAI 0.3.0 (same JSON keys) ---
@@ -117,6 +123,16 @@ data class MonitorSettings(
     val guideColor: Int = 0xFFFFFFFF.toInt(),
     /** Width : height for [AspectGuide.Custom]. */
     val customAspect: Float = 2f,
+    // --- new in Phase 10 ---
+    val waveformScale: WaveformScale = WaveformScale.PERCENT,
+    val scopePosition: ScopePosition = ScopePosition.BottomStart,
+    val scopeSize: ScopeSize = ScopeSize.Medium,
+    /** Vectorscope magnification (1 or 2): 2× spreads low-saturation (e.g. log) footage. */
+    val vectorscopeZoom: Int = 1,
+    /** Hue and saturation distribution panel (derived from the vectorscope data). */
+    val hueSatPanel: Boolean = false,
+    /** LUT before/after split view (left: before, right: after). */
+    val lutCompare: Boolean = false,
 ) {
     /** Active aspect guide ratio, including the custom one (null = no guide). */
     val aspectRatio: Float? get() = if (aspect == AspectGuide.Custom) customAspect else aspect.ratio
@@ -149,6 +165,8 @@ data class MonitorSettings(
         .put("clipWarning", clipWarning).put("highlightWarnLevel", highlightWarnLevel).put("shadowWarnLevel", shadowWarnLevel)
         .put("peakingNoiseFilter", peakingNoiseFilter).put("histogramChannels", histogramChannels.name)
         .put("sharpen", sharpen.toDouble()).put("guideColor", guideColor).put("customAspect", customAspect.toDouble())
+        .put("waveformScale", waveformScale.name).put("scopePosition", scopePosition.name).put("scopeSize", scopeSize.name)
+        .put("vectorscopeZoom", vectorscopeZoom).put("hueSatPanel", hueSatPanel).put("lutCompare", lutCompare)
 
     companion object {
         private inline fun <reified E : Enum<E>> enumOr(name: String?, def: E): E =
@@ -198,6 +216,12 @@ data class MonitorSettings(
             sharpen = o.optDouble("sharpen", 0.0).toFloat().coerceIn(0f, 1f),
             guideColor = o.optInt("guideColor", 0xFFFFFFFF.toInt()),
             customAspect = o.optDouble("customAspect", 2.0).toFloat().coerceIn(MIN_CUSTOM_ASPECT, MAX_CUSTOM_ASPECT),
+            waveformScale = enumOr(o.optString("waveformScale"), WaveformScale.PERCENT),
+            scopePosition = enumOr(o.optString("scopePosition"), ScopePosition.BottomStart),
+            scopeSize = enumOr(o.optString("scopeSize"), ScopeSize.Medium),
+            vectorscopeZoom = if (o.optInt("vectorscopeZoom", 1) == 2) 2 else 1,
+            hueSatPanel = o.optBoolean("hueSatPanel", false),
+            lutCompare = o.optBoolean("lutCompare", false),
         )
 
         const val MIN_CUSTOM_ASPECT = 0.5f

@@ -22,6 +22,11 @@ class Lut(
     private val domainMax: FloatArray,
 ) {
     val kindLabel get() = if (is3d) "3D" else "1D"
+    /** Input domain (DOMAIN_MIN / DOMAIN_MAX), per channel. */
+    val domainLow: List<Float> get() = domainMin.toList()
+    val domainHigh: List<Float> get() = domainMax.toList()
+    /** Number of table entries (size³ for 3D). */
+    val entries: Int get() = data.size / 3
 
     /**
      * 1D LUTs act per channel on 8-bit input, so the whole LUT reduces to three 256-entry tables
@@ -44,28 +49,39 @@ class Lut(
     }
 
     /** Applies the LUT to packed ARGB pixels in place, blended by [intensity] (0..1). */
-    fun apply(px: IntArray, count: Int, intensity: Float) {
+    fun apply(px: IntArray, count: Int, intensity: Float) = apply(px, 0, count, intensity)
+
+    /**
+     * Pixels [from] until [to] only (Phase 10: two row bands run on two threads). Thread-safe for
+     * disjoint ranges once [prepare] has run for this intensity (the 1D tables are built there).
+     */
+    fun apply(px: IntArray, from: Int, to: Int, intensity: Float) {
         if (intensity <= 0f) return
         if (!is3d) {
             val (tr, tg, tb) = tables1d(intensity.coerceAtMost(1f))
-            for (i in 0 until count) {
+            for (i in from until to) {
                 val c = px[i]
                 px[i] = (c and -0x1000000) or (tr[(c shr 16) and 0xFF] shl 16) or (tg[(c shr 8) and 0xFF] shl 8) or tb[c and 0xFF]
             }
             return
         }
-        applyExact(px, count, intensity)
+        applyExact(px, from, to, intensity)
     }
 
+    /** Builds the cached 1D tables for [intensity] before banded use (no-op for 3D LUTs). */
+    @Synchronized fun prepare(intensity: Float) { if (!is3d && intensity > 0f) tables1d(intensity.coerceAtMost(1f)) }
+
     /** Reference implementation (per-pixel interpolation); used for 3D LUTs and to build 1D tables. */
-    internal fun applyExact(px: IntArray, count: Int, intensity: Float) {
+    internal fun applyExact(px: IntArray, count: Int, intensity: Float) = applyExact(px, 0, count, intensity)
+
+    internal fun applyExact(px: IntArray, from: Int, to: Int, intensity: Float) {
         if (intensity <= 0f) return
         val n = size
         val nm1 = (n - 1).toFloat()
         val sr = nm1 / (domainMax[0] - domainMin[0]); val sg = nm1 / (domainMax[1] - domainMin[1]); val sb = nm1 / (domainMax[2] - domainMin[2])
         val inv255 = 1f / 255f
         val k = intensity
-        for (i in 0 until count) {
+        for (i in from until to) {
             val c = px[i]
             val r0 = ((c shr 16) and 0xFF) * inv255
             val g0 = ((c shr 8) and 0xFF) * inv255

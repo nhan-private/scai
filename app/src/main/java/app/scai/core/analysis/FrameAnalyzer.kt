@@ -29,6 +29,12 @@ class ScopeData(
     val hasRgbHistogram: Boolean = true,
     /** Increments per analysed frame (UI uses it to refresh scope bitmaps). */
     val sequence: Long = 0,
+    /** Hue distribution ([VectorscopeTool.HUE_BINS] bins), or null when the hue/saturation panel is off. */
+    val hueHist: IntArray? = null,
+    /** Saturation distribution ([VectorscopeTool.SAT_BINS] bins), or null when the panel is off. */
+    val satHist: IntArray? = null,
+    /** Samples behind the vectorscope / hue / saturation data. */
+    val chromaSamples: Int = 0,
 )
 
 /**
@@ -55,6 +61,7 @@ class FrameAnalyzer(
         val luma = IntArray(256); val r = IntArray(256); val g = IntArray(256); val b = IntArray(256)
         var wave = IntArray(0)
         val vec = IntArray(256 * 256)
+        val hue = IntArray(VectorscopeTool.HUE_BINS); val sat = IntArray(VectorscopeTool.SAT_BINS)
     }
     private val slots = Array(3) { Slot() }
     private var slotIndex = 0
@@ -133,12 +140,16 @@ class FrameAnalyzer(
             if (slot.wave.size != waveW * 256) { slot.wave = IntArray(waveW * 256); allocations.incrementAndGet() }
             waveformTool.render(px, luma, w, h, s.scopeMode, waveW, slot.wave); slot.wave
         } else null
-        val vec = if (s.vectorscope) { vectorscopeTool.render(px, w, h, slot.vec); slot.vec } else null
+        var chroma = 0
+        if (s.vectorscope || s.hueSatPanel) chroma = vectorscopeTool.render(px, w, h, if (s.vectorscope) slot.vec else null, s.vectorscopeZoom)
+        val vec = if (s.vectorscope) slot.vec else null
+        if (s.hueSatPanel) vectorscopeTool.hueSaturation(slot.hue, slot.sat)
         val exposure = if (lumaHist) ExposureTool.measure(slot.luma, n, ExposureTool.curveFor(s.scopesSource, s.profile)) else null
         return ScopeData(
             slot.luma, slot.r, slot.g, slot.b, maxOf(slot.luma.max(), 1), wave, waveW, vec,
             exposure?.meanLuma ?: 0.0, exposure?.clippedPercent ?: 0.0, exposure?.crushedPercent ?: 0.0, exposure?.evOffset ?: 0.0,
             exposure?.curve ?: "Rec.709", hasLumaHistogram = lumaHist, hasRgbHistogram = s.rgbHistogram, sequence = frame,
+            hueHist = if (s.hueSatPanel) slot.hue else null, satHist = if (s.hueSatPanel) slot.sat else null, chromaSamples = chroma,
         )
     }
 
@@ -148,7 +159,7 @@ class FrameAnalyzer(
         const val MIN_PARALLEL_ROWS = 96
 
         /** True when any scope or meter is switched on. */
-        fun wantsScopes(s: MonitorSettings) = s.histogram || s.rgbHistogram || s.waveform || s.vectorscope || s.exposureMeter
+        fun wantsScopes(s: MonitorSettings) = s.histogram || s.rgbHistogram || s.waveform || s.vectorscope || s.exposureMeter || s.hueSatPanel
 
         /** True when any per-pixel display effect is switched on. */
         fun wantsOverlays(s: MonitorSettings) = s.zebra || s.peaking || s.falseColor || s.clipWarning
@@ -162,7 +173,8 @@ class FrameAnalyzer(
             if (s.histogram) add("histogram")
             if (s.rgbHistogram) add("RGB histogram (${s.histogramChannels})")
             if (s.waveform) add("waveform ${s.scopeMode}")
-            if (s.vectorscope) add("vectorscope")
+            if (s.vectorscope) add("vectorscope" + if (s.vectorscopeZoom == 2) " 2×" else "")
+            if (s.hueSatPanel) add("hue/saturation")
             if (s.exposureMeter) add("exposure meter")
             if (s.sharpen > 0f) add("sharpening ${(s.sharpen * 100).toInt()}%")
             if (s.profile != app.scai.settings.InputProfile.Rec709) add("${s.profile} view")

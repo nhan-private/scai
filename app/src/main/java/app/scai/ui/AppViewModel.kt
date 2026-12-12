@@ -144,6 +144,11 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     // ------------------------------------------------------------ monitoring
     fun importLut(uri: Uri) = graph.monitoring.importLut(uri)
     fun deleteLut(fileName: String) = graph.monitoring.deleteLut(fileName)
+    fun renameLut(fileName: String, name: String) = graph.monitoring.renameLut(fileName, name)
+    fun setLutFavorite(fileName: String, favorite: Boolean) = graph.monitoring.setLutFavorite(fileName, favorite)
+    fun setLutCategory(fileName: String, category: String) = graph.monitoring.setLutCategory(fileName, category)
+    fun stepLut(forward: Boolean) = graph.monitoring.stepLut(forward)
+    fun resetMonitorView() = graph.monitoring.resetView()
 
     override fun onCleared() {
         liveView.reset()

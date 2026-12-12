@@ -42,6 +42,11 @@ class MonitorFrame(
     val focusFrames: List<app.scai.core.camera.FocusFrame> = emptyList(),
     /** System.nanoTime() when the frame arrived from the camera. */
     val receivedNanos: Long = 0,
+    /**
+     * The decoded camera picture before any LUT / log view, when [image] is a transformed copy (for the
+     * before/after split view). Null when nothing was transformed or the source draws itself.
+     */
+    val original: Bitmap? = null,
 )
 
 /** Monotonic pipeline counters, sampled by the live view controller for health and statistics. */
@@ -112,6 +117,9 @@ class MonitorPipeline(
     private var sharpIn = IntArray(0)
     private var sharpOut = IntArray(0)
     @Volatile private var lastSharpenMillis = 0f
+    @Volatile private var lastLutMillis = 0f
+    /** Duration of the last LUT pass, ms (0 = never ran). */
+    val lutMillis: Float get() = lastLutMillis
     private val received = java.util.concurrent.atomic.AtomicLong()
     private val displayed = java.util.concurrent.atomic.AtomicLong()
     private val corrupt = java.util.concurrent.atomic.AtomicLong()
@@ -302,7 +310,7 @@ class MonitorPipeline(
         val early = if (signalFirst) analyse(pw, ph, s) else null
         val transformed = transform(px, pw * ph, s, lut)
         if (transformed) small.setPixels(px, 0, pw, 0, 0, pw, ph)
-        finish(if (transformed) small else full, pw, ph, s, full.width, full.height, t0, t1, early)
+        finish(if (transformed) small else full, pw, ph, s, full.width, full.height, t0, t1, early, if (transformed) full else null)
     }
 
     private fun processArgb(f: ArgbFrame) {
@@ -326,7 +334,21 @@ class MonitorPipeline(
     }
 
     private fun transform(p: IntArray, n: Int, s: MonitorSettings, lut: Lut?): Boolean {
-        if (lut != null && s.lutEnabled) { lut.apply(p, n, s.lutIntensity); return true }
+        if (lut != null && s.lutEnabled) {
+            // A LUT replaces the S-Log3 / HLG tone conversion (never both: no double transform).
+            val t0 = System.nanoTime()
+            val ex = helper
+            if (ex != null && n >= LUT_PARALLEL_PIXELS) {
+                lut.prepare(s.lutIntensity)
+                val mid = n / 2
+                val other = ex.submit { lut.apply(p, mid, n, s.lutIntensity) }
+                try { lut.apply(p, 0, mid, s.lutIntensity) } finally {
+                    try { other.get() } catch (e: java.util.concurrent.ExecutionException) { throw e.cause ?: e }
+                }
+            } else lut.apply(p, n, s.lutIntensity)
+            lastLutMillis = (System.nanoTime() - t0) / 1e6f
+            return true
+        }
         if (s.profile != InputProfile.Rec709) {
             if (toneFor != s.profile) { toneTable = ToneCurves.table(s.profile); toneFor = s.profile }
             toneTable?.let { ToneCurves.applyTable(p, n, it); return true }
@@ -351,11 +373,11 @@ class MonitorPipeline(
         return Analysis(if (scopesWanted) latestScopes else null, overlayBmp, falseBmp)
     }
 
-    private fun finish(image: Bitmap?, w: Int, h: Int, s: MonitorSettings, srcW: Int, srcH: Int, t0: Long, t1: Long, early: Analysis? = null) {
+    private fun finish(image: Bitmap?, w: Int, h: Int, s: MonitorSettings, srcW: Int, srcH: Int, t0: Long, t1: Long, early: Analysis? = null, original: Bitmap? = null) {
         val a = early ?: analyse(w, h, s)
         val shown = sharpened(image, s)
         val t2 = System.nanoTime()
-        publish(MonitorFrame(shown, a.falseColor, a.overlay, a.scopes, srcW, srcH, ++seq, (t1 - t0) / 1e6f, (t2 - t1) / 1e6f, currentFocus, currentReceived))
+        publish(MonitorFrame(shown, a.falseColor, a.overlay, a.scopes, srcW, srcH, ++seq, (t1 - t0) / 1e6f, (t2 - t1) / 1e6f, currentFocus, currentReceived, original))
     }
 
     /** Large analysis buffers allocated so far (constant in steady state). */
@@ -399,6 +421,8 @@ class MonitorPipeline(
             if (frameWidth <= processingWidth * 11 / 10) frameWidth else processingWidth
 
         private const val TAG = "MonitorPipeline"
+        /** Below this many pixels a LUT pass is not split over two threads. */
+        private const val LUT_PARALLEL_PIXELS = 50_000
         private const val RING = 3
     }
 }

@@ -90,16 +90,19 @@ class WaveformTool {
     private var mapWidth = -1
 
     fun render(px: IntArray, luma: IntArray, w: Int, h: Int, mode: ScopeMode, width: Int, out: IntArray) {
-        val planes = if (mode == ScopeMode.LUMA) 1 else 3
+        val single = mode == ScopeMode.LUMA || mode == ScopeMode.RED || mode == ScopeMode.GREEN || mode == ScopeMode.BLUE
+        val planes = if (single) 1 else 3
         val sz = width * 256 * planes
         if (acc.size != sz) acc = IntArray(sz)
         acc.fill(0)
         if (mapW != w || mapWidth != width) { colMap = IntArray(w) { it * width / w }; mapW = w; mapWidth = width }
+        // Single R, G or B channel (Phase 10): the channel's own 8-bit value, no luma weighting.
+        val shift = when (mode) { ScopeMode.RED -> 16; ScopeMode.GREEN -> 8; ScopeMode.BLUE -> 0; else -> -1 }
         for (y in 0 until h) {
             val row = y * w
             for (x in 0 until w) {
                 val col = colMap[x]
-                if (planes == 1) acc[col * 256 + luma[row + x]]++
+                if (planes == 1) acc[col * 256 + (if (shift < 0) luma[row + x] else (px[row + x] shr shift) and 0xFF)]++
                 else {
                     val c = px[row + x]
                     acc[col * 256 + ((c shr 16) and 0xFF)]++
@@ -112,9 +115,12 @@ class WaveformTool {
         val perColumn = h.toFloat() * w / width
         val gain = (255f * 6f / perColumn).coerceIn(0.05f, 255f)
         when (mode) {
-            ScopeMode.LUMA -> for (col in 0 until width) for (lv in 0 until 256) {
-                val v = (acc[col * 256 + lv] * gain).toInt().coerceAtMost(255)
-                out[(255 - lv) * width + col] = if (v == 0) 0 else (v shl 24) or 0xDFFFE8
+            ScopeMode.LUMA, ScopeMode.RED, ScopeMode.GREEN, ScopeMode.BLUE -> {
+                val tint = when (mode) { ScopeMode.RED -> 0xFF5050; ScopeMode.GREEN -> 0x50FF6A; ScopeMode.BLUE -> 0x5A8CFF; else -> 0xDFFFE8 }
+                for (col in 0 until width) for (lv in 0 until 256) {
+                    val v = (acc[col * 256 + lv] * gain).toInt().coerceAtMost(255)
+                    out[(255 - lv) * width + col] = if (v == 0) 0 else (v shl 24) or tint
+                }
             }
             ScopeMode.RGB_OVERLAY -> for (col in 0 until width) for (lv in 0 until 256) {
                 val r = (acc[col * 256 + lv] * gain).toInt().coerceAtMost(255)
@@ -143,13 +149,31 @@ class WaveformTool {
 }
 
 /**
+ * Waveform graticule (Phase 10). The trace is always 8-bit code values 0–255 (row 0 = 255); the scale
+ * only changes the labels: percent of full scale (0, 25, 50, 75, 100 %) or 8-bit codes (0, 64, 128,
+ * 191, 255). Each line sits at code / 255 of the height, so a label and the trace agree exactly.
+ */
+object WaveformGraticule {
+    /** (fraction of height from the bottom, label) for each graticule line. */
+    fun lines(scale: app.scai.settings.WaveformScale): List<Pair<Float, String>> = when (scale) {
+        app.scai.settings.WaveformScale.PERCENT -> listOf(0, 25, 50, 75, 100).map { it / 100f to "$it" }
+        app.scai.settings.WaveformScale.CODE8 -> listOf(0, 64, 128, 191, 255).map { it / 255f to "$it" }
+    }
+}
+
+/**
  * Vectorscope: BT.709 Cb/Cr of every (sampled) pixel plotted on a 256 × 256 plane (centre = no
  * chroma, edge = |Cb| or |Cr| of 0.5). 75 % colour bars land on [targets].
  */
 class VectorscopeTool {
     private val acc = IntArray(256 * 256)
 
-    fun render(px: IntArray, w: Int, h: Int, out: IntArray): Int {
+    /**
+     * Accumulates every (sampled) pixel's BT.709 Cb/Cr into the 256 × 256 plane and, when [out] is not
+     * null, renders it. [zoom] 2 magnifies the centre 2× for display only: the accumulator (and the
+     * hue / saturation distributions derived from it) are always at 1×.
+     */
+    fun render(px: IntArray, w: Int, h: Int, out: IntArray?, zoom: Int = 1): Int {
         acc.fill(0)
         val step = if (w * h > 400_000) 2 else 1 // subsample both axes on large frames
         var samples = 0
@@ -170,11 +194,15 @@ class VectorscopeTool {
             }
             y += step
         }
+        if (out == null) return samples
         val gain = (180000f / samples.coerceAtLeast(1)).coerceIn(2f, 200f)
         for (i in 0 until 256 * 256) {
-            val v = (acc[i] * gain).toInt().coerceAtMost(255)
+            val ox = i % 256; val oy = i / 256
+            // Output pixel → accumulator cell (zoom about the centre).
+            val cell = if (zoom == 2) (128 + (oy - 128) / 2) * 256 + (128 + (ox - 128) / 2) else i
+            val v = (acc[cell] * gain).toInt().coerceAtMost(255)
             if (v == 0) { out[i] = 0; continue }
-            val cb = ((i % 256) - 128) / 128f; val cr = (128 - i / 256) / 128f
+            val cb = (ox - 128) / 128f; val cr = (128 - oy) / 128f
             val r = (0.75f + 1.4f * cr).coerceIn(0.25f, 1f)
             val g = (0.75f - 0.34f * cb - 0.71f * cr).coerceIn(0.25f, 1f)
             val b = (0.75f + 1.77f * cb).coerceIn(0.25f, 1f)
@@ -183,9 +211,42 @@ class VectorscopeTool {
         return samples
     }
 
+    /**
+     * Hue and saturation distributions of the last [render], from the accumulator (cost independent of
+     * the frame size). Hue: [HUE_BINS] bins of 10° of the vectorscope angle (0° = +Cb axis, counter-
+     * clockwise), pixels with saturation below [NEUTRAL_PERCENT] % are left out (no meaningful hue).
+     * Saturation: [SAT_BINS] bins of 5 % of the vectorscope radius (100 % = scope edge, |Cb| or |Cr| =
+     * 0.5); everything beyond 100 % lands in the last bin.
+     */
+    fun hueSaturation(hue: IntArray, sat: IntArray) {
+        hue.fill(0); sat.fill(0)
+        for (i in 0 until 256 * 256) {
+            val n = acc[i]
+            if (n == 0) continue
+            val h = cellHue[i]
+            if (h >= 0) hue[h] += n
+            sat[cellSat[i]] += n
+        }
+    }
     fun count(x: Int, y: Int): Int = acc[y * 256 + x]
 
     companion object {
+        const val HUE_BINS = 36
+        const val SAT_BINS = 20
+        const val NEUTRAL_PERCENT = 2.0
+
+        /** Saturation of plane cell (x, y) in percent of the scope radius. */
+        fun saturationPercent(x: Int, y: Int): Double { val dx = (x - 128).toDouble(); val dy = (128 - y).toDouble(); return kotlin.math.sqrt(dx * dx + dy * dy) / 128.0 * 100.0 }
+
+        /** Vectorscope angle of plane cell (x, y) in degrees, 0..360 (0 = +Cb, counter-clockwise). */
+        fun hueDegrees(x: Int, y: Int): Double = (Math.toDegrees(kotlin.math.atan2((128 - y).toDouble(), (x - 128).toDouble())) + 360.0) % 360.0
+
+        private val cellHue = IntArray(256 * 256) { i ->
+            val x = i % 256; val y = i / 256
+            if (saturationPercent(x, y) < NEUTRAL_PERCENT) -1 else (hueDegrees(x, y) / (360.0 / HUE_BINS)).toInt().coerceIn(0, HUE_BINS - 1)
+        }
+        private val cellSat = IntArray(256 * 256) { i -> (saturationPercent(i % 256, i / 256) / (100.0 / SAT_BINS)).toInt().coerceIn(0, SAT_BINS - 1) }
+
         /** Plane position (x, y) of an R'G'B' colour: x = 128 + Cb·256, y = 128 − Cr·256 (BT.709). */
         fun position(r: Int, g: Int, b: Int): Pair<Int, Int> {
             val cb = (-29 * r - 99 * g + 128 * b) shr 8
