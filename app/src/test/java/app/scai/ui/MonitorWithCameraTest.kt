@@ -42,6 +42,32 @@ class MonitorWithCameraTest {
     private fun shot(name: String) = compose.onRoot().captureRoboImage("build/screenshots/$name.png")
     private fun cell(prefix: String) = compose.onAllNodes(hasContentDescription(prefix, substring = true)).onFirst().also { runCatching { it.performScrollTo() } }
 
+    /** Phase 10: scopes dock with hue/saturation, LUT before/after split, the tools panel and the LUT library. */
+    @Test fun phase10ScopesLutAndLibrary() {
+        val graph = (compose.activity.application as ScaiApplication).graph
+        val dir = java.io.File(compose.activity.filesDir, "luts").apply { mkdirs() }
+        val sb = StringBuilder("TITLE \"Warm look\"\nLUT_3D_SIZE 2\n")
+        for (b in 0..1) for (g in 0..1) for (r in 0..1) sb.append("${minOf(1.0, r * 1.0 + 0.08)} ${g * 0.95} ${b * 0.8}\n")
+        java.io.File(dir, "warm.cube").writeText(sb.toString())
+        java.io.File(dir, "invert.cube").writeText("TITLE \"Invert\"\nLUT_3D_SIZE 2\n" +
+            (0..7).joinToString("\n") { i -> "${1 - (i and 1)} ${1 - ((i shr 1) and 1)} ${1 - ((i shr 2) and 1)}" } + "\n")
+        kotlinx.coroutines.runBlocking { graph.luts.refresh(); graph.luts.setFavorite("warm.cube", true); graph.luts.setCategory("warm.cube", "Creative") }
+        graph.settings.updateMonitor { it.copy(scopes = 6, hueSatPanel = true, scopeMode = app.scai.settings.ScopeMode.RGB_PARADE,
+            lutFile = "warm.cube", lutEnabled = true, lutCompare = true) }
+        attach()
+        shot("phase10_monitor_lut_split_scopes")
+        compose.onAllNodes(hasContentDescription("Monitoring tools")).onFirst().performClick(); settle()
+        shot("phase10_tools_panel")
+        compose.onAllNodes(androidx.compose.ui.test.hasText("Waveform scale", substring = true)).onFirst().also { runCatching { it.performScrollTo() } }
+        settle(); shot("phase10_tools_panel_scopes")
+        val lib = compose.onAllNodes(androidx.compose.ui.test.hasText("LUT library")).onFirst()
+        runCatching { lib.performScrollTo() }; settle(); shot("phase10_tools_panel_colour")
+        lib.performClick(); settle()
+        shot("phase10_lut_library")
+        compose.onAllNodes(hasContentDescription("LUT information")).onFirst().performClick(); settle(1200)
+        shot("phase10_lut_information")
+    }
+
     @Test fun monitorPortrait() {
         attach(); shot("step8_monitor_portrait")
         cell("ISO: ").performClick(); settle(); shot("step8_panel_iso")

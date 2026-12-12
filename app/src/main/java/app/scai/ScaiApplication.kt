@@ -82,8 +82,12 @@ class AppGraph(val context: Context) {
         appendLine("Processing width ${settings.current.processingWidth} px")
         val m = settings.current.monitor
         appendLine("Monitoring tools on: " + FrameAnalyzer.activeTools(m).ifEmpty { listOf("none") }.joinToString(", "))
-        appendLine("Scopes: run ${c.scopeRuns} · skipped while busy ${c.scopeSkips} · last %.1f ms · sharpening last %.1f ms"
-            .format(c.lastScopeMillis, pipeline.sharpenMillis))
+        appendLine("Scopes: run ${c.scopeRuns} · skipped while busy ${c.scopeSkips} · last %.1f ms · sharpening last %.1f ms · LUT last %.1f ms"
+            .format(c.lastScopeMillis, pipeline.sharpenMillis, pipeline.lutMillis))
+        appendLine("Colour view: " + when {
+            m.lutEnabled && m.lutFile != null -> "LUT ${m.lutFile} at ${(m.lutIntensity * 100).toInt()} % (replaces the ${m.profile} tone view)"
+            else -> "input profile ${m.profile}, no LUT"
+        })
         camera.profile.value?.let { appendLine("--- camera profile ---"); appendLine(it.describe()) }
         append(telemetry().toKeyValue())
     }

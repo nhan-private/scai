@@ -292,7 +292,7 @@ object Vi {
         "Red waveform" to "Waveform đỏ", "Green waveform" to "Waveform xanh lá", "Blue waveform" to "Waveform xanh dương",
         "The LUT replaces SCAI's S-Log3/HLG to Rec.709 conversion; the two are never applied together." to
             "LUT thay thế bước chuyển S-Log3/HLG sang Rec.709 của SCAI; hai bước này không bao giờ áp dụng cùng lúc.",
-        "Vectorscope: BT.709 Cb/Cr of the live view's 8-bit R'G'B'. Targets are 75 % colour bars. Hue is the angle on the scope (0° = 3 o'clock, counter-clockwise); saturation is the distance from the centre (100 % = scope edge)." to
+        "Vectorscope: BT.709 Cb/Cr of the live view's 8-bit R'G'B'. Targets are the colour bars at 75 %. Hue is the angle on the scope (0° = 3 o'clock, counter-clockwise); saturation is the distance from the centre (100 % = scope edge)." to
             "Vectorscope: Cb/Cr BT.709 tính từ R'G'B' 8-bit của Live View. Các ô mục tiêu là thanh màu 75 %. Sắc độ là góc trên scope (0° = hướng 3 giờ, ngược chiều kim đồng hồ); độ bão hòa là khoảng cách từ tâm (100 % = mép scope).",
         "A .cube file does not record which camera colour space or gamma it expects. Choose LUTs made for the picture profile the camera is set to." to
             "File .cube không ghi không gian màu hay gamma mà nó cần. Hãy chọn LUT được làm cho đúng Picture Profile đang đặt trên máy ảnh.",

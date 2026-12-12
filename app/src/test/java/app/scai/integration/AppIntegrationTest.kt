@@ -116,7 +116,7 @@ class AppIntegrationTest {
         val report = app.graph.diagnosticsReport()
         for (needle in listOf("--- camera probe ---", "Link: TCP", "DeviceInfo:", "Sony SDIO: protocol", "Property table:",
             "Live-view loop", "JPEG size first 640×360", "--- live view (phone side) ---", "Pipeline counters:",
-            "Per-operation statistics", "0x1009(0xFFFFC002)", "0x9209")) {
+            "Per-operation statistics", "0x1009(0xFFFFC002)", "0x9209", "LUT last", "Colour view: ")) {
             assertTrue("report contains '$needle'", report.contains(needle))
         }
         assertNotNull(session.liveViewSummary())

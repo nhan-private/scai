@@ -927,7 +927,7 @@ private fun ToolsPanel(vm: AppViewModel, m: MonitorSettings, frameState: State<M
                     { s.updateMonitor { it.copy(scopeSize = ScopeSize.entries[(it.scopeSize.ordinal + 1) % ScopeSize.entries.size]) } })
             }
             SliderRow(t("Scope opacity"), m.scopeOpacity, 0.3f..1f, "${(m.scopeOpacity * 100).roundToInt()}%", { v -> s.updateMonitor { it.copy(scopeOpacity = v) } })
-            if (m.vectorscope || m.hueSatPanel) Text(t("Vectorscope: BT.709 Cb/Cr of the live view's 8-bit R'G'B'. Targets are 75 % colour bars. Hue is the angle on the scope (0° = 3 o'clock, counter-clockwise); saturation is the distance from the centre (100 % = scope edge)."),
+            if (m.vectorscope || m.hueSatPanel) Text(t("Vectorscope: BT.709 Cb/Cr of the live view's 8-bit R'G'B'. Targets are the colour bars at 75 %. Hue is the angle on the scope (0° = 3 o'clock, counter-clockwise); saturation is the distance from the centre (100 % = scope edge)."),
                 style = ScaiType.caption, color = ScaiColors.TextTertiary, modifier = Modifier.padding(start = 16.dp, bottom = 6.dp))
             Spacer(Modifier.height(10.dp))
             Text(t("Guides").uppercase(), style = ScaiType.label, color = ScaiColors.TextTertiary)

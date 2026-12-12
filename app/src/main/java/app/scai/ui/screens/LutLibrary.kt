@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
@@ -23,6 +24,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Edit
@@ -83,6 +85,11 @@ internal fun LutLibrary(vm: AppViewModel, luts: List<LutInfo>, active: String?, 
             Column(Modifier.padding(16.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(t("LUT library"), style = ScaiType.title, color = ScaiColors.TextPrimary, modifier = Modifier.weight(1f))
+                    // Import from here too (same validated import as the Colour section; the picked file is only read).
+                    val importer = androidx.activity.compose.rememberLauncherForActivityResult(
+                        androidx.activity.result.contract.ActivityResultContracts.OpenDocument()) { uri -> uri?.let { vm.importLut(it) } }
+                    GlassIconButton(Icons.Rounded.Add, t("Import LUT"), { importer.launch(arrayOf("*/*")) }, size = 34.dp)
+                    Spacer(Modifier.width(6.dp))
                     GlassIconButton(Icons.Rounded.Close, t("Close"), onDismiss, size = 34.dp)
                 }
                 Spacer(Modifier.height(8.dp))
@@ -167,7 +174,7 @@ private fun LutDetails(vm: AppViewModel, l: LutInfo, frameState: State<MonitorFr
             listOf(t("Before") to before, t("After") to after).forEach { (label, b) ->
                 Column(Modifier.weight(1f)) {
                     Box(Modifier.fillMaxWidth().aspectRatio(16f / 9f).clip(RoundedCornerShape(8.dp)).background(Color.Black)) {
-                        b?.let { Image(it.asImageBitmap(), label, Modifier.fillMaxWidth()) }
+                        b?.let { Image(it.asImageBitmap(), label, Modifier.fillMaxSize(), contentScale = androidx.compose.ui.layout.ContentScale.Fit) }
                     }
                     Text(label, style = ScaiType.caption, color = ScaiColors.TextTertiary)
                 }
@@ -181,7 +188,7 @@ private fun LutDetails(vm: AppViewModel, l: LutInfo, frameState: State<MonitorFr
             t("Type") to "${l.kind} · ${l.size}" + if (l.kind == "3D") " (${l.size}³)" else "",
             t("Input range") to domain,
             t("Title in file") to l.fileTitle.ifBlank { "–" },
-            t("Stored file") to "${l.fileName} · ${l.bytes / 1024} KB",
+            t("Stored file") to "${l.fileName} · " + if (l.bytes < 1024) "${l.bytes} B" else "${l.bytes / 1024} KB",
             t("Imported") to if (l.importedAtMillis > 0) DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT).format(Date(l.importedAtMillis)) else "–",
         ).forEach { (k, v) ->
             Row { Text("$k: ", style = ScaiType.caption, color = ScaiColors.TextTertiary); Text(v, style = ScaiType.caption, color = ScaiColors.TextSecondary) }
