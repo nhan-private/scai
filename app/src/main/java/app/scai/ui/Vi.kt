@@ -282,6 +282,32 @@ object Vi {
             "Làm nét chỉ thay đổi hình trên màn hình này. Các công cụ đo và tệp ghi trên máy ảnh không bị ảnh hưởng. Làm nét cũng khiến nhiễu nén của Live View dễ thấy hơn.",
         "Lock screen" to "Khóa màn hình",
         "Screen locked · touch and hold to unlock" to "Đã khóa màn hình · chạm và giữ để mở khóa",
+        // Phase 10 — advanced scopes and LUT library
+        "Before" to "Trước", "After" to "Sau", "Before / after" to "Trước / sau", "Hue / saturation" to "Sắc độ / độ bão hòa",
+        "LUT library" to "Thư viện LUT", "LUT preview" to "Xem trước LUT", "Next LUT" to "LUT tiếp theo", "Previous LUT" to "LUT trước",
+        "Reset view" to "Đặt lại hiển thị", "Scope opacity" to "Độ mờ scope", "Scope position" to "Vị trí scope", "Scope size" to "Cỡ scope",
+        "bottom left" to "dưới trái", "bottom right" to "dưới phải", "top left" to "trên trái", "top right" to "trên phải",
+        "small" to "nhỏ", "medium" to "vừa", "large" to "lớn", "Waveform scale" to "Thang waveform", "percent" to "phần trăm",
+        "8-bit codes" to "mã 8-bit", "Vectorscope zoom" to "Phóng vectorscope", "RGB Waveform" to "Waveform RGB",
+        "Red waveform" to "Waveform đỏ", "Green waveform" to "Waveform xanh lá", "Blue waveform" to "Waveform xanh dương",
+        "The LUT replaces SCAI's S-Log3/HLG to Rec.709 conversion; the two are never applied together." to
+            "LUT thay thế bước chuyển S-Log3/HLG sang Rec.709 của SCAI; hai bước này không bao giờ áp dụng cùng lúc.",
+        "Vectorscope: BT.709 Cb/Cr of the live view's 8-bit R'G'B'. Targets are 75 % colour bars. Hue is the angle on the scope (0° = 3 o'clock, counter-clockwise); saturation is the distance from the centre (100 % = scope edge)." to
+            "Vectorscope: Cb/Cr BT.709 tính từ R'G'B' 8-bit của Live View. Các ô mục tiêu là thanh màu 75 %. Sắc độ là góc trên scope (0° = hướng 3 giờ, ngược chiều kim đồng hồ); độ bão hòa là khoảng cách từ tâm (100 % = mép scope).",
+        "A .cube file does not record which camera colour space or gamma it expects. Choose LUTs made for the picture profile the camera is set to." to
+            "File .cube không ghi không gian màu hay gamma mà nó cần. Hãy chọn LUT được làm cho đúng Picture Profile đang đặt trên máy ảnh.",
+        "Category" to "Nhóm", "Delete this LUT?" to "Xóa LUT này?", "Imported" to "Ngày nhập", "Input range" to "Dải đầu vào",
+        "LUT information" to "Thông tin LUT", "Rename" to "Đổi tên", "Rename and organise" to "Đổi tên và sắp xếp", "Save" to "Lưu",
+        "Search LUTs" to "Tìm LUT", "Stored file" to "File đã lưu", "Title in file" to "Tiêu đề trong file", "e.g. S-Log3, Creative" to "ví dụ: S-Log3, Sáng tạo",
+        "in use" to "đang dùng",
+        "No LUTs imported yet." to "Chưa nhập LUT nào.", "No LUT matches." to "Không có LUT nào khớp.",
+        "Preview on the current live view frame" to "Xem trước trên khung hình Live View hiện tại",
+        "Preview on SCAI's reference chart (no live view frame)" to "Xem trước trên bảng màu tham chiếu của SCAI (chưa có khung hình Live View)",
+        "LUTs are validated when imported and stored only on this phone. Deleting removes SCAI's copy, not the file you imported from." to
+            "LUT được kiểm tra khi nhập và chỉ lưu trên điện thoại này. Xóa chỉ xóa bản sao của SCAI, không xóa file gốc bạn đã nhập.",
+        "Only the name shown in SCAI changes; the file itself is not modified." to "Chỉ đổi tên hiển thị trong SCAI; bản thân file không bị thay đổi.",
+        "SCAI's copy is removed from this phone. The file you imported from is not changed." to
+            "Bản sao của SCAI sẽ bị xóa khỏi điện thoại này. File gốc bạn đã nhập không bị thay đổi.",
     )
 
     /**

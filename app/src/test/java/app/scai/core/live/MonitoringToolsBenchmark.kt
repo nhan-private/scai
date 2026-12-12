@@ -96,13 +96,13 @@ class MonitoringToolsBenchmark {
 
     private class Sample(val fps: Double, val latP50: Double, val latP95: Double, val procMean: Double, val procP95: Double,
                          val cpu: Double, val allocMBs: Double, val gcCount: Long, val gcMs: Long, val scopeRuns: Long, val scopeSkips: Long,
-                         val scopeMs: Float, val bitmapsDuring: Long, val corrupt: Long)
+                         val scopeMs: Float, val bitmapsDuring: Long, val corrupt: Long, val lutMs: Float = 0f)
 
-    private fun measure(m: MonitorSettings, periodMs: Long, seconds: Double): Sample {
+    private fun measure(m: MonitorSettings, periodMs: Long, seconds: Double, lut: app.scai.core.analysis.Lut? = null): Sample {
         val ctx = ApplicationProvider.getApplicationContext<Application>()
         val settings = SettingsRepository(ctx)
         settings.updateMonitor { m }
-        val pipeline = MonitorPipeline(settings) { null }
+        val pipeline = MonitorPipeline(settings) { lut }
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
         try {
             val lat = CopyOnWriteArrayList<Double>(); val proc = CopyOnWriteArrayList<Double>()
@@ -127,7 +127,7 @@ class MonitoringToolsBenchmark {
             return Sample((c1.displayed - c0.displayed) / dt, pct(lat, 0.5), pct(lat, 0.95), proc.average(), pct(proc, 0.95),
                 (u1.first - u0.first) / 1e9 / dt * 100, (u1.second - u0.second) / 1e6 / dt, g1.first - g0.first, g1.second - g0.second,
                 c1.scopeRuns - c0.scopeRuns, c1.scopeSkips - c0.scopeSkips, c1.lastScopeMillis, c1.bitmapAllocations - c0.bitmapAllocations,
-                c1.corrupt)
+                c1.corrupt, pipeline.lutMillis)
         } finally { scope.cancel(); pipeline.release() }
     }
 
@@ -176,6 +176,67 @@ class MonitoringToolsBenchmark {
         line("scopes = scope analyses run / frames whose scopes were skipped because the worker was busy (paced run).")
         val dir = File("build/reports").apply { mkdirs() }
         File(dir, "scai-monitoring-tools.txt").writeText(out.toString())
+    }
+
+    /** A 33³ creative LUT (contrast S-curve, warm shift, saturation +20 %): a realistic 3D workload. */
+    private val creativeLut by lazy {
+        val n = 33
+        val sb = StringBuilder("TITLE \"bench creative\"\nLUT_3D_SIZE $n\n")
+        fun s(x: Double) = (x * x * (3 - 2 * x)).coerceIn(0.0, 1.0)
+        for (b in 0 until n) for (g in 0 until n) for (r in 0 until n) {
+            val rr = r / 32.0; val gg = g / 32.0; val bb = b / 32.0
+            val y = 0.2126 * rr + 0.7152 * gg + 0.0722 * bb
+            fun sat(c: Double) = (y + (c - y) * 1.2).coerceIn(0.0, 1.0)
+            sb.append(String.format(java.util.Locale.US, "%.5f %.5f %.5f\n", s(sat(rr) * 1.03), s(sat(gg)), s(sat(bb) * 0.95)))
+        }
+        app.scai.core.analysis.Lut.parse(sb.toString().toByteArray())
+    }
+
+    private val phase10: List<Triple<String, MonitorSettings, Boolean>> = listOf(
+        Triple("P0  no scopes, no LUT", base, false),
+        Triple("P1  waveform (luma)", base.copy(scopes = 2), false),
+        Triple("P2  waveform (red channel)", base.copy(scopes = 2, scopeMode = ScopeMode.RED), false),
+        Triple("P3  vectorscope", base.copy(scopes = 4), false),
+        Triple("P4  vectorscope 2× + hue/saturation", base.copy(scopes = 4, vectorscopeZoom = 2, hueSatPanel = true), false),
+        Triple("P5  waveform (parade) + vectorscope", base.copy(scopes = 6, scopeMode = ScopeMode.RGB_PARADE), false),
+        Triple("P6  LUT 33³ only", base.copy(lutEnabled = true), true),
+        Triple("P7  LUT 33³ + waveform + vectorscope", base.copy(lutEnabled = true, scopes = 6, scopeMode = ScopeMode.RGB_PARADE), true),
+        Triple("P8  LUT + scopes + hue/sat + peaking + zebra + histogram", base.copy(lutEnabled = true, scopes = 7, hueSatPanel = true, tools = 5), true),
+        Triple("P9  everything: LUT + all scopes + all overlays + warnings + sharpening", base.copy(lutEnabled = true, scopes = 7, hueSatPanel = true,
+            tools = 7, clipWarning = true, rgbHistogram = true, exposureMeter = true, scopeMode = ScopeMode.RGB_PARADE, sharpen = 0.5f), true),
+    )
+
+    @Test fun phase10Report() {
+        line("SCOPES & LUT BENCHMARK (Phase 10) — SCAI's MonitorPipeline with real JPEG decode, host JVM")
+        line("NOT a phone or camera measurement. Source: in-process 1024×680 JPEG frames. Host: ${Runtime.getRuntime().availableProcessors()} cores.")
+        line("LUT = 33³ 3D .cube (creative S-curve + saturation), trilinear, applied at the 960 px processing width.")
+        line()
+        line("%-72s | %6s %6s %6s | %6s %6s | %6s | %5s %6s | %8s | %6s".format("scenario", "fps", "p50ms", "p95ms", "proc", "p95", "LUT ms", "CPU%", "MB/s", "scopes", "max fps"))
+        for ((name, m, useLut) in phase10) {
+            val lut = if (useLut) creativeLut else null
+            val paced = measure(m, 33, 4.0, lut)
+            val max = measure(m, 0, 2.5, lut)
+            line("%-72s | %6.1f %6.1f %6.1f | %6.1f %6.1f | %6.2f | %5.0f %6.1f | %3d/%-4d | %6.1f".format(name,
+                paced.fps, paced.latP50, paced.latP95, paced.procMean, paced.procP95, paced.lutMs, paced.cpu, paced.allocMBs,
+                paced.scopeRuns, paced.scopeSkips, max.fps))
+            assertEquals("$name: no corrupt frames", 0, paced.corrupt + max.corrupt)
+            assertTrue("$name: no bitmap allocation in steady state (${paced.bitmapsDuring})", paced.bitmapsDuring == 0L)
+        }
+        line()
+        // LUT pass alone: one thread vs two row bands (what the pipeline does on ≥ 4 cores).
+        val w = 960; val h = 638; val src = IntArray(w * h) { i -> val x = i % w; val y = i / w; (0xFF shl 24) or ((x * 255 / w) shl 16) or ((y * 255 / h) shl 8) or ((x xor y) and 0xFF) }
+        val px = IntArray(w * h); val lut = creativeLut
+        fun time(runs: Int, block: () -> Unit): Double { repeat(5) { block() }; val t0 = System.nanoTime(); repeat(runs) { block() }; return (System.nanoTime() - t0) / 1e6 / runs }
+        val one = time(30) { System.arraycopy(src, 0, px, 0, px.size); lut.apply(px, px.size, 1f) }
+        val ex = java.util.concurrent.Executors.newSingleThreadExecutor()
+        val two = time(30) {
+            System.arraycopy(src, 0, px, 0, px.size); val mid = px.size / 2
+            val f = ex.submit { lut.apply(px, mid, px.size, 1f) }; lut.apply(px, 0, mid, 1f); f.get()
+        }
+        ex.shutdown()
+        line("LUT 33³ on 960×638 (incl. 2.4 MB copy): one thread %.2f ms, two row bands %.2f ms".format(one, two))
+        val dir = File("build/reports").apply { mkdirs() }
+        File(dir, "scai-scopes-lut.txt").writeText(out.toString())
     }
 
     /** Fixed costs around the tools, on the frame thread (host Skia, not a phone). */

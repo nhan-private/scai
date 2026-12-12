@@ -717,7 +717,10 @@ internal fun Waveform(s: ScopeData, scale: WaveformScale = WaveformScale.PERCENT
         for ((fraction, label) in WaveformGraticule.lines(scale)) {
             val y = size.height * (1f - fraction)
             drawLine(Color.White.copy(alpha = if (fraction == 0f || fraction == 1f) 0.3f else 0.12f), Offset(0f, y), Offset(size.width, y), 1f)
-            drawText(measurer, label, Offset(2f, (y - 10f).coerceIn(0f, size.height - 10f)), labelStyle)
+            // Label just above its line, kept inside the panel (the 0 line's label sits above the bottom edge).
+            val layout = measurer.measure(label, labelStyle)
+            val th = layout.size.height.toFloat()
+            drawText(layout, topLeft = Offset(2f, (y - th).coerceIn(0f, (size.height - th).coerceAtLeast(0f))))
         }
         img?.let { drawImage(it, dstSize = IntSize(size.width.toInt(), size.height.toInt())) }
     }
