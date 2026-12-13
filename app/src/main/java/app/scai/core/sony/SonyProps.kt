@@ -81,7 +81,39 @@ object SonyCode {
     const val FocusNearFar = 0xD2D1
     const val AfAreaPosition = 0xD2DC
 
-    val buttons = setOf(AutoFocusButton, ShutterButton, MovieButton, FocusNearFar, AfAreaPosition, 0xD2C3, 0xD2C7)
+    // Phase 13: further controls named in libgphoto2 (camlibs/ptp2/ptp.h, config.c, master, Dec 2026).
+    // The magnifier controls are sent the way libgphoto2's _put_Sony_FocusMagnifyProp sends them
+    // (SetControlDeviceB, u16, 2 = press, 1 = release). NOT VERIFIED on an FX30.
+    const val FocusMagnifier = 0xD2CB
+    const val FocusMagnifierCancel = 0xD2CC
+    const val RemoteKeyUp = 0xD2CD
+    const val RemoteKeyDown = 0xD2CE
+    const val RemoteKeyLeft = 0xD2CF
+    const val RemoteKeyRight = 0xD2D0
+    /** Named only (used for diagnostics); SCAI does not send these. */
+    const val AflButton = 0xD2C4
+    const val FelButton = 0xD2C9
+    const val FormatMedia = 0xD2CA
+    const val AwblButton = 0xD2D9
+    const val CustomWbCaptureStandby = 0xD2DF
+    const val CustomWbCaptureStandbyCancel = 0xD2E0
+    const val CustomWbCapture = 0xD2E1
+    const val RemoteTouch = 0xD2E4
+    const val RemoteTouchCancel = 0xD2E5
+    // Read-only status properties named in libgphoto2 (shown in "All camera properties").
+    const val CurrentFocusMagnifierRatio = 0xD22F
+    const val FocusMagnifierPosition = 0xD230
+    const val FocusMagnifierSetting = 0xD254
+    const val FocalPosition = 0xD24C
+    const val AwbLockIndication = 0xD24E
+    const val FeLockIndication = 0xD21F
+
+    val magnifierControls = setOf(FocusMagnifier, FocusMagnifierCancel, RemoteKeyUp, RemoteKeyDown, RemoteKeyLeft, RemoteKeyRight)
+
+    val buttons = setOf(AutoFocusButton, ShutterButton, MovieButton, FocusNearFar, AfAreaPosition, 0xD2C3, 0xD2C7,
+        FocusMagnifier, FocusMagnifierCancel, RemoteKeyUp, RemoteKeyDown, RemoteKeyLeft, RemoteKeyRight,
+        AflButton, FelButton, FormatMedia, AwblButton, CustomWbCaptureStandby, CustomWbCaptureStandbyCancel, CustomWbCapture,
+        RemoteTouch, RemoteTouchCancel)
 
     fun propId(code: Int): PropId = when (code) {
         ExposureProgram -> PropId.EXPOSURE_MODE
@@ -165,6 +197,27 @@ object SonyCode {
         PriorityMode -> "Priority (camera / application)"
         RemoteControlRestrictionStatus -> "Remote control restriction"
         LiveViewImageQuality -> "Live view image quality"
+        CurrentFocusMagnifierRatio -> "Focus magnifier ratio"
+        FocusMagnifierPosition -> "Focus magnifier position"
+        FocusMagnifierSetting -> "Focus magnifier setting"
+        FocalPosition -> "Focus position"
+        AwbLockIndication -> "AWB lock indication"
+        FeLockIndication -> "FE lock indication"
+        FocusMagnifier -> "Focus magnifier (control)"
+        FocusMagnifierCancel -> "Focus magnifier exit (control)"
+        RemoteKeyUp -> "Remote key up (control)"
+        RemoteKeyDown -> "Remote key down (control)"
+        RemoteKeyLeft -> "Remote key left (control)"
+        RemoteKeyRight -> "Remote key right (control)"
+        AflButton -> "AF lock (control)"
+        FelButton -> "FE lock (control)"
+        FormatMedia -> "Format media (control)"
+        AwblButton -> "AWB lock (control)"
+        CustomWbCaptureStandby -> "Custom WB capture standby (control)"
+        CustomWbCaptureStandbyCancel -> "Custom WB capture cancel (control)"
+        CustomWbCapture -> "Custom WB capture (control)"
+        RemoteTouch -> "Remote touch (control)"
+        RemoteTouchCancel -> "Remote touch cancel (control)"
         else -> "Property 0x%04X".format(code)
     }
 }

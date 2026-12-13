@@ -42,11 +42,15 @@ import androidx.compose.material.icons.rounded.CenterFocusStrong
 import androidx.compose.material.icons.rounded.ChevronLeft
 import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.FilterCenterFocus
+import androidx.compose.material.icons.rounded.KeyboardArrowDown
+import androidx.compose.material.icons.rounded.KeyboardArrowUp
 import androidx.compose.material.icons.rounded.KeyboardDoubleArrowLeft
 import androidx.compose.material.icons.rounded.KeyboardDoubleArrowRight
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.Remove
 import androidx.compose.material.icons.rounded.Tune
+import androidx.compose.material.icons.rounded.ZoomIn
+import androidx.compose.material.icons.rounded.ZoomOut
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -75,11 +79,13 @@ import androidx.compose.ui.unit.dp
 import app.scai.core.camera.CameraProp
 import app.scai.core.camera.Capability
 import app.scai.core.camera.FocusState
+import app.scai.core.camera.MagnifierAction
 import app.scai.core.camera.PropGroup
 import app.scai.core.camera.PropId
 import app.scai.core.connection.LinkState
 import app.scai.ui.AppViewModel
 import app.scai.ui.components.EmptyState
+import app.scai.ui.components.GlassButton
 import app.scai.ui.components.GlassIconButton
 import app.scai.ui.components.GlassSegmented
 import app.scai.ui.components.OptionPicker
@@ -288,7 +294,35 @@ private fun FocusPanel(vm: AppViewModel, caps: Set<Capability>) {
                 Spacer(Modifier.height(8.dp))
                 UnavailableNote(t("Touch AF is not reported for this camera/connection."))
             }
+            if (Capability.FOCUS_MAGNIFY in caps) FocusMagnifierRow(vm, Capability.FOCUS_MAGNIFY_MOVE in caps)
         }
+    }
+}
+
+/**
+ * Phase 13: the camera's own focus magnifier (shown only when the camera lists its magnifier
+ * controls). SCAI presses the camera's keys; the camera magnifies its live view itself.
+ */
+@Composable
+private fun FocusMagnifierRow(vm: AppViewModel, canMove: Boolean) {
+    Column(Modifier.padding(top = 14.dp)) {
+        Text(t("Camera focus magnifier").uppercase(), style = ScaiType.label, color = ScaiColors.TextTertiary)
+        Spacer(Modifier.height(8.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+            GlassButton(t("Magnify"), { vm.focusMagnifier(MagnifierAction.STEP) }, icon = Icons.Rounded.ZoomIn)
+            GlassButton(t("Exit"), { vm.focusMagnifier(MagnifierAction.EXIT) }, icon = Icons.Rounded.ZoomOut)
+        }
+        if (canMove) {
+            Spacer(Modifier.height(8.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                GlassIconButton(Icons.Rounded.ChevronLeft, t("Move magnified area left"), { vm.focusMagnifier(MagnifierAction.LEFT) }, size = 36.dp)
+                GlassIconButton(Icons.Rounded.KeyboardArrowUp, t("Move magnified area up"), { vm.focusMagnifier(MagnifierAction.UP) }, size = 36.dp)
+                GlassIconButton(Icons.Rounded.KeyboardArrowDown, t("Move magnified area down"), { vm.focusMagnifier(MagnifierAction.DOWN) }, size = 36.dp)
+                GlassIconButton(Icons.Rounded.ChevronRight, t("Move magnified area right"), { vm.focusMagnifier(MagnifierAction.RIGHT) }, size = 36.dp)
+            }
+        }
+        Text(t("The camera magnifies its own live view; each press steps its magnification. Not yet verified on a real camera."),
+            style = ScaiType.caption, color = ScaiColors.TextTertiary, modifier = Modifier.padding(top = 6.dp))
     }
 }
 

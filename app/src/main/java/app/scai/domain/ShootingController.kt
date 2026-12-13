@@ -111,6 +111,11 @@ class ShootingController(
         store.requireCapability(Capability.MANUAL_FOCUS_DRIVE, "Manual focus drive").driveFocus(step)
     }
 
+    /** Presses one of the camera's own focus-magnifier keys; the camera magnifies its live view. */
+    fun focusMagnifier(action: app.scai.core.camera.MagnifierAction) = launch("Focus magnifier") {
+        store.requireCapability(Capability.FOCUS_MAGNIFY, "Focus magnifier").focusMagnifier(action)
+    }
+
     fun zoom(tele: Boolean) = launch("Zoom") {
         val s = store.requireCapability(Capability.ZOOM, "Zoom")
         (s as? RemoteApiCamera)?.zoom(if (tele) "in" else "out")

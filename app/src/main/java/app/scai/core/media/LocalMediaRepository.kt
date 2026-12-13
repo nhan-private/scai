@@ -270,9 +270,7 @@ class LocalMediaRepository(
     }
 
     /** RAW (ARW) files carry an embedded JPEG preview; use it when the system cannot thumbnail RAW. */
-    private fun rawPreview(uri: Uri): Bitmap? = runCatching {
-        resolver.openInputStream(uri)?.use { ExifInterface(it).thumbnailBitmap }
-    }.getOrNull()
+    private fun rawPreview(uri: Uri): Bitmap? = rawPreview(resolver, uri)
 
     /**
      * Metadata as read, never inferred. Each row says where it came from: the file itself (EXIF /
@@ -496,6 +494,39 @@ class LocalMediaRepository(
     }
 
     companion object {
+        /**
+         * The embedded JPEG preview of a RAW file, turned upright with the file's EXIF orientation
+         * (Phase 13, P12-K6). The orientation tag describes the main image; the preview is assumed
+         * to be stored the same way, as viewers commonly assume. NOT VERIFIED with real FX30 ARW files.
+         */
+        fun rawPreview(resolver: android.content.ContentResolver, uri: Uri): Bitmap? = runCatching {
+            resolver.openInputStream(uri)?.use { s ->
+                val exif = ExifInterface(s)
+                exif.thumbnailBitmap?.let { orient(it, exif.getAttributeInt(ExifInterface.TAG_ORIENTATION, ExifInterface.ORIENTATION_NORMAL)) }
+            }
+        }.getOrNull()
+
+        /** Matrix for an EXIF orientation value (1–8); null when the image is already upright or the value is unknown. */
+        fun orientationMatrix(orientation: Int): android.graphics.Matrix? {
+            val m = android.graphics.Matrix()
+            when (orientation) {
+                ExifInterface.ORIENTATION_FLIP_HORIZONTAL -> m.setScale(-1f, 1f)
+                ExifInterface.ORIENTATION_ROTATE_180 -> m.setRotate(180f)
+                ExifInterface.ORIENTATION_FLIP_VERTICAL -> m.setScale(1f, -1f)
+                ExifInterface.ORIENTATION_TRANSPOSE -> { m.setRotate(90f); m.postScale(-1f, 1f) }
+                ExifInterface.ORIENTATION_ROTATE_90 -> m.setRotate(90f)
+                ExifInterface.ORIENTATION_TRANSVERSE -> { m.setRotate(-90f); m.postScale(-1f, 1f) }
+                ExifInterface.ORIENTATION_ROTATE_270 -> m.setRotate(-90f)
+                else -> return null
+            }
+            return m
+        }
+
+        fun orient(bmp: Bitmap, orientation: Int): Bitmap {
+            val m = orientationMatrix(orientation) ?: return bmp
+            return Bitmap.createBitmap(bmp, 0, 0, bmp.width, bmp.height, m, true).also { if (it !== bmp) bmp.recycle() }
+        }
+
         private val ILLEGAL = Regex("[/\\\\:*?\"<>|\\u0000-\\u001F]")
         const val MAX_NAME = 120
 

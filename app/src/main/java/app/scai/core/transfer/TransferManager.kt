@@ -44,6 +44,12 @@ data class TransferSummary(
     val bytesPerSecond: Long = 0,
     val currentName: String? = null,
     val currentProgress: Float = 0f,
+    /**
+     * A photo is being received from the camera right now (remote capture or a photo taken with
+     * the camera's own shutter). On PTP connections the download shares the link with live view,
+     * so live view pauses until it finishes (Phase 08 P8-K1, measured in the simulator).
+     */
+    val cameraPhotoDownloading: Boolean = false,
 )
 
 /**
@@ -144,6 +150,7 @@ class TransferManager(
             bytesPerSecond = active.sumOf { it.speed },
             currentName = cur?.name,
             currentProgress = cur?.progress ?: 0f,
+            cameraPhotoDownloading = active.any { it.origin == TransferOrigin.REMOTE_CAPTURE || it.origin == TransferOrigin.AUTO_IMPORT },
         )
     }
 

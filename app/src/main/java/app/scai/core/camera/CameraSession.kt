@@ -41,6 +41,13 @@ enum class Capability {
     /** Files on the card can be deleted (the camera lists PTP DeleteObject on this connection). */
     CONTENT_DELETE,
     ZOOM,
+    /**
+     * The camera lists its focus-magnifier controls (Sony 0xD2CB/0xD2CC). The camera itself
+     * magnifies its live view; SCAI only presses its magnifier keys.
+     */
+    FOCUS_MAGNIFY,
+    /** The camera also lists the remote arrow keys that move the magnified area (0xD2CD–0xD2D0). */
+    FOCUS_MAGNIFY_MOVE,
     CONTINUOUS_SHOOTING,
     BATTERY_INFO,
     STORAGE_INFO,
@@ -210,6 +217,9 @@ sealed interface SessionEvent {
 }
 
 /** Origin of a captured/transferred file, recorded in transfer history. */
+/** Focus-magnifier keys: [STEP] enters / steps the camera's magnification, [EXIT] leaves it, arrows move the area. */
+enum class MagnifierAction { STEP, EXIT, UP, DOWN, LEFT, RIGHT }
+
 enum class TransferOrigin { REMOTE_CAPTURE, CARD_IMPORT, AUTO_IMPORT, RECORDED_MOVIE }
 
 /**
@@ -304,6 +314,9 @@ interface CameraSession {
     suspend fun touchFocus(x: Float, y: Float)
     /** Manual focus drive: negative = near, positive = far. Magnitude 1..7. */
     suspend fun driveFocus(step: Int)
+    /** Presses one of the camera's focus-magnifier keys (only with [Capability.FOCUS_MAGNIFY]). */
+    suspend fun focusMagnifier(action: MagnifierAction): Unit =
+        throw UnsupportedByCameraException("This camera/connection does not offer focus magnifier control.")
 
     suspend fun listMedia(): List<RemoteMediaItem> = emptyList()
     suspend fun thumbnail(item: RemoteMediaItem): ByteArray? = null

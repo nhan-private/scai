@@ -67,5 +67,6 @@ class TestCameraSession(
     override suspend fun stopRecording() { calls += "rec stop"; status.update { it.copy(recording = false) } }
     override suspend fun touchFocus(x: Float, y: Float) { calls += "touch $x,$y" }
     override suspend fun driveFocus(step: Int) { calls += "drive $step" }
+    override suspend fun focusMagnifier(action: app.scai.core.camera.MagnifierAction) { calls += "magnifier $action" }
     override suspend fun close() {}
 }

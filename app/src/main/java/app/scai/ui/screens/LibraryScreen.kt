@@ -78,7 +78,7 @@ import androidx.compose.material.icons.rounded.GridView
 import androidx.compose.material.icons.rounded.RadioButtonUnchecked
 import androidx.compose.material.icons.rounded.Storage
 import androidx.compose.material.icons.rounded.Compare
-import androidx.compose.material.icons.rounded.RotateRight
+import androidx.compose.material.icons.automirrored.rounded.RotateRight
 import androidx.compose.material.icons.automirrored.rounded.ViewList
 import androidx.compose.material.icons.rounded.CreateNewFolder
 import androidx.compose.material.icons.rounded.Delete
@@ -96,7 +96,7 @@ import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.SdCard
 import androidx.compose.material.icons.rounded.SelectAll
 import androidx.compose.material.icons.rounded.Share
-import androidx.compose.material.icons.rounded.Sort
+import androidx.compose.material.icons.automirrored.rounded.Sort
 import androidx.compose.material.icons.rounded.SyncAlt
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
@@ -323,7 +323,7 @@ private fun PhoneLibrary(vm: AppViewModel) {
                         })
                         Box(Modifier.width(1.dp).height(30.dp).background(ScaiColors.Line))
                         GlassChip(if (refinedCount > 0) t("Filters · %d", refinedCount) else t("Filters"), refinedCount > 0, { filterSheet = true }, icon = Icons.Rounded.FilterList)
-                        GlassChip(t(sortLabel(sort)), false, { sortPicker = true }, icon = Icons.Rounded.Sort)
+                        GlassChip(t(sortLabel(sort)), false, { sortPicker = true }, icon = Icons.AutoMirrored.Rounded.Sort)
                         GlassChip(t(if (listView) "List" else "Grid"), false, { listView = !listView },
                             icon = if (listView) Icons.AutoMirrored.Rounded.ViewList else Icons.Rounded.GridView)
                         GlassChip(t("Storage"), false, { storagePanel = true }, icon = Icons.Rounded.Storage)
@@ -714,7 +714,7 @@ private fun Viewer(vm: AppViewModel, items: List<LocalMedia>, start: Int, favori
                 GlassIconButton(if (fav) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder, t("Favourite"), { vm.graph.media.setFavorite(listOf(cur), !fav) }, active = fav, activeColor = ScaiColors.Rec)
                 GlassIconButton(Icons.Rounded.Info, t("Info"), { info = !info }, active = info)
                 if (cur.kind != MediaKind.VIDEO) {
-                    GlassIconButton(Icons.Rounded.RotateRight, t("Rotate view"), { rotation = (rotation + 90) % 360 })
+                    GlassIconButton(Icons.AutoMirrored.Rounded.RotateRight, t("Rotate view"), { rotation = (rotation + 90) % 360 })
                     if (lutFile != null) GlassIconButton(Icons.Rounded.Compare, t("LUT before / after"), { lutOn = !lutOn }, active = lutOn)
                 }
                 GlassIconButton(Icons.Rounded.Share, t("Share"), { share(context, listOf(cur)) })
@@ -784,7 +784,7 @@ private fun ZoomableImage(vm: AppViewModel, m: LocalMedia, rotation: Int, lutFil
 /** Decodes up to 4096 px on the long edge (full resolution for most phone-viewable output). */
 private fun decodePreview(context: android.content.Context, m: LocalMedia): Bitmap? = runCatching {
     if (m.kind == MediaKind.RAW) {
-        context.contentResolver.openInputStream(m.uri)?.use { androidx.exifinterface.media.ExifInterface(it).thumbnailBitmap }
+        LocalMediaRepository.rawPreview(context.contentResolver, m.uri)
             ?: context.contentResolver.loadThumbnail(m.uri, android.util.Size(2048, 2048), null)
     } else {
         val src = ImageDecoder.createSource(context.contentResolver, m.uri)
@@ -855,7 +855,7 @@ private fun CameraCard(vm: AppViewModel) {
                     }
                     SearchField(query) { query = it }
                     Row(Modifier.padding(top = 6.dp, bottom = 4.dp).horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        GlassChip(t(sortLabel(sort)), false, { sortPicker = true }, icon = Icons.Rounded.Sort)
+                        GlassChip(t(sortLabel(sort)), false, { sortPicker = true }, icon = Icons.AutoMirrored.Rounded.Sort)
                         MediaQuery.cardCollections.forEach { c -> GlassChip(t(collectionLabel(c)), collection == c, { collection = c }) }
                     }
                     if (!loading && items.isNotEmpty() && visible.isEmpty())

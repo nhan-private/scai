@@ -37,6 +37,10 @@ class SimulatedSonyCamera(
     val mtp: Boolean = false,
     /** Whether DeviceInfo lists DeleteObject (only with [mtp]). */
     val cardDelete: Boolean = false,
+    /** Lists the focus-magnifier controls 0xD2CB/0xD2CC (libgphoto2-documented) in the SDIO control list. */
+    val magnifier: Boolean = false,
+    /** With [magnifier]: also lists the remote arrow keys 0xD2CD–0xD2D0. */
+    val magnifierKeys: Boolean = false,
 ) : AutoCloseable {
     private val server = ServerSocket().apply { reuseAddress = true; bind(java.net.InetSocketAddress(listenPort)) }
     val port: Int get() = server.localPort
@@ -270,7 +274,12 @@ class SimulatedSonyCamera(
             PtpOp.SonySdioConnect -> sendData(out, tid, ByteArray(8))
             PtpOp.SonyGetSdioExtDeviceInfo -> sendData(out, tid, PtpWriter().u16(if (twoEnumLists) 300 else 200)
                 .u32(4).u16(SonyCode.Iso).u16(SonyCode.ShutterSpeed).u16(SonyCode.FNumber).u16(SonyCode.ObjectInMemory)
-                .u32(3).u16(SonyCode.ShutterButton).u16(SonyCode.AutoFocusButton).u16(SonyCode.MovieButton).toByteArray())
+                .apply {
+                    val controls = mutableListOf(SonyCode.ShutterButton, SonyCode.AutoFocusButton, SonyCode.MovieButton)
+                    if (magnifier) controls += listOf(SonyCode.FocusMagnifier, SonyCode.FocusMagnifierCancel)
+                    if (magnifier && magnifierKeys) controls += listOf(SonyCode.RemoteKeyUp, SonyCode.RemoteKeyDown, SonyCode.RemoteKeyLeft, SonyCode.RemoteKeyRight)
+                    u32(controls.size.toLong()); controls.forEach { u16(it) }
+                }.toByteArray())
             PtpOp.SonyGetAllDevicePropData -> { propertyPolls.incrementAndGet()
                 if (failPropertyReads.get() > 0 && failPropertyReads.getAndDecrement() > 0) return respond(out, tid, PtpRc.GeneralError)
                 if (propertyDelayMs > 0) Thread.sleep(propertyDelayMs); sendData(out, tid, allProps()) }

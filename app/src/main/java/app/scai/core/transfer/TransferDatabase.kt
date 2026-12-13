@@ -46,7 +46,7 @@ data class TransferRecord(
 }
 
 /** Transfer history, favourites and albums. */
-class TransferDatabase(context: Context) : SQLiteOpenHelper(context, "scai_library.db", null, 1) {
+class TransferDatabase(context: Context) : SQLiteOpenHelper(context, "scai_library.db", null, DB_VERSION) {
 
     override fun onCreate(db: SQLiteDatabase) {
         db.execSQL(
@@ -56,7 +56,8 @@ class TransferDatabase(context: Context) : SQLiteOpenHelper(context, "scai_libra
                 camera_model TEXT, camera_serial TEXT, source_id TEXT,
                 expected_size INTEGER, bytes INTEGER, state TEXT NOT NULL, error TEXT,
                 dest_uri TEXT, dest_label TEXT, sha256 TEXT, reduced INTEGER, preview INTEGER,
-                attempts INTEGER, retryable INTEGER, created_at INTEGER, updated_at INTEGER)"""
+                attempts INTEGER, retryable INTEGER, created_at INTEGER, updated_at INTEGER,
+                hidden INTEGER NOT NULL DEFAULT 0)"""
         )
         db.execSQL("CREATE INDEX idx_transfers_hash ON transfers(sha256)")
         db.execSQL("CREATE INDEX idx_transfers_source ON transfers(camera_serial, name, expected_size)")
@@ -73,7 +74,9 @@ class TransferDatabase(context: Context) : SQLiteOpenHelper(context, "scai_libra
     override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
         for (from in oldVersion until newVersion) {
             when (from) {
-                // 1 -> db.execSQL("ALTER TABLE transfers ADD COLUMN …")
+                // v2 (Phase 13, P12-K3): "Clear" hides saved transfers instead of deleting them, so the
+                // Library keeps their camera origin and duplicate detection keeps working.
+                1 -> db.execSQL("ALTER TABLE transfers ADD COLUMN hidden INTEGER NOT NULL DEFAULT 0")
                 else -> throw IllegalStateException("No migration for scai_library.db v$from → v${from + 1}")
             }
         }
@@ -97,8 +100,16 @@ class TransferDatabase(context: Context) : SQLiteOpenHelper(context, "scai_libra
 
     @Synchronized fun delete(id: Long) { writableDatabase.delete("transfers", "id=?", arrayOf(id.toString())) }
 
+    /**
+     * Clears finished jobs from the transfer list. SAVED rows are only hidden: they are the record
+     * that a Library file came from the camera (origin badge, camera model) and the basis of
+     * duplicate detection. Rows that describe no saved file are deleted.
+     */
     @Synchronized fun clearFinished() {
-        writableDatabase.delete("transfers", "state IN ('SAVED','DUPLICATE','SKIPPED','CANCELLED')", null)
+        writableDatabase.transaction {
+            execSQL("UPDATE transfers SET hidden=1 WHERE state='SAVED'")
+            delete("transfers", "state IN ('DUPLICATE','SKIPPED','CANCELLED')", null)
+        }
     }
 
     private fun read(c: Cursor) = TransferRecord(
@@ -126,7 +137,7 @@ class TransferDatabase(context: Context) : SQLiteOpenHelper(context, "scai_libra
     )
 
     @Synchronized fun recent(limit: Int = 500): List<TransferRecord> =
-        readableDatabase.query("transfers", null, null, null, null, null, "id DESC", limit.toString()).use { c ->
+        readableDatabase.query("transfers", null, "hidden=0", null, null, null, "id DESC", limit.toString()).use { c ->
             buildList { while (c.moveToNext()) add(read(c)) }
         }
 
@@ -223,5 +234,10 @@ class TransferDatabase(context: Context) : SQLiteOpenHelper(context, "scai_libra
             writableDatabase.delete("favorites", "uri=?", arrayOf(it))
             writableDatabase.delete("album_items", "uri=?", arrayOf(it))
         }
+    }
+
+    companion object {
+        /** v1: Phase 02–12. v2: Phase 13 `hidden` column (P12-K3). */
+        const val DB_VERSION = 2
     }
 }

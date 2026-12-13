@@ -308,6 +308,16 @@ object Vi {
         "Only the name shown in SCAI changes; the file itself is not modified." to "Chỉ đổi tên hiển thị trong SCAI; bản thân file không bị thay đổi.",
         "SCAI's copy is removed from this phone. The file you imported from is not changed." to
             "Bản sao của SCAI sẽ bị xóa khỏi điện thoại này. File gốc bạn đã nhập không bị thay đổi.",
+        // Phase 13 — focus magnifier, live view paused note
+        "Live view paused while the photo downloads from the camera" to "Live View tạm dừng trong lúc tải ảnh từ máy ảnh",
+        "Camera settings could not be read · values may be out of date" to "Không đọc được thông số máy ảnh · giá trị có thể đã cũ",
+        "Camera focus magnifier" to "Phóng to lấy nét của máy ảnh",
+        "Magnify" to "Phóng to", "Exit" to "Thoát",
+        "Move magnified area left" to "Dời vùng phóng to sang trái", "Move magnified area right" to "Dời vùng phóng to sang phải",
+        "Move magnified area up" to "Dời vùng phóng to lên trên", "Move magnified area down" to "Dời vùng phóng to xuống dưới",
+        "The camera magnifies its own live view; each press steps its magnification. Not yet verified on a real camera." to
+            "Máy ảnh tự phóng to hình Live View của nó; mỗi lần bấm chuyển sang mức phóng to tiếp theo. Chưa được kiểm chứng trên máy ảnh thật.",
+        "This camera/connection does not offer focus magnifier control." to "Máy ảnh/kết nối này không hỗ trợ điều khiển phóng to lấy nét.",
         // Phase 12 — media browser, metadata, storage
         "%d items · %s" to "%d mục · %s",
         "%d of %d files on the card" to "%d/%d tệp trên thẻ nhớ",

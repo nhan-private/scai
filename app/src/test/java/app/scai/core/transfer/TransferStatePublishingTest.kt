@@ -39,4 +39,18 @@ class TransferStatePublishingTest {
         // Read right away: no later event is needed to publish the last state.
         assertEquals(20, tm.items.value.count { it.state == TransferState.SKIPPED && it.sourceId.startsWith("p") })
     }
+
+    /** Phase 13 (Phase 08 option B): the monitor's "live view paused" note follows a camera photo download. */
+    @Test fun cameraPhotoDownloadIsPublishedWhileReceiving() {
+        val ctx = ApplicationProvider.getApplicationContext<Application>()
+        val settings = SettingsRepository(ctx).apply { updateTransfer { it.copy(autoTransfer = true, destination = StorageDestination.SCAI_PRIVATE) } }
+        val tm = TransferManager(settings, TransferDatabase(ctx), MediaWriter(ctx), scope)
+        val cam = CameraIdentity("Sony", "X", "", "S")
+        Thread.sleep(300)
+        assertEquals(false, tm.summary.value.cameraPhotoDownloading)
+        val h = tm.open(IncomingFile("DSC09001.JPG", 4096, MediaKind.PHOTO, TransferOrigin.REMOTE_CAPTURE, cam, "dl1"))
+        assertEquals(true, tm.summary.value.cameraPhotoDownloading)
+        h.fail("link lost")
+        assertEquals(false, tm.summary.value.cameraPhotoDownloading)
+    }
 }

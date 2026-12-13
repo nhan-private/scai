@@ -345,9 +345,19 @@ fun MonitorScreen(vm: AppViewModel, immersive: Boolean, onImmersive: (Boolean) -
                 CaptureCluster(vm, caps, status, capturing, vertical = true)
             }
         }
-        if (zoom > 1.05f) {
-            Box(Modifier.align(Alignment.TopCenter).windowInsetsPadding(WindowInsets.safeDrawing).padding(top = 70.dp)) {
-                StatusPill(t("Digital magnification %s×", String.format(Locale.US, "%.1f", zoom)) + " · " + t("live view resolution limits detail"), ScaiColors.Accent)
+        // Status pills, stacked under the info bar.
+        // Phase 08 option B: on PTP links a photo download holds the link, so live view pauses.
+        val transferSum by vm.transferSummary.collectAsState()
+        val sharedLink = session?.kind == ConnectionKind.USB_PTP_REMOTE || session?.kind == ConnectionKind.WIFI_PTP_IP
+        val downloadPause = source == MonitorSourceKind.CAMERA && sharedLink && transferSum.cameraPhotoDownloading
+        // Phase 07 P7-K4: the quick setting chips show the last values read when a read fails.
+        val staleSettings = cameraControls && status.propertiesStale
+        if (!locked && (zoom > 1.05f || downloadPause || staleSettings)) {
+            Column(Modifier.align(Alignment.TopCenter).windowInsetsPadding(WindowInsets.safeDrawing).padding(top = 70.dp, start = 16.dp, end = 16.dp),
+                horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                if (zoom > 1.05f) StatusPill(t("Digital magnification %s×", String.format(Locale.US, "%.1f", zoom)) + " · " + t("live view resolution limits detail"), ScaiColors.Accent)
+                if (downloadPause) StatusPill(t("Live view paused while the photo downloads from the camera"), ScaiColors.Info)
+                if (staleSettings) StatusPill(t("Camera settings could not be read · values may be out of date"), ScaiColors.Warn)
             }
         }
         if (locked) {

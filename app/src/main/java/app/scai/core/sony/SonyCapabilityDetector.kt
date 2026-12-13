@@ -92,6 +92,13 @@ object SonyCapabilityDetector {
         decide(Capability.MANUAL_FOCUS_DRIVE, buttons && has(SonyCode.FocusNearFar),
             "Focus near/far ${hex(SonyCode.FocusNearFar)} reported",
             "Focus near/far ${hex(SonyCode.FocusNearFar)} not reported")
+        decide(Capability.FOCUS_MAGNIFY, buttons && has(SonyCode.FocusMagnifier) && has(SonyCode.FocusMagnifierCancel),
+            "Focus magnifier controls ${hex(SonyCode.FocusMagnifier)}/${hex(SonyCode.FocusMagnifierCancel)} reported (libgphoto2-documented; not verified on hardware)",
+            "Focus magnifier controls ${hex(SonyCode.FocusMagnifier)}/${hex(SonyCode.FocusMagnifierCancel)} not reported")
+        decide(Capability.FOCUS_MAGNIFY_MOVE, Capability.FOCUS_MAGNIFY in caps &&
+            listOf(SonyCode.RemoteKeyUp, SonyCode.RemoteKeyDown, SonyCode.RemoteKeyLeft, SonyCode.RemoteKeyRight).all { has(it) },
+            "Remote arrow keys ${hex(SonyCode.RemoteKeyUp)}–${hex(SonyCode.RemoteKeyRight)} reported",
+            "Remote arrow keys not reported (or no focus magnifier)")
         decide(Capability.BATTERY_INFO, SonyCode.BatteryLevel in propertyTable,
             "Battery level ${hex(SonyCode.BatteryLevel)} in property table",
             "Battery level not in property table")

@@ -10,6 +10,7 @@ import app.scai.core.camera.ConnectionKind
 import app.scai.core.camera.FocusState
 import app.scai.core.camera.IncomingFile
 import app.scai.core.camera.LiveFrame
+import app.scai.core.camera.MagnifierAction
 import app.scai.core.camera.MediaKind
 import app.scai.core.camera.MovieStateTracker
 import app.scai.core.camera.PropId
@@ -361,6 +362,35 @@ class SonyPtpCamera(
     private fun PtpSession.button(code: Int, value: Int) {
         val r = tx(PtpOp.SonySetControlDeviceB, code.toLong(), dataOut = PtpWriter().u16(value).toByteArray())
         if (!r.ok) throw PtpException("Control 0x%04X refused: %s".format(code, PtpRc.name(r.code)), r.code)
+    }
+
+    /**
+     * Presses and releases one focus-magnifier key, as libgphoto2 does (SetControlDeviceB, u16
+     * 2 then 1). The camera decides what happens (magnification steps, area movement); the result
+     * is visible in its live view and in the magnifier status properties it reports. Arrow keys
+     * are only sent when the camera lists them.
+     */
+    override suspend fun focusMagnifier(action: MagnifierAction) {
+        if (Capability.FOCUS_MAGNIFY !in _capabilities.value) throw UnsupportedByCameraException("The camera did not report focus magnifier controls")
+        val code = when (action) {
+            MagnifierAction.STEP -> SonyCode.FocusMagnifier
+            MagnifierAction.EXIT -> SonyCode.FocusMagnifierCancel
+            MagnifierAction.UP -> SonyCode.RemoteKeyUp
+            MagnifierAction.DOWN -> SonyCode.RemoteKeyDown
+            MagnifierAction.LEFT -> SonyCode.RemoteKeyLeft
+            MagnifierAction.RIGHT -> SonyCode.RemoteKeyRight
+        }
+        if (code !in vendor.allCodes && code !in session.deviceInfo.properties) throw UnsupportedByCameraException("The camera did not report control ${SonyCode.name(code)}")
+        settingsInFlight.incrementAndGet()
+        try {
+            val r = busyRetry {
+                val press = tx(PtpOp.SonySetControlDeviceB, code.toLong(), dataOut = PtpWriter().u16(2).toByteArray())
+                if (!press.ok) press
+                else tx(PtpOp.SonySetControlDeviceB, code.toLong(), dataOut = PtpWriter().u16(1).toByteArray())
+            }
+            if (!r.ok) throw PtpException("Camera refused ${SonyCode.name(code)}: ${PtpRc.name(r.code)}", r.code)
+        } finally { settingsInFlight.decrementAndGet() }
+        requestRefresh(urgent = true)
     }
 
     // ---------------------------------------------------------------- shooting

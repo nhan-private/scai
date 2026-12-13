@@ -85,6 +85,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     fun halfPress(down: Boolean) { shooting.halfPress(down) }
     fun touchFocus(x: Float, y: Float) { shooting.touchFocus(x, y) }
     fun driveFocus(step: Int) { shooting.driveFocus(step) }
+    fun focusMagnifier(action: app.scai.core.camera.MagnifierAction) { shooting.focusMagnifier(action) }
     fun zoom(tele: Boolean) { shooting.zoom(tele) }
 
     // ------------------------------------------------------------ settings on the camera

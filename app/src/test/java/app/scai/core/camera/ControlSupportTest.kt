@@ -35,9 +35,17 @@ class ControlSupportTest {
     @Test fun featuresWithoutAKnownCommandAreAlwaysUnsupported() {
         val everything = PropId.entries.map { p(it) }
         val allCaps = Capability.entries.toSet()
-        for (f in listOf(ControlFeature.FOCUS_MAGNIFIER, ControlFeature.CUSTOM_WB_CAPTURE, ControlFeature.CINE_EI)) {
+        for (f in listOf(ControlFeature.CUSTOM_WB_CAPTURE, ControlFeature.CINE_EI)) {
             assertEquals(f.name, SupportLevel.UNSUPPORTED, level(f, everything, allCaps))
         }
+    }
+
+    /** Phase 13: the magnifier is offered only when the camera lists its keys, and never as FULL. */
+    @Test fun focusMagnifierIsPartialWhenTheCameraListsItsKeys() {
+        assertEquals(SupportLevel.UNSUPPORTED, level(ControlFeature.FOCUS_MAGNIFIER, emptyList()))
+        val s = ControlSupport.evaluate(ControlFeature.FOCUS_MAGNIFIER, emptyList(), setOf(Capability.FOCUS_MAGNIFY))
+        assertEquals(SupportLevel.PARTIAL, s.level)
+        assertTrue(s.reason, s.reason.contains("does not read back"))
     }
 
     @Test fun rawCodeValuesArePartial() {

@@ -33,6 +33,8 @@ enum class ControlFeature(
     val props: List<PropId> = emptyList(),
     val capability: Capability? = null,
     val missingCommand: String? = null,
+    /** With [capability]: the feature is only partly under SCAI's control even when reported. */
+    val partialNote: String? = null,
 ) {
     EXPOSURE_MODE("Exposure mode (Auto / P / A / S / M)", ControlModule.EXPOSURE, listOf(PropId.EXPOSURE_MODE)),
     ISO("ISO", ControlModule.EXPOSURE, listOf(PropId.ISO)),
@@ -47,14 +49,14 @@ enum class ControlFeature(
     TOUCH_FOCUS("Focus point / touch-to-focus", ControlModule.FOCUS, capability = Capability.TOUCH_AF),
     MANUAL_FOCUS_DRIVE("Manual focus drive (near / far)", ControlModule.FOCUS, capability = Capability.MANUAL_FOCUS_DRIVE),
     AF_TRACKING("AF tracking sensitivity", ControlModule.FOCUS, listOf(PropId.AF_TRACKING)),
-    FOCUS_MAGNIFIER("Focus magnifier", ControlModule.FOCUS,
-        missingCommand = "SCAI knows only the read-only magnifier status (0xD22D); no documented PTP command to switch it was found"),
+    FOCUS_MAGNIFIER("Focus magnifier", ControlModule.FOCUS, capability = Capability.FOCUS_MAGNIFY,
+        partialNote = "the camera's magnifier keys are pressed as libgphoto2 documents (0xD2CB/0xD2CC); SCAI does not read back the magnification or position"),
 
     WHITE_BALANCE("White balance (Auto / presets)", ControlModule.WHITE_BALANCE, listOf(PropId.WHITE_BALANCE)),
     KELVIN("Colour temperature (Kelvin)", ControlModule.WHITE_BALANCE, listOf(PropId.COLOR_TEMP)),
     WB_SHIFT("White balance shift (A–B, G–M)", ControlModule.WHITE_BALANCE, listOf(PropId.WB_SHIFT_AB, PropId.WB_SHIFT_GM)),
     CUSTOM_WB_CAPTURE("Custom white balance capture", ControlModule.WHITE_BALANCE,
-        missingCommand = "no documented PTP command to capture a custom white balance; a stored custom setting can still be selected when the camera lists it"),
+        missingCommand = "libgphoto2 names custom-WB capture controls (0xD2DF–0xD2E1) but documents no working sequence; a stored custom setting can still be selected when the camera lists it"),
 
     DRIVE_MODE("Drive mode (single / continuous / self-timer / bracket)", ControlModule.PHOTO, listOf(PropId.DRIVE_MODE)),
     IMAGE_QUALITY("Image quality / file format (as listed by the camera)", ControlModule.PHOTO, listOf(PropId.IMAGE_QUALITY)),
@@ -88,7 +90,10 @@ object ControlSupport {
     fun evaluate(f: ControlFeature, properties: List<CameraProp>, capabilities: Set<Capability>): FeatureSupport {
         f.missingCommand?.let { return FeatureSupport(f, SupportLevel.UNSUPPORTED, it) }
         f.capability?.let { c ->
-            return if (c in capabilities) FeatureSupport(f, SupportLevel.FULL, "camera reports $c on this connection")
+            return if (c in capabilities) {
+                f.partialNote?.let { FeatureSupport(f, SupportLevel.PARTIAL, "camera reports $c on this connection; $it") }
+                    ?: FeatureSupport(f, SupportLevel.FULL, "camera reports $c on this connection")
+            }
             else FeatureSupport(f, SupportLevel.UNSUPPORTED, "camera does not report $c on this connection")
         }
         val found = f.props.mapNotNull { id -> properties.firstOrNull { it.id == id } }

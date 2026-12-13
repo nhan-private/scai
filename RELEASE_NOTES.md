@@ -1,3 +1,20 @@
+# SCAI 0.6.0-beta (versionCode 8) — 2026-12-13
+
+Engine work of Phases 05–13. **Not hardware-verified.** Updates in place over 0.5.x (same signing
+key). Reports: `docs/phase05/` … `docs/phase13/`; decisions: `docs/phase13/PHASE_13_AUTONOMOUS_DECISION_LOG.md`.
+
+* **Live view (Phase 06):** removed the fixed 250 ms wait that capped live view at exactly 4 fps in
+  the simulator; adaptive request pacing; less allocation; recovery after repeated dropouts.
+* **Camera control (Phase 07, 11):** busy retries, out-of-date warnings, support classification,
+  photo/video workflow and presets that are checked against the camera before they are applied.
+* **Capture and transfer (Phase 08):** storage checks, date folders, card delete in MTP mode.
+* **Monitoring (Phases 09–10):** clipping warnings, peaking noise filter, sharpening, screen lock,
+  guides, waveform/vectorscope, a `.cube` LUT library.
+* **Library (Phase 12):** filters, sorting, metadata with its source, rename, storage panel.
+* **Phase 13:** camera focus magnifier when the camera lists its keys; a note while live view
+  pauses for a photo download; transfer history kept when the list is cleared; RAW previews upright.
+  Transfer database v2.
+
 # SCAI 0.5.1-beta (versionCode 6) — 2026-12-01
 
 Measuring build for FX30 testing (Phase 1 of the correction plan). **No camera behaviour changed.**
