@@ -45,8 +45,10 @@ class SonyCapabilityDetectorTest {
         assertFalse(Capability.TOUCH_AF in c)
         assertFalse(Capability.MANUAL_FOCUS_DRIVE in c)
         assertFalse(Capability.CONTINUOUS_SHOOTING in c)
-        // Every decision is explained.
-        assertEquals(10, r.evidence.size)
+        assertFalse(Capability.FOCUS_MAGNIFY in c)
+        assertFalse(Capability.FOCUS_MAGNIFY_MOVE in c)
+        // Every decision is explained (Phase 13 added the two magnifier decisions).
+        assertEquals(12, r.evidence.size)
         assertTrue(r.evidence.getValue(Capability.MOVIE_RECORD).contains("not reported"))
     }
 
