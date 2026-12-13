@@ -32,6 +32,8 @@ import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -59,6 +61,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
@@ -68,6 +71,15 @@ import androidx.compose.material.icons.rounded.Videocam
 import androidx.compose.material.icons.rounded.Image
 import androidx.compose.material.icons.rounded.AddPhotoAlternate
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.CleaningServices
+import androidx.compose.material.icons.rounded.Edit
+import androidx.compose.material.icons.rounded.FilterList
+import androidx.compose.material.icons.rounded.GridView
+import androidx.compose.material.icons.rounded.RadioButtonUnchecked
+import androidx.compose.material.icons.rounded.Storage
+import androidx.compose.material.icons.rounded.Compare
+import androidx.compose.material.icons.rounded.RotateRight
+import androidx.compose.material.icons.automirrored.rounded.ViewList
 import androidx.compose.material.icons.rounded.CreateNewFolder
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.PhoneAndroid
@@ -112,20 +124,35 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.core.content.ContextCompat
+import androidx.core.graphics.scale
 import androidx.documentfile.provider.DocumentFile
 import app.scai.core.camera.Capability
 import app.scai.core.camera.MediaKind
 import app.scai.core.camera.RemoteMediaItem
 import app.scai.core.media.LocalMedia
 import app.scai.core.media.LocalMediaRepository
+import app.scai.core.media.DateRange
+import app.scai.core.media.MediaCollection
 import app.scai.core.media.MediaDetails
+import app.scai.core.media.MediaFilter
+import app.scai.core.media.MediaFormat
+import app.scai.core.media.MediaGrouping
 import app.scai.core.media.MediaLocation
+import app.scai.core.media.MediaQuery
+import app.scai.core.media.MediaSort
+import app.scai.core.media.MetaSource
+import app.scai.core.media.RenameResult
+import app.scai.core.media.StorageReport
+import app.scai.core.media.ResolutionBucket
+import app.scai.core.media.SizeBucket
 import app.scai.core.transfer.TransferRecord
 import app.scai.core.transfer.TransferState
 import app.scai.ui.AppViewModel
@@ -150,9 +177,6 @@ import kotlinx.coroutines.withContext
 import java.text.DateFormat
 import java.util.Date
 
-private enum class LibFilter { ALL, PHOTOS, RAW, VIDEOS, FAVORITES }
-private enum class LibSort { NEWEST, OLDEST, NAME, SIZE }
-
 @Composable
 fun LibraryScreen(vm: AppViewModel, contentPadding: Modifier) {
     var section by rememberSaveable { mutableStateOf(0) }
@@ -174,6 +198,30 @@ fun LibraryScreen(vm: AppViewModel, contentPadding: Modifier) {
 
 // ================================================================================ phone
 
+/** Date presets for the library filter; ranges are computed against the phone's clock and time zone. */
+internal enum class DatePreset(val label: String) { ANY("Any date"), TODAY("Today"), WEEK("Last 7 days"), MONTH("Last 30 days"), YEAR("This year");
+    fun range(now: Long = System.currentTimeMillis()): DateRange {
+        val c = java.util.Calendar.getInstance().apply { timeInMillis = now; set(java.util.Calendar.HOUR_OF_DAY, 0); set(java.util.Calendar.MINUTE, 0); set(java.util.Calendar.SECOND, 0); set(java.util.Calendar.MILLISECOND, 0) }
+        return when (this) {
+            ANY -> DateRange()
+            TODAY -> DateRange(c.timeInMillis, null)
+            WEEK -> DateRange(now - 7 * 86_400_000L, null)
+            MONTH -> DateRange(now - 30 * 86_400_000L, null)
+            YEAR -> DateRange(c.apply { set(java.util.Calendar.DAY_OF_YEAR, 1) }.timeInMillis, null)
+        }
+    }
+}
+
+internal fun collectionLabel(c: MediaCollection) = when (c) {
+    MediaCollection.ALL -> "All"; MediaCollection.PHOTOS -> "Photos"; MediaCollection.VIDEOS -> "Videos"; MediaCollection.RAW -> "RAW"
+    MediaCollection.JPEG -> "JPEG"; MediaCollection.HEIF -> "HEIF"; MediaCollection.RECENT -> "Recently added"
+    MediaCollection.FAVORITES -> "Favourites"; MediaCollection.DOWNLOADS -> "From camera"
+}
+
+internal fun sortLabel(s: MediaSort) = when (s) {
+    MediaSort.NEWEST -> "Newest first"; MediaSort.OLDEST -> "Oldest first"; MediaSort.NAME -> "Name"; MediaSort.SIZE -> "Largest first"; MediaSort.TYPE -> "File type"
+}
+
 @Composable
 private fun PhoneLibrary(vm: AppViewModel) {
     val context = LocalContext.current
@@ -182,15 +230,26 @@ private fun PhoneLibrary(vm: AppViewModel) {
     val albums by vm.graph.media.albums.collectAsState()
     val loading by vm.graph.media.loading.collectAsState()
     var all by rememberSaveable { mutableStateOf(false) }
-    var filter by rememberSaveable { mutableStateOf(LibFilter.ALL) }
-    var sort by rememberSaveable { mutableStateOf(LibSort.NEWEST) }
+    var collection by rememberSaveable { mutableStateOf(MediaCollection.ALL) }
+    var sort by rememberSaveable { mutableStateOf(MediaSort.NEWEST) }
+    var grouping by rememberSaveable { mutableStateOf(MediaGrouping.NONE) }
+    var listView by rememberSaveable { mutableStateOf(false) }
+    var datePreset by rememberSaveable { mutableStateOf(DatePreset.ANY) }
+    var models by remember { mutableStateOf(emptySet<String>()) }
+    var resolutions by remember { mutableStateOf(emptySet<ResolutionBucket>()) }
+    var sizes by remember { mutableStateOf(emptySet<SizeBucket>()) }
     var album by rememberSaveable { mutableStateOf<Long?>(null) }
     var query by rememberSaveable { mutableStateOf("") }
     val selected = remember { mutableStateListOf<String>() }
     var viewerIndex by remember { mutableStateOf<Int?>(null) }
     var sortPicker by remember { mutableStateOf(false) }
+    var filterSheet by remember { mutableStateOf(false) }
+    var storagePanel by remember { mutableStateOf(false) }
     var albumPicker by remember { mutableStateOf(false) }
     var newAlbum by remember { mutableStateOf(false) }
+    var renaming by remember { mutableStateOf<LocalMedia?>(null) }
+    var pendingRename by remember { mutableStateOf<Pair<LocalMedia, String>?>(null) }
+    var confirmDelete by remember { mutableStateOf<List<LocalMedia>?>(null) }
     val scope = rememberCoroutineScope()
     val savedCount by vm.transferSummary.collectAsState()
 
@@ -200,6 +259,17 @@ private fun PhoneLibrary(vm: AppViewModel) {
         if (r.values.any { it }) all = true else vm.toast("Permission is needed to show photos and videos that SCAI did not save.")
     }
     val deleteLauncher = rememberLauncherForActivityResult(ActivityResultContracts.StartIntentSenderForResult()) { vm.refreshLibrary(all) }
+    fun handleRename(r: RenameResult, retry: (() -> Unit)?) = when (r) {
+        is RenameResult.Done -> { pendingRename = null; vm.toast("Renamed to ${r.media.name}") }
+        is RenameResult.Invalid -> { pendingRename = null; vm.toast(r.reason) }
+        is RenameResult.Failed -> { pendingRename = null; vm.toast(r.reason) }
+        is RenameResult.NeedsPermission -> retry?.invoke() ?: run { pendingRename = null; vm.toast("Android did not allow SCAI to rename this file") }
+    }
+    val writeLauncher = rememberLauncherForActivityResult(ActivityResultContracts.StartIntentSenderForResult()) { res ->
+        val p = pendingRename
+        if (p != null && res.resultCode == android.app.Activity.RESULT_OK) vm.renameMedia(p.first, p.second) { handleRename(it, null) }
+        else pendingRename = null
+    }
     val exportLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { tree ->
         if (tree != null) {
             val chosen = items.filter { it.key in selected }
@@ -210,30 +280,37 @@ private fun PhoneLibrary(vm: AppViewModel) {
         }
     }
 
-    val visible by remember(items, filter, sort, query, favorites, album, albums) {
-        derivedStateOf {
-            val albumUris = album?.let { id -> albums.firstOrNull { it.id == id }?.uris }
-            items.asSequence()
-                .filter { m -> when (filter) {
-                    LibFilter.ALL -> true; LibFilter.PHOTOS -> m.kind == MediaKind.PHOTO; LibFilter.RAW -> m.kind == MediaKind.RAW
-                    LibFilter.VIDEOS -> m.kind == MediaKind.VIDEO; LibFilter.FAVORITES -> m.key in favorites } }
-                .filter { albumUris == null || it.key in albumUris }
-                .filter { query.isBlank() || it.name.contains(query.trim(), ignoreCase = true) }
-                .let { s -> when (sort) {
-                    LibSort.NEWEST -> s.sortedByDescending { it.dateMillis }; LibSort.OLDEST -> s.sortedBy { it.dateMillis }
-                    LibSort.NAME -> s.sortedBy { it.name.lowercase() }; LibSort.SIZE -> s.sortedByDescending { it.size } } }
-                .toList()
+    // The date range is fixed when the preset is picked, so the query does not re-run on every recomposition.
+    val range = remember(datePreset) { datePreset.range() }
+    val filter = MediaFilter(collection, query, range, models, resolutions, sizes)
+    // Section dates follow SCAI's language setting, not only the phone's locale.
+    val lang = app.scai.ui.LocalLanguage.current
+    val dayFormat = remember(lang) { DateFormat.getDateInstance(DateFormat.FULL, if (lang == "vi") java.util.Locale("vi", "VN") else java.util.Locale.getDefault()) }
+    // Filtering, sorting and grouping work on the metadata list only (no file is opened) and run
+    // off the main thread; the previous result stays on screen until the new one is ready.
+    var sections by remember { mutableStateOf(emptyList<app.scai.core.media.MediaSection<LocalMedia>>()) }
+    var computed by remember { mutableStateOf(false) }
+    LaunchedEffect(items, filter, sort, grouping, favorites, album, albums, dayFormat) {
+        val albumUris = album?.let { id -> albums.firstOrNull { it.id == id }?.uris?.toSet() }
+        sections = withContext(Dispatchers.Default) {
+            val list = MediaQuery.run(items, filter, sort, favorites).let { l -> if (albumUris == null) l else l.filter { it.key in albumUris } }
+            MediaQuery.group(list, grouping) { dayFormat.format(Date(it)) }
         }
+        computed = true
     }
+    val ordered = remember(sections) { sections.flatMap { it.items } }
+    val indexOf = remember(ordered) { ordered.withIndex().associate { (i, m) -> m.key to i } }
+    val availableModels = remember(items) { MediaQuery.models(items) }
     val selecting = selected.isNotEmpty()
+    val refinedCount = (if (datePreset != DatePreset.ANY) 1 else 0) + models.size + resolutions.size + sizes.size
 
     Box(Modifier.fillMaxSize()) {
         LazyVerticalGrid(
-            GridCells.Adaptive(108.dp), Modifier.fillMaxSize(),
+            if (listView) GridCells.Fixed(1) else GridCells.Adaptive(108.dp), Modifier.fillMaxSize(),
             contentPadding = PaddingValues(start = 12.dp, end = 12.dp, bottom = 120.dp),
             horizontalArrangement = Arrangement.spacedBy(4.dp), verticalArrangement = Arrangement.spacedBy(4.dp),
         ) {
-            item(span = { GridItemSpan(maxLineSpan) }) {
+            item(span = { GridItemSpan(maxLineSpan) }, key = "header") {
                 Column(Modifier.padding(bottom = 8.dp, top = 4.dp)) {
                     SearchField(query) { query = it }
                     Spacer(Modifier.height(8.dp))
@@ -245,11 +322,15 @@ private fun PhoneLibrary(vm: AppViewModel) {
                             if (perms.all { ContextCompat.checkSelfPermission(context, it) == PackageManager.PERMISSION_GRANTED }) all = true else permLauncher.launch(perms)
                         })
                         Box(Modifier.width(1.dp).height(30.dp).background(ScaiColors.Line))
-                        LibFilter.entries.forEach { f ->
-                            GlassChip(t(when (f) { LibFilter.ALL -> "All"; LibFilter.PHOTOS -> "Photos"; LibFilter.RAW -> "RAW"; LibFilter.VIDEOS -> "Videos"; LibFilter.FAVORITES -> "Favourites" }),
-                                filter == f, { filter = f })
-                        }
-                        GlassChip(t("Sort"), false, { sortPicker = true }, icon = Icons.Rounded.Sort)
+                        GlassChip(if (refinedCount > 0) t("Filters · %d", refinedCount) else t("Filters"), refinedCount > 0, { filterSheet = true }, icon = Icons.Rounded.FilterList)
+                        GlassChip(t(sortLabel(sort)), false, { sortPicker = true }, icon = Icons.Rounded.Sort)
+                        GlassChip(t(if (listView) "List" else "Grid"), false, { listView = !listView },
+                            icon = if (listView) Icons.AutoMirrored.Rounded.ViewList else Icons.Rounded.GridView)
+                        GlassChip(t("Storage"), false, { storagePanel = true }, icon = Icons.Rounded.Storage)
+                    }
+                    Spacer(Modifier.height(6.dp))
+                    Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        MediaCollection.entries.forEach { c -> GlassChip(t(collectionLabel(c)), collection == c, { collection = c }) }
                     }
                     if (albums.isNotEmpty()) {
                         Spacer(Modifier.height(6.dp))
@@ -259,21 +340,39 @@ private fun PhoneLibrary(vm: AppViewModel) {
                         }
                     }
                     val stats = remember(items) { vm.graph.media.storageStats() }
-                    Text(t("%d items · %s · %s free on device", visible.size, LocalMediaRepository.formatBytes(visible.sumOf { it.size }), LocalMediaRepository.formatBytes(stats.freeBytes)),
+                    Text(if (stats.totalBytes > 0) t("%d items · %s · %s free on device", ordered.size, LocalMediaRepository.formatBytes(ordered.sumOf { it.size }), LocalMediaRepository.formatBytes(stats.freeBytes))
+                        else t("%d items · %s", ordered.size, LocalMediaRepository.formatBytes(ordered.sumOf { it.size })),
                         style = ScaiType.caption, color = ScaiColors.TextTertiary, modifier = Modifier.padding(top = 8.dp, start = 4.dp))
+                    if (stats.totalBytes > 0 && stats.freeBytes in 0 until StorageReport.LOW_SPACE_BYTES) {
+                        Spacer(Modifier.height(6.dp))
+                        StatusPill(t("Phone storage is low — large transfers may fail"), ScaiColors.Warn, icon = Icons.Rounded.Warning)
+                    }
+                    Row(Modifier.padding(top = 6.dp).horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        MediaGrouping.entries.forEach { g ->
+                            GlassChip(t(when (g) { MediaGrouping.NONE -> "No grouping"; MediaGrouping.DATE -> "By date"; MediaGrouping.TYPE -> "By file type" }), grouping == g, { grouping = g })
+                        }
+                    }
                 }
             }
-            if (visible.isEmpty() && !loading) item(span = { GridItemSpan(maxLineSpan) }) {
-                EmptyState(Icons.Rounded.PhotoLibrary, t("No photos or videos yet"),
-                    t("Photos captured or imported with SCAI appear here after they are saved and verified."))
+            if (loading && items.isEmpty()) item(span = { GridItemSpan(maxLineSpan) }, key = "loading") {
+                Text(t("Loading the library…"), style = ScaiType.body, color = ScaiColors.TextTertiary, modifier = Modifier.padding(24.dp))
             }
-            items(visible, key = { it.key }) { m ->
-                val idx = visible.indexOf(m)
-                // New captures slide/fade into place; deleted ones fade out (only when the list changes).
-                Box(Modifier.animateItem(fadeInSpec = Motion.plain(), placementSpec = Motion.plain(), fadeOutSpec = Motion.plain())) {
-                    Thumb(vm, m, m.key in favorites, m.key in selected, selecting,
-                        onClick = { if (selecting) { if (m.key in selected) selected.remove(m.key) else selected.add(m.key) } else viewerIndex = idx },
-                        onLongClick = { if (m.key !in selected) selected.add(m.key) })
+            if (ordered.isEmpty() && !loading && computed) item(span = { GridItemSpan(maxLineSpan) }, key = "empty") {
+                if (items.isEmpty()) EmptyState(Icons.Rounded.PhotoLibrary, t("No photos or videos yet"),
+                    t("Photos captured or imported with SCAI appear here after they are saved and verified."))
+                else EmptyState(Icons.Rounded.Search, t("Nothing matches"), t("No file matches the search and filters. Change or reset the filters."))
+            }
+            sections.forEach { sec ->
+                if (sec.title.isNotEmpty()) item(span = { GridItemSpan(maxLineSpan) }, key = "sec_${sec.title}") {
+                    Text("${sec.title} · ${sec.items.size}", style = ScaiType.label, color = ScaiColors.TextSecondary, modifier = Modifier.padding(top = 10.dp, bottom = 2.dp, start = 4.dp))
+                }
+                items(sec.items, key = { it.key }) { m ->
+                    val onClick: () -> Unit = { if (selecting) { if (m.key in selected) selected.remove(m.key) else selected.add(m.key) } else viewerIndex = indexOf[m.key] ?: 0 }
+                    val onLong: () -> Unit = { if (m.key !in selected) selected.add(m.key) }
+                    Box(Modifier.animateItem(fadeInSpec = Motion.plain(), placementSpec = Motion.plain(), fadeOutSpec = Motion.plain())) {
+                        if (listView) ListRow(vm, m, m.key in favorites, m.key in selected, selecting, onClick, onLong)
+                        else Thumb(vm, m, m.key in favorites, m.key in selected, selecting, onClick = onClick, onLongClick = onLong)
+                    }
                 }
             }
         }
@@ -285,24 +384,25 @@ private fun PhoneLibrary(vm: AppViewModel) {
                 Row(Modifier.padding(8.dp).horizontalScroll(rememberScrollState()), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     GlassIconButton(Icons.Rounded.Close, t("Cancel selection"), { selected.clear() }, size = 40.dp)
                     Text("${selected.size}", style = ScaiType.headline, color = ScaiColors.TextPrimary, modifier = Modifier.padding(horizontal = 6.dp))
-                    GlassIconButton(Icons.Rounded.SelectAll, t("Select all"), { selected.clear(); selected.addAll(visible.map { it.key }) }, size = 40.dp)
+                    GlassIconButton(Icons.Rounded.SelectAll, t("Select all"), { selected.clear(); selected.addAll(ordered.map { it.key }) }, size = 40.dp)
                     GlassIconButton(Icons.Rounded.Favorite, t("Favourite"), { vm.graph.media.setFavorite(chosen, !chosen.all { it.key in favorites }) }, size = 40.dp)
+                    if (chosen.size == 1) GlassIconButton(Icons.Rounded.Edit, t("Rename"), { renaming = chosen.first() }, size = 40.dp)
                     GlassIconButton(Icons.Rounded.CreateNewFolder, t("Add to album"), { albumPicker = true }, size = 40.dp)
                     GlassIconButton(Icons.Rounded.Share, t("Share"), { share(context, chosen) }, size = 40.dp)
                     GlassIconButton(Icons.Rounded.Download, t("Export to folder"), { exportLauncher.launch(null) }, size = 40.dp)
                     if (chosen.any { it.location != MediaLocation.GALLERY }) GlassIconButton(Icons.Rounded.AddPhotoAlternate, t("Save to Gallery"), {
                         vm.saveToGallery(chosen) { vm.refreshLibrary(all) }; selected.clear()
                     }, size = 40.dp)
-                    GlassIconButton(Icons.Rounded.Delete, t("Delete"), {
-                        vm.deleteMedia(chosen) { pi -> deleteLauncher.launch(IntentSenderRequest.Builder(pi.intentSender).build()) }
-                        selected.clear()
-                    }, size = 40.dp, active = true, activeColor = ScaiColors.Rec)
+                    GlassIconButton(Icons.Rounded.Delete, t("Delete"), { confirmDelete = chosen }, size = 40.dp, active = true, activeColor = ScaiColors.Rec)
                 }
             }
         }
     }
-    if (sortPicker) OptionPicker(t("Sort by"), LibSort.entries.map { it.name to t(when (it) { LibSort.NEWEST -> "Newest first"; LibSort.OLDEST -> "Oldest first"; LibSort.NAME -> "Name"; LibSort.SIZE -> "Largest first" }) },
-        sort.name, { sort = LibSort.valueOf(it); sortPicker = false }, { sortPicker = false })
+    if (sortPicker) OptionPicker(t("Sort by"), MediaSort.entries.map { it.name to t(sortLabel(it)) },
+        sort.name, { sort = MediaSort.valueOf(it); sortPicker = false }, { sortPicker = false })
+    if (filterSheet) FilterSheet(datePreset, { datePreset = it }, availableModels, models, { models = it }, resolutions, { resolutions = it }, sizes, { sizes = it },
+        onReset = { datePreset = DatePreset.ANY; models = emptySet(); resolutions = emptySet(); sizes = emptySet() }, onDismiss = { filterSheet = false })
+    if (storagePanel) StoragePanel(vm, onDismiss = { storagePanel = false })
     if (albumPicker) OptionPicker(t("Add to album"), listOf("__new" to t("New album…")) + albums.map { it.id.toString() to it.name }, null, { k ->
         albumPicker = false
         if (k == "__new") newAlbum = true else { vm.graph.media.addToAlbum(k.toLong(), items.filter { it.key in selected }); selected.clear() }
@@ -311,9 +411,171 @@ private fun PhoneLibrary(vm: AppViewModel) {
         newAlbum = false
         if (name.isNotBlank()) { vm.graph.media.createAlbum(name, items.filter { it.key in selected }); selected.clear() }
     })
-    viewerIndex?.let { start -> Viewer(vm, visible, start, favorites, onClose = { viewerIndex = null }, onDelete = { m ->
-        vm.deleteMedia(listOf(m)) { pi -> deleteLauncher.launch(IntentSenderRequest.Builder(pi.intentSender).build()) }
-    }) }
+    renaming?.let { m ->
+        NameDialog(t("Rename"), initial = m.name.substringBeforeLast('.'), confirm = t("Rename"),
+            note = t("The extension (.%s) and the file's contents and metadata are kept.", m.name.substringAfterLast('.', "")),
+            validate = { LocalMediaRepository.validateName(it.trim()) }) { name ->
+            renaming = null
+            if (name.isNotBlank()) {
+                selected.clear()
+                vm.renameMedia(m, name) { r ->
+                    handleRename(r) {
+                        pendingRename = m to name
+                        writeLauncher.launch(IntentSenderRequest.Builder((r as RenameResult.NeedsPermission).intent.intentSender).build())
+                    }
+                }
+            }
+        }
+    }
+    confirmDelete?.let { list ->
+        DeleteFromPhoneDialog(list, onConfirm = {
+            confirmDelete = null; selected.clear()
+            vm.deleteMedia(list) { pi -> deleteLauncher.launch(IntentSenderRequest.Builder(pi.intentSender).build()) }
+        }, onDismiss = { confirmDelete = null })
+    }
+    viewerIndex?.let { start -> Viewer(vm, ordered, start, favorites, onClose = { viewerIndex = null }, onDelete = { m -> confirmDelete = listOf(m) }) }
+}
+
+/**
+ * Confirmation before deleting from the phone. Says where the files are and that the camera's
+ * card is not touched; Android may ask again for Gallery files SCAI did not create.
+ */
+@Composable
+private fun DeleteFromPhoneDialog(items: List<LocalMedia>, onConfirm: () -> Unit, onDismiss: () -> Unit) {
+    Dialog(onDismissRequest = onDismiss) {
+        GlassSurface(Modifier.fillMaxWidth(), shape = RoundedCornerShape(28.dp), tone = GlassTone.Thick) {
+            Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text(if (items.size == 1) t("Delete %s from this phone?", items.first().name) else t("Delete %d files from this phone?", items.size),
+                    style = ScaiType.headline, color = ScaiColors.TextPrimary)
+                Text(t("The files are removed from this phone. Files on the camera's memory card are not affected."), style = ScaiType.body, color = ScaiColors.TextSecondary)
+                if (items.any { it.location == MediaLocation.GALLERY })
+                    Text(t("For Gallery files, Android may ask you to confirm again."), style = ScaiType.caption, color = ScaiColors.TextTertiary)
+                Text(LocalMediaRepository.formatBytes(items.sumOf { it.size }), style = ScaiType.mono, color = ScaiColors.TextTertiary)
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    GlassButton(t("Cancel"), onDismiss)
+                    GlassButton(t("Delete"), onConfirm, icon = Icons.Rounded.Delete)
+                }
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun FilterSheet(
+    date: DatePreset, onDate: (DatePreset) -> Unit,
+    models: List<String>, chosenModels: Set<String>, onModels: (Set<String>) -> Unit,
+    res: Set<ResolutionBucket>, onRes: (Set<ResolutionBucket>) -> Unit,
+    sizes: Set<SizeBucket>, onSizes: (Set<SizeBucket>) -> Unit,
+    onReset: () -> Unit, onDismiss: () -> Unit,
+) {
+    fun <T> Set<T>.toggle(v: T) = if (v in this) this - v else this + v
+    Dialog(onDismissRequest = onDismiss) {
+        GlassSurface(Modifier.fillMaxWidth(), shape = RoundedCornerShape(28.dp), tone = GlassTone.Thick) {
+            Column(Modifier.padding(18.dp).heightIn(max = 600.dp)) {
+            Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(t("Filters"), style = ScaiType.title, color = ScaiColors.TextPrimary)
+                Text(t("All filters apply together. Within a group, any selected value matches."), style = ScaiType.caption, color = ScaiColors.TextTertiary)
+                SectionHeader(t("Date"))
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    DatePreset.entries.forEach { d -> GlassChip(t(d.label), date == d, { onDate(d) }) }
+                }
+                SectionHeader(t("Camera"))
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    models.forEach { m -> GlassChip(t(m), m in chosenModels, { onModels(chosenModels.toggle(m)) }) }
+                }
+                Text(t("The camera is known only for files SCAI received from a camera. Others count as \"Unknown camera\"."), style = ScaiType.caption, color = ScaiColors.TextTertiary)
+                SectionHeader(t("Resolution"))
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    ResolutionBucket.entries.forEach { r -> GlassChip(t(r.label), r in res, { onRes(res.toggle(r)) }) }
+                }
+                Text(t("Resolution comes from Android's media index; files in SCAI's private library and in a chosen folder count as \"Unknown\"."), style = ScaiType.caption, color = ScaiColors.TextTertiary)
+                SectionHeader(t("File size"))
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    SizeBucket.entries.forEach { s -> GlassChip(t(s.label), s in sizes, { onSizes(sizes.toggle(s)) }) }
+                }
+            }
+                Row(Modifier.padding(top = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    GlassButton(t("Reset"), onReset)
+                    GlassButton(t("Done"), onDismiss, prominent = true)
+                }
+            }
+        }
+    }
+}
+
+/** Storage overview and a cache clear that cannot remove media, LUTs, presets or running transfers. */
+@Composable
+private fun StoragePanel(vm: AppViewModel, onDismiss: () -> Unit) {
+    var tick by remember { mutableStateOf(0) }
+    val r by produceState<StorageReport?>(null, tick) { value = withContext(Dispatchers.IO) { vm.storageReport() } }
+    val fmt = LocalMediaRepository::formatBytes
+    Dialog(onDismissRequest = onDismiss) {
+        GlassSurface(Modifier.fillMaxWidth(), shape = RoundedCornerShape(28.dp), tone = GlassTone.Thick) {
+            Column(Modifier.padding(18.dp).heightIn(max = 640.dp)) {
+            Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text(t("Storage"), style = ScaiType.title, color = ScaiColors.TextPrimary)
+                val rep = r
+                if (rep == null) { Text(t("Loading…"), style = ScaiType.body, color = ScaiColors.TextTertiary) } else {
+                if (rep.deviceTotalBytes > 0) {
+                    Text(t("%s free of %s on this phone", fmt(rep.deviceFreeBytes), fmt(rep.deviceTotalBytes)), style = ScaiType.body, color = ScaiColors.TextPrimary)
+                    LiquidProgress(1f - rep.deviceFreeBytes.toFloat() / rep.deviceTotalBytes, color = if (rep.lowSpace) ScaiColors.Warn else ScaiColors.Info)
+                } else Text(t("Android did not report the free space."), style = ScaiType.body, color = ScaiColors.TextTertiary)
+                if (rep.lowSpace) StatusPill(t("Phone storage is low — large transfers may fail"), ScaiColors.Warn, icon = Icons.Rounded.Warning)
+                SectionHeader(t("Library · %d files · %s", rep.libraryCount, fmt(rep.libraryBytes)))
+                rep.byFormat.forEach { (k, n, b) -> KeyValueLine(t(k), "$n · ${fmt(b)}") }
+                if (rep.byLocation.isNotEmpty()) SectionHeader(t("Where the files are"))
+                rep.byLocation.forEach { (k, n, b) ->
+                    KeyValueLine(t(when (k) { "GALLERY" -> "Gallery"; "PRIVATE" -> "SCAI private library"; "FOLDER" -> "Chosen folder"; else -> k }), "$n · ${fmt(b)}")
+                }
+                SectionHeader(t("Cache"))
+                KeyValueLine(t("Thumbnails in memory"), "${fmt(rep.thumbnailMemoryBytes)} / ${fmt(rep.thumbnailMemoryMaxBytes)}")
+                KeyValueLine(t("Camera thumbnails in memory"), fmt(rep.cardThumbBytes))
+                KeyValueLine(t("Cache files"), fmt(rep.cacheBytes))
+                KeyValueLine(t("Transfer files in progress (kept)"), fmt(rep.transferTempBytes))
+                }
+                Text(t("Clearing the cache removes thumbnails and temporary files only. Photos, videos, LUTs, presets and transfers in progress are kept."),
+                    style = ScaiType.caption, color = ScaiColors.TextTertiary)
+            }
+                Row(Modifier.padding(top = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    GlassButton(t("Close"), onDismiss)
+                    GlassButton(t("Clear cache"), { vm.clearCaches { tick++ } }, enabled = r != null, icon = Icons.Rounded.CleaningServices, prominent = true)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun KeyValueLine(k: String, v: String) {
+    Row(Modifier.fillMaxWidth()) {
+        Text(k, style = ScaiType.caption, color = ScaiColors.TextSecondary, modifier = Modifier.weight(1f))
+        Text(v, style = ScaiType.mono, color = ScaiColors.TextPrimary)
+    }
+}
+
+@Composable
+private fun ListRow(vm: AppViewModel, m: LocalMedia, fav: Boolean, sel: Boolean, selecting: Boolean, onClick: () -> Unit, onLongClick: () -> Unit) {
+    val bmp by produceState(vm.graph.media.cachedThumb(m.key), m.key) { if (value == null) value = vm.graph.media.thumbnail(m) }
+    Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(if (sel) ScaiColors.Info.copy(alpha = 0.18f) else Color.White.copy(alpha = 0.04f))
+        .combinedClickable(onClick = onClick, onLongClick = onLongClick).padding(6.dp), verticalAlignment = Alignment.CenterVertically) {
+        Box(Modifier.size(56.dp).clip(RoundedCornerShape(8.dp)).background(Color.White.copy(alpha = 0.05f))) {
+            bmp?.let { Image(it.asImageBitmap(), m.name, Modifier.fillMaxSize(), contentScale = ContentScale.Crop) }
+        }
+        Spacer(Modifier.width(10.dp))
+        Column(Modifier.weight(1f)) {
+            Text(m.name, style = ScaiType.body, color = ScaiColors.TextPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(listOfNotNull(MediaFormat.of(m.name, m.mime).label, LocalMediaRepository.formatBytes(m.size),
+                if (m.width > 0) "${m.width}×${m.height}" else null,
+                if (m.kind == MediaKind.VIDEO && m.durationMs > 0) LocalMediaRepository.formatDuration(m.durationMs) else null,
+                DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT).format(Date(m.dateMillis))).joinToString(" · "),
+                style = ScaiType.caption, color = ScaiColors.TextTertiary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            m.cameraModel?.let { Text(t("From %s", t(it)), style = ScaiType.caption, color = ScaiColors.TextTertiary, maxLines = 1) }
+        }
+        if (m.location == MediaLocation.PRIVATE) Badge(t("Private"))
+        if (fav) Icon(Icons.Rounded.Favorite, null, Modifier.padding(start = 6.dp).size(16.dp), tint = Color.White)
+        if (selecting) Icon(if (sel) Icons.Rounded.CheckCircle else Icons.Rounded.RadioButtonUnchecked, null, Modifier.padding(start = 6.dp).size(20.dp), tint = if (sel) ScaiColors.Info else ScaiColors.TextTertiary)
+    }
 }
 
 @Composable
@@ -336,8 +598,8 @@ private fun Thumb(vm: AppViewModel, m: LocalMedia, fav: Boolean, sel: Boolean, s
     val bmp by produceState(vm.graph.media.cachedThumb(m.key), m.key) { if (value == null) value = vm.graph.media.thumbnail(m) }
     val scale by animateFloatAsState(if (sel) 0.88f else 1f, Motion.bouncy(), label = "sel")
     Box(Modifier.aspectRatio(1f).graphicsLayer { scaleX = scale; scaleY = scale }.clip(RoundedCornerShape(10.dp)).background(Color.White.copy(alpha = 0.05f))
-        .combinedClickable(onClick = onClick, onLongClick = onLongClick)) {
-        bmp?.let { Image(it.asImageBitmap(), m.name, Modifier.fillMaxSize(), contentScale = ContentScale.Crop) }
+        .combinedClickable(onClick = onClick, onLongClick = onLongClick).semantics { contentDescription = m.name }) {
+        bmp?.let { Image(it.asImageBitmap(), null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop) }
         Row(Modifier.align(Alignment.BottomStart).padding(5.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
             if (m.kind == MediaKind.RAW) Badge("RAW")
             if (m.kind == MediaKind.VIDEO) Badge(if (m.durationMs > 0) LocalMediaRepository.formatDuration(m.durationMs) else t("Video"))
@@ -387,8 +649,9 @@ private fun exportTo(context: android.content.Context, tree: Uri, items: List<Lo
 }
 
 @Composable
-private fun NameDialog(title: String, onDone: (String) -> Unit) {
-    var text by remember { mutableStateOf("") }
+private fun NameDialog(title: String, initial: String = "", confirm: String? = null, note: String? = null, validate: (String) -> String? = { null }, onDone: (String) -> Unit) {
+    var text by remember { mutableStateOf(initial) }
+    val error = if (text.isBlank()) null else validate(text)
     Dialog(onDismissRequest = { onDone("") }) {
         GlassSurface(Modifier.fillMaxWidth(), shape = RoundedCornerShape(28.dp), tone = GlassTone.Thick) {
             Column(Modifier.padding(20.dp)) {
@@ -398,10 +661,12 @@ private fun NameDialog(title: String, onDone: (String) -> Unit) {
                     BasicTextField(text, { text = it }, singleLine = true, textStyle = ScaiType.body.copy(color = ScaiColors.TextPrimary),
                         cursorBrush = SolidColor(Color.White), modifier = Modifier.fillMaxWidth().padding(14.dp))
                 }
+                note?.let { Text(it, style = ScaiType.caption, color = ScaiColors.TextTertiary, modifier = Modifier.padding(top = 8.dp)) }
+                error?.let { Text(t(it), style = ScaiType.caption, color = ScaiColors.Rec, modifier = Modifier.padding(top = 6.dp)) }
                 Spacer(Modifier.height(14.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     GlassButton(t("Cancel"), { onDone("") }, Modifier.weight(1f))
-                    GlassButton(t("Create"), { onDone(text) }, Modifier.weight(1f), prominent = true)
+                    GlassButton(confirm ?: t("Create"), { onDone(text) }, Modifier.weight(1f), prominent = true, enabled = text.isNotBlank() && error == null)
                 }
             }
         }
@@ -415,14 +680,21 @@ private fun Viewer(vm: AppViewModel, items: List<LocalMedia>, start: Int, favori
     if (items.isEmpty()) { onClose(); return }
     val pager = rememberPagerState(initialPage = start.coerceIn(0, items.lastIndex)) { items.size }
     var info by remember { mutableStateOf(false) }
+    // View-only adjustments: rotation and LUT preview never change the file.
+    var rotation by remember { mutableStateOf(0) }
+    var lutOn by remember { mutableStateOf(false) }
+    val settings by vm.settings.collectAsState()
+    val lutFile = settings.monitor.lutFile
     val context = LocalContext.current
     Dialog(onDismissRequest = onClose, properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
         Box(Modifier.fillMaxSize().background(Color.Black)) {
             HorizontalPager(pager, Modifier.fillMaxSize(), beyondViewportPageCount = 1) { page ->
                 val m = items[page]
-                if (m.kind == MediaKind.VIDEO) VideoPage(m, page == pager.currentPage) else ZoomableImage(m)
+                if (m.kind == MediaKind.VIDEO) VideoPage(m, page == pager.currentPage)
+                else ZoomableImage(vm, m, if (page == pager.currentPage) rotation else 0, if (lutOn && page == pager.currentPage) lutFile else null, settings.monitor.lutIntensity)
             }
             val cur = items[pager.currentPage.coerceIn(0, items.lastIndex)]
+            LaunchedEffect(cur.key) { rotation = 0 }
             Row(Modifier.align(Alignment.TopCenter).windowInsetsPadding(WindowInsets.safeDrawing).padding(12.dp).fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 GlassIconButton(Icons.Rounded.Close, t("Close"), onClose)
                 Spacer(Modifier.width(10.dp))
@@ -434,10 +706,17 @@ private fun Viewer(vm: AppViewModel, items: List<LocalMedia>, start: Int, favori
                     }
                 }
             }
-            Row(Modifier.align(Alignment.BottomCenter).windowInsetsPadding(WindowInsets.safeDrawing).padding(16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            if (lutOn && lutFile != null && cur.kind != MediaKind.VIDEO) Box(Modifier.align(Alignment.TopCenter).windowInsetsPadding(WindowInsets.safeDrawing).padding(top = 76.dp)) {
+                StatusPill(t("LUT preview (view only) · %s", lutFile.substringBeforeLast('.')), ScaiColors.Info)
+            }
+            Row(Modifier.align(Alignment.BottomCenter).windowInsetsPadding(WindowInsets.safeDrawing).padding(16.dp).horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 val fav = cur.key in favorites
                 GlassIconButton(if (fav) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder, t("Favourite"), { vm.graph.media.setFavorite(listOf(cur), !fav) }, active = fav, activeColor = ScaiColors.Rec)
                 GlassIconButton(Icons.Rounded.Info, t("Info"), { info = !info }, active = info)
+                if (cur.kind != MediaKind.VIDEO) {
+                    GlassIconButton(Icons.Rounded.RotateRight, t("Rotate view"), { rotation = (rotation + 90) % 360 })
+                    if (lutFile != null) GlassIconButton(Icons.Rounded.Compare, t("LUT before / after"), { lutOn = !lutOn }, active = lutOn)
+                }
                 GlassIconButton(Icons.Rounded.Share, t("Share"), { share(context, listOf(cur)) })
                 if (cur.location != MediaLocation.GALLERY) GlassIconButton(Icons.Rounded.AddPhotoAlternate, t("Save to Gallery"), { vm.saveToGallery(listOf(cur)) { vm.refreshLibrary(false) } })
                 GlassIconButton(Icons.Rounded.Delete, t("Delete"), { onDelete(cur); onClose() })
@@ -445,13 +724,25 @@ private fun Viewer(vm: AppViewModel, items: List<LocalMedia>, start: Int, favori
             AnimatedVisibility(info, Modifier.align(Alignment.BottomCenter).windowInsetsPadding(WindowInsets.safeDrawing).padding(start = 12.dp, end = 12.dp, bottom = 80.dp),
                 enter = slideInVertically(Motion.plain()) { it } + fadeIn(), exit = slideOutVertically(Motion.plain()) { it } + fadeOut()) {
                 val details by produceState<MediaDetails?>(null, cur.key) { value = vm.graph.media.details(cur) }
-                GlassSurface(Modifier.widthIn(max = 520.dp).fillMaxWidth().heightIn(max = 380.dp), shape = RoundedCornerShape(26.dp), tone = GlassTone.Thick) {
+                GlassSurface(Modifier.widthIn(max = 520.dp).fillMaxWidth().heightIn(max = 400.dp), shape = RoundedCornerShape(26.dp), tone = GlassTone.Thick) {
                     LazyColumn(Modifier.padding(16.dp).animateContentSize()) {
-                        items(details?.rows.orEmpty()) { (k, v) ->
-                            Row(Modifier.padding(vertical = 4.dp)) {
-                                Text(t(k), style = ScaiType.caption, color = ScaiColors.TextTertiary, modifier = Modifier.width(130.dp))
-                                Text(v, style = ScaiType.caption, color = ScaiColors.TextPrimary)
+                        val groups = details?.rows.orEmpty().groupBy { it.source }
+                        listOf(MetaSource.FILE, MetaSource.ANDROID, MetaSource.TRANSFER).forEach { src ->
+                            val rows = groups[src].orEmpty()
+                            if (rows.isEmpty()) return@forEach
+                            item(key = "h_$src") {
+                                Text(t(when (src) { MetaSource.FILE -> "Read from the file"; MetaSource.ANDROID -> "From Android"; MetaSource.TRANSFER -> "From SCAI's transfer record" }),
+                                    style = ScaiType.label, color = ScaiColors.Info, modifier = Modifier.padding(top = 6.dp, bottom = 2.dp))
                             }
+                            items(rows) { row ->
+                                Row(Modifier.padding(vertical = 3.dp)) {
+                                    Text(t(row.label), style = ScaiType.caption, color = ScaiColors.TextTertiary, modifier = Modifier.width(130.dp))
+                                    Text(t(row.value), style = ScaiType.caption, color = ScaiColors.TextPrimary)
+                                }
+                            }
+                        }
+                        if (details != null && groups[MetaSource.FILE].isNullOrEmpty()) item(key = "nofile") {
+                            Text(t("No metadata could be read from the file."), style = ScaiType.caption, color = ScaiColors.TextTertiary, modifier = Modifier.padding(top = 6.dp))
                         }
                     }
                 }
@@ -461,19 +752,30 @@ private fun Viewer(vm: AppViewModel, items: List<LocalMedia>, start: Int, favori
 }
 
 @Composable
-private fun ZoomableImage(m: LocalMedia) {
+private fun ZoomableImage(vm: AppViewModel, m: LocalMedia, rotation: Int, lutFile: String?, lutIntensity: Float) {
     val context = LocalContext.current
     val bmp by produceState<Bitmap?>(null, m.key) {
         value = withContext(Dispatchers.IO) { decodePreview(context, m) }
     }
+    // LUT preview on a copy limited to 2048 px (display-only; the file is not changed).
+    val lutBmp by produceState<Bitmap?>(null, m.key, lutFile, lutIntensity, bmp) {
+        val src = bmp
+        value = if (lutFile == null || src == null) null else withContext(Dispatchers.Default) {
+            val f = minOf(1f, 2048f / maxOf(src.width, src.height))
+            val b = if (f < 1f) src.scale((src.width * f).toInt(), (src.height * f).toInt()) else src
+            val px = IntArray(b.width * b.height).also { b.getPixels(it, 0, b.width, 0, 0, b.width, b.height) }
+            vm.graph.luts.preview(lutFile, px, b.width, b.height, lutIntensity)?.let { Bitmap.createBitmap(it, b.width, b.height, Bitmap.Config.ARGB_8888) }
+        }
+    }
     var scale by remember { mutableStateOf(1f) }
     var offset by remember { mutableStateOf(androidx.compose.ui.geometry.Offset.Zero) }
+    val rot by animateFloatAsState(rotation.toFloat(), Motion.plain(), label = "rot")
     Box(Modifier.fillMaxSize()
         .pointerInput(Unit) { detectTapGestures(onDoubleTap = { if (scale > 1.05f) { scale = 1f; offset = androidx.compose.ui.geometry.Offset.Zero } else scale = 2.5f }) }
         .pointerInput(Unit) { detectTransformGestures { _, pan, zoom, _ -> scale = (scale * zoom).coerceIn(1f, 8f); offset = if (scale <= 1f) androidx.compose.ui.geometry.Offset.Zero else offset + pan } },
         contentAlignment = Alignment.Center) {
-        bmp?.let {
-            Image(it.asImageBitmap(), m.name, Modifier.fillMaxSize().graphicsLayer { scaleX = scale; scaleY = scale; translationX = offset.x; translationY = offset.y }, contentScale = ContentScale.Fit)
+        (lutBmp ?: bmp)?.let {
+            Image(it.asImageBitmap(), m.name, Modifier.fillMaxSize().graphicsLayer { scaleX = scale; scaleY = scale; translationX = offset.x; translationY = offset.y; rotationZ = rot }, contentScale = ContentScale.Fit)
         } ?: Text(t("Loading…"), color = ScaiColors.TextTertiary)
         if (m.kind == MediaKind.RAW) Box(Modifier.align(Alignment.TopCenter).padding(top = 110.dp)) { StatusPill(t("Embedded RAW preview — the original RAW file is unchanged"), ScaiColors.Info) }
     }
@@ -530,20 +832,40 @@ private fun CameraCard(vm: AppViewModel) {
         return
     }
     LaunchedEffect(Unit) { if (items.isEmpty()) vm.loadCard() }
+    var query by rememberSaveable { mutableStateOf("") }
+    var collection by rememberSaveable { mutableStateOf(MediaCollection.ALL) }
+    var sort by rememberSaveable { mutableStateOf(MediaSort.NEWEST) }
+    var sortPicker by remember { mutableStateOf(false) }
+    val visible = remember(items, query, collection, sort) { MediaQuery.runCard(items, query, collection, sort) }
+    // Latest card-import record per card file, so each tile can say queued / transferring / failed.
+    val transfers by vm.transfers.collectAsState()
+    val bySource = remember(transfers) {
+        transfers.filter { it.origin == app.scai.core.camera.TransferOrigin.CARD_IMPORT }.sortedBy { it.id }.associateBy { it.sourceId }
+    }
     Box(Modifier.fillMaxSize()) {
         LazyVerticalGrid(GridCells.Adaptive(108.dp), Modifier.fillMaxSize(), contentPadding = PaddingValues(start = 12.dp, end = 12.dp, bottom = 120.dp),
             horizontalArrangement = Arrangement.spacedBy(4.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             item(span = { GridItemSpan(maxLineSpan) }) {
-                Row(Modifier.padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text(if (loading) t("Reading the memory card…") else t("%d files on the card", items.size), style = ScaiType.caption, color = ScaiColors.TextSecondary, modifier = Modifier.weight(1f))
-                    GlassIconButton(Icons.Rounded.Refresh, t("Refresh"), { vm.loadCard() }, size = 38.dp)
-                    GlassButton(t("Import all"), { vm.importFromCard(items) }, icon = Icons.Rounded.Download)
+                Column {
+                    Row(Modifier.padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text(if (loading) t("Reading the memory card…") else if (visible.size == items.size) t("%d files on the card", items.size) else t("%d of %d files on the card", visible.size, items.size),
+                            style = ScaiType.caption, color = ScaiColors.TextSecondary, modifier = Modifier.weight(1f))
+                        GlassIconButton(Icons.Rounded.Refresh, t("Refresh"), { vm.loadCard() }, size = 38.dp)
+                        GlassButton(if (visible.size == items.size) t("Import all") else t("Import shown"), { vm.importFromCard(visible) }, icon = Icons.Rounded.Download, enabled = visible.isNotEmpty())
+                    }
+                    SearchField(query) { query = it }
+                    Row(Modifier.padding(top = 6.dp, bottom = 4.dp).horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        GlassChip(t(sortLabel(sort)), false, { sortPicker = true }, icon = Icons.Rounded.Sort)
+                        MediaQuery.cardCollections.forEach { c -> GlassChip(t(collectionLabel(c)), collection == c, { collection = c }) }
+                    }
+                    if (!loading && items.isNotEmpty() && visible.isEmpty())
+                        Text(t("No file on the card matches."), style = ScaiType.body, color = ScaiColors.TextTertiary, modifier = Modifier.padding(16.dp))
                 }
             }
-            items(items, key = { it.id }) { item ->
+            items(visible, key = { it.id }) { item ->
                 fun toggle() { if (item.id in selected) selected.remove(item.id) else selected.add(item.id) }
                 Box(Modifier.animateItem(fadeInSpec = Motion.plain(), placementSpec = Motion.plain(), fadeOutSpec = Motion.plain())) {
-                    CardThumb(vm, item, item.id in selected, onClick = { if (selected.isNotEmpty()) toggle() else preview = item }, onLongClick = { toggle() })
+                    CardThumb(vm, item, item.id in selected, bySource[app.scai.core.transfer.TransferManager.cardSourceId(item)], onClick = { if (selected.isNotEmpty()) toggle() else preview = item }, onLongClick = { toggle() })
                 }
             }
         }
@@ -563,6 +885,8 @@ private fun CameraCard(vm: AppViewModel) {
     confirmDelete?.let { list ->
         DeleteFromCameraDialog(vm, list, onConfirm = { vm.deleteFromCard(list); selected.clear(); confirmDelete = null }, onDismiss = { confirmDelete = null })
     }
+    if (sortPicker) OptionPicker(t("Sort by"), MediaSort.entries.map { it.name to t(sortLabel(it)) },
+        sort.name, { sort = MediaSort.valueOf(it); sortPicker = false }, { sortPicker = false })
     preview?.let { p -> CardPreview(vm, p, onImport = { vm.importFromCard(listOf(p)); preview = null }, onDismiss = { preview = null }) }
 }
 
@@ -631,11 +955,12 @@ private fun CardPreview(vm: AppViewModel, item: RemoteMediaItem, onImport: () ->
 }
 
 @Composable
-private fun CardThumb(vm: AppViewModel, item: RemoteMediaItem, selected: Boolean, onClick: () -> Unit, onLongClick: () -> Unit) {
+private fun CardThumb(vm: AppViewModel, item: RemoteMediaItem, selected: Boolean, transfer: TransferRecord?, onClick: () -> Unit, onLongClick: () -> Unit) {
     val bmp by produceState<Bitmap?>(null, item.id) {
         if (item.thumbnailAvailable) value = vm.cardThumb(item)?.let { b -> withContext(Dispatchers.Default) { BitmapFactory.decodeByteArray(b, 0, b.size) } }
     }
-    val saved by produceState<Boolean?>(null, item.id) { value = vm.cardItemSaved(item) }
+    // Re-checked when this file's transfer changes state, so "saved on phone" appears only after verification.
+    val saved by produceState<Boolean?>(null, item.id, transfer?.state) { value = vm.cardItemSaved(item) }
     val scale by animateFloatAsState(if (selected) 0.88f else 1f, Motion.bouncy(), label = "csel")
     Box(Modifier.aspectRatio(1f).graphicsLayer { scaleX = scale; scaleY = scale }.clip(RoundedCornerShape(10.dp)).background(Color.White.copy(alpha = 0.05f)).combinedClickable(onClick = onClick, onLongClick = onLongClick)) {
         bmp?.let { Image(it.asImageBitmap(), item.name, Modifier.fillMaxSize(), contentScale = ContentScale.Crop) }
@@ -647,6 +972,14 @@ private fun CardThumb(vm: AppViewModel, item: RemoteMediaItem, selected: Boolean
         if (selected) Icon(Icons.Rounded.CheckCircle, null, Modifier.align(Alignment.TopStart).padding(6.dp).size(22.dp), tint = ScaiColors.Info)
         // Distinguishes card files that already have a verified copy on this phone.
         if (saved == true) Icon(Icons.Rounded.PhoneAndroid, t("Already saved on this phone"), Modifier.align(Alignment.TopEnd).padding(6.dp).size(18.dp), tint = ScaiColors.Good)
+        else when (transfer?.state) {
+            TransferState.RECEIVING, TransferState.VERIFYING -> Box(Modifier.align(Alignment.TopEnd).padding(5.dp)) {
+                Badge(if (transfer.state == TransferState.VERIFYING) t("Verifying") else "${(transfer.progress * 100).toInt()}%")
+            }
+            TransferState.QUEUED -> Box(Modifier.align(Alignment.TopEnd).padding(5.dp)) { Badge(t("Queued")) }
+            TransferState.FAILED -> Icon(Icons.Rounded.Warning, t("Transfer failed"), Modifier.align(Alignment.TopEnd).padding(6.dp).size(18.dp), tint = ScaiColors.Rec)
+            else -> {}
+        }
     }
 }
 

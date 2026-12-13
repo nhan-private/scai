@@ -106,10 +106,10 @@ class LutStore(private val context: Context) {
      * A small preview of [fileName] applied at full intensity to [base] (ARGB, w × h), or to SCAI's
      * reference chart when [base] is null. Returns the pixels, or null if the LUT cannot be read.
      */
-    suspend fun preview(fileName: String, base: IntArray?, w: Int, h: Int): IntArray? = withContext(Dispatchers.Default) {
+    suspend fun preview(fileName: String, base: IntArray?, w: Int, h: Int, intensity: Float = 1f): IntArray? = withContext(Dispatchers.Default) {
         val lut = runCatching { Lut.parse(File(dir, fileName).readBytes()) }.getOrNull() ?: return@withContext null
         val px = base?.copyOf() ?: referenceChart(w, h)
-        lut.apply(px, w * h, 1f)
+        lut.apply(px, w * h, intensity.coerceIn(0f, 1f))
         px
     }
 

@@ -12,6 +12,7 @@ import android.provider.MediaStore
 import android.util.LruCache
 import android.util.Size
 import androidx.core.content.FileProvider
+import androidx.core.net.toUri
 import androidx.documentfile.provider.DocumentFile
 import androidx.exifinterface.media.ExifInterface
 import app.scai.core.camera.MediaKind
@@ -38,11 +39,53 @@ data class LocalMedia(
     val location: MediaLocation,
     val folder: String,
     val mediaStoreId: Long? = null,
+    /** When the file arrived on this phone (MediaStore DATE_ADDED, or the file's modification time). */
+    val addedMillis: Long = dateMillis,
+    /** Camera model from SCAI's transfer record; null when SCAI did not receive this file from a camera. */
+    val cameraModel: String? = null,
 ) {
     val key: String get() = uri.toString()
 }
 
-data class MediaDetails(val rows: List<Pair<String, String>>)
+/** Where a metadata value was read from (brief §5: read-from-file vs camera vs other). */
+enum class MetaSource { FILE, ANDROID, TRANSFER }
+
+data class MetaRow(val label: String, val value: String, val source: MetaSource)
+
+data class MediaDetails(val rows: List<MetaRow>)
+
+/** Outcome of a rename. */
+sealed interface RenameResult {
+    data class Done(val media: LocalMedia) : RenameResult
+    data class Invalid(val reason: String) : RenameResult
+    /** Android 11+: the Gallery item belongs to another app; the user must allow the change, then rename again. */
+    data class NeedsPermission(val intent: PendingIntent) : RenameResult
+    data class Failed(val reason: String) : RenameResult
+}
+
+/** Phase 12 storage overview. Sizes are what Android reports; nothing is estimated. */
+data class StorageReport(
+    val deviceFreeBytes: Long,
+    val deviceTotalBytes: Long,
+    val libraryBytes: Long,
+    val libraryCount: Int,
+    /** Format label → (count, bytes), largest first. */
+    val byFormat: List<Triple<String, Int, Long>>,
+    /** Location label → (count, bytes). */
+    val byLocation: List<Triple<String, Int, Long>>,
+    val thumbnailMemoryBytes: Long,
+    val thumbnailMemoryMaxBytes: Long,
+    /** SCAI's cache folder excluding in-progress transfer files. */
+    val cacheBytes: Long,
+    /** Temporary files of transfers (never removed by "Clear cache"). */
+    val transferTempBytes: Long,
+    /** In-memory camera-card thumbnail cache (filled in by MediaController). */
+    val cardThumbBytes: Long = 0,
+) {
+    val lowSpace: Boolean get() = deviceTotalBytes > 0 && deviceFreeBytes in 0 until LOW_SPACE_BYTES
+
+    companion object { const val LOW_SPACE_BYTES = 1L shl 30 }
+}
 
 data class StorageStats(val freeBytes: Long, val totalBytes: Long, val scaiBytes: Long, val scaiCount: Int)
 
@@ -78,7 +121,11 @@ class LocalMediaRepository(
             }
             out += privateFiles()
             out += folderFiles()
-            _items.value = out.distinctBy { it.key }.sortedByDescending { it.dateMillis }
+            // Phase 12: camera model for files SCAI received from a camera (from its transfer records).
+            val models = runCatching { db.savedModelsByUri() }.getOrDefault(emptyMap())
+            _items.value = out.distinctBy { it.key }
+                .map { m -> models[m.key]?.let { m.copy(cameraModel = it.ifBlank { MediaQuery.UNKNOWN_MODEL }) } ?: m }
+                .sortedByDescending { it.dateMillis }
             _favorites.value = db.favorites()
             _albums.value = db.albums()
         } finally {
@@ -120,6 +167,7 @@ class LocalMediaRepository(
                         width = c.getInt(iW), height = c.getInt(iH), durationMs = if (iDur >= 0) c.getLong(iDur) else 0,
                         kind = if (video) MediaKind.VIDEO else MediaKind.fromName(name).let { if (it == MediaKind.OTHER) MediaKind.PHOTO else it },
                         location = MediaLocation.GALLERY, folder = c.getString(iPath) ?: "", mediaStoreId = id,
+                        addedMillis = c.getLong(iAdded) * 1000,
                     )
                 }
                 out
@@ -226,63 +274,182 @@ class LocalMediaRepository(
         resolver.openInputStream(uri)?.use { ExifInterface(it).thumbnailBitmap }
     }.getOrNull()
 
+    /**
+     * Metadata as read, never inferred. Each row says where it came from: the file itself (EXIF /
+     * the video container), Android's media database, or SCAI's transfer record (what the camera
+     * session reported when the file was received). Missing values are left out, not guessed.
+     */
     suspend fun details(m: LocalMedia): MediaDetails = withContext(Dispatchers.IO) {
-        val rows = mutableListOf<Pair<String, String>>()
-        rows += "File" to m.name
-        rows += "Size" to formatBytes(m.size)
-        rows += "Type" to m.mime.ifBlank { m.kind.name }
-        rows += "Location" to "${m.location.name.lowercase().replaceFirstChar { it.uppercase() }} · ${m.folder}"
-        if (m.width > 0) rows += "Dimensions" to "${m.width} × ${m.height}"
+        val rows = mutableListOf<MetaRow>()
+        fun a(l: String, v: String) { rows += MetaRow(l, v, MetaSource.ANDROID) }
+        fun f(l: String, v: String) { rows += MetaRow(l, v, MetaSource.FILE) }
+        a("File", m.name)
+        a("Format", MediaFormat.of(m.name, m.mime).label + (m.mime.takeIf { it.isNotBlank() }?.let { " ($it)" } ?: ""))
+        a("Size", formatBytes(m.size))
+        a("Location", "${m.location.name.lowercase().replaceFirstChar { it.uppercase() }} · ${m.folder}")
+        if (m.width > 0) a("Dimensions", "${m.width} × ${m.height}")
+        a("Added", java.text.DateFormat.getDateTimeInstance().format(java.util.Date(m.addedMillis)))
         if (m.kind == MediaKind.VIDEO) {
             runCatching {
                 MediaMetadataRetriever().use { r ->
                     r.setDataSource(context, m.uri)
-                    r.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull()?.let { rows += "Duration" to formatDuration(it) }
+                    r.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull()?.let { f("Duration", formatDuration(it)) }
                     val w = r.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_WIDTH); val h = r.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_HEIGHT)
-                    if (w != null && h != null) rows += "Resolution" to "$w × $h"
-                    r.extractMetadata(MediaMetadataRetriever.METADATA_KEY_CAPTURE_FRAMERATE)?.let { rows += "Frame rate" to "${it.toFloatOrNull()?.let { f -> "%.2f".format(f) } ?: it} fps" }
-                    r.extractMetadata(MediaMetadataRetriever.METADATA_KEY_BITRATE)?.toLongOrNull()?.let { rows += "Bit rate" to "${it / 1_000_000} Mbps" }
-                    r.extractMetadata(MediaMetadataRetriever.METADATA_KEY_MIMETYPE)?.let { rows += "Container" to it }
+                    if (w != null && h != null) f("Resolution", "$w × $h")
+                    r.extractMetadata(MediaMetadataRetriever.METADATA_KEY_BITRATE)?.toLongOrNull()?.let { f("Bit rate (container)", "%.1f Mbps".format(it / 1_000_000.0)) }
+                    r.extractMetadata(MediaMetadataRetriever.METADATA_KEY_MIMETYPE)?.let { f("Container", it) }
                     if (Build.VERSION.SDK_INT >= 30) r.extractMetadata(MediaMetadataRetriever.METADATA_KEY_COLOR_TRANSFER)?.let {
-                        rows += "Transfer" to when (it) { "6" -> "HLG"; "7" -> "PQ"; "3" -> "SDR (BT.709)"; else -> it }
+                        f("Transfer", when (it) { "6" -> "HLG"; "7" -> "PQ"; "3" -> "SDR (BT.709)"; else -> it })
                     }
-                    r.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DATE)?.let { rows += "Recorded" to it }
-                    r.extractMetadata(MediaMetadataRetriever.METADATA_KEY_LOCATION)?.let { rows += "Location data" to it }
+                    r.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DATE)?.let { f("Recorded", it) }
+                    r.extractMetadata(MediaMetadataRetriever.METADATA_KEY_LOCATION)?.let { f("Location data", it) }
                 }
+            }
+            // Codec and frame rate come from the video track format, not from the container summary.
+            runCatching {
+                val ex = android.media.MediaExtractor()
+                try {
+                    ex.setDataSource(context, m.uri, null)
+                    for (t in 0 until ex.trackCount) {
+                        val fmt = ex.getTrackFormat(t)
+                        val mime = fmt.getString(android.media.MediaFormat.KEY_MIME) ?: continue
+                        if (mime.startsWith("video/")) {
+                            f("Codec", videoCodecName(mime))
+                            if (fmt.containsKey(android.media.MediaFormat.KEY_FRAME_RATE)) {
+                                val fr = runCatching { fmt.getInteger(android.media.MediaFormat.KEY_FRAME_RATE).toFloat() }
+                                    .getOrElse { fmt.getFloat(android.media.MediaFormat.KEY_FRAME_RATE) }
+                                f("Frame rate", "%.2f fps".format(fr))
+                            }
+                        } else if (mime.startsWith("audio/")) f("Audio", mime.removePrefix("audio/"))
+                    }
+                } finally { ex.release() }
             }
         } else {
             runCatching {
                 resolver.openInputStream(m.uri)?.use { input ->
                     val e = ExifInterface(input)
-                    fun add(label: String, tag: String, fmt: (String) -> String = { it }) { e.getAttribute(tag)?.takeIf { it.isNotBlank() }?.let { rows += label to fmt(it) } }
+                    fun add(label: String, tag: String, fmt: (String) -> String = { it }) { e.getAttribute(tag)?.takeIf { it.isNotBlank() }?.let { f(label, fmt(it)) } }
+                    add("Make", ExifInterface.TAG_MAKE)
                     add("Camera", ExifInterface.TAG_MODEL)
                     add("Lens", ExifInterface.TAG_LENS_MODEL)
                     add("Captured", ExifInterface.TAG_DATETIME_ORIGINAL)
-                    add("Shutter", ExifInterface.TAG_EXPOSURE_TIME) { v -> v.toDoubleOrNull()?.let { if (it < 1) "1/${(1 / it).toInt()}" else "${it}s" } ?: v }
+                    add("Shutter", ExifInterface.TAG_EXPOSURE_TIME) { v -> v.toDoubleOrNull()?.let { if (it < 1) "1/${Math.round(1 / it)}" else "${it}s" } ?: v }
                     add("Aperture", ExifInterface.TAG_F_NUMBER) { "f/$it" }
                     add("ISO", ExifInterface.TAG_PHOTOGRAPHIC_SENSITIVITY)
-                    add("Exposure comp.", ExifInterface.TAG_EXPOSURE_BIAS_VALUE) { "$it EV" }
-                    add("Focal length", ExifInterface.TAG_FOCAL_LENGTH) { v -> v.split('/').let { p -> if (p.size == 2) "${(p[0].toDouble() / p[1].toDouble()).toInt()} mm" else v } }
+                    add("Exposure comp.", ExifInterface.TAG_EXPOSURE_BIAS_VALUE) { v -> exposureBias(v) }
+                    add("Focal length", ExifInterface.TAG_FOCAL_LENGTH) { v -> rational(v)?.let { "%.0f mm".format(it) } ?: v }
                     add("Focal length (35mm)", ExifInterface.TAG_FOCAL_LENGTH_IN_35MM_FILM) { "$it mm" }
-                    add("White balance", ExifInterface.TAG_WHITE_BALANCE) { if (it == "0") "Auto" else "Manual" }
+                    // EXIF WhiteBalance only says auto (0) or manual (1); the preset itself is in Sony's maker note, which SCAI does not read.
+                    add("White balance", ExifInterface.TAG_WHITE_BALANCE) { when (it) { "0" -> "Auto"; "1" -> "Manual"; else -> it } }
                     add("Metering", ExifInterface.TAG_METERING_MODE)
                     add("Program", ExifInterface.TAG_EXPOSURE_PROGRAM)
                     add("Flash", ExifInterface.TAG_FLASH)
                     if (e.getAttributeInt(ExifInterface.TAG_PIXEL_X_DIMENSION, 0) > 0)
-                        rows += "Pixels" to "${e.getAttribute(ExifInterface.TAG_PIXEL_X_DIMENSION)} × ${e.getAttribute(ExifInterface.TAG_PIXEL_Y_DIMENSION)}"
-                    e.latLong?.let { rows += "GPS" to "%.5f, %.5f".format(it[0], it[1]) }
+                        f("Pixels", "${e.getAttribute(ExifInterface.TAG_PIXEL_X_DIMENSION)} × ${e.getAttribute(ExifInterface.TAG_PIXEL_Y_DIMENSION)}")
+                    else if (e.getAttributeInt(ExifInterface.TAG_IMAGE_WIDTH, 0) > 0)
+                        f("Pixels", "${e.getAttribute(ExifInterface.TAG_IMAGE_WIDTH)} × ${e.getAttribute(ExifInterface.TAG_IMAGE_LENGTH)}")
+                    e.latLong?.let { f("GPS", "%.5f, %.5f".format(it[0], it[1])) }
                     add("Software", ExifInterface.TAG_SOFTWARE)
                 }
             }
         }
-        db.recent(2000).firstOrNull { it.destUri == m.uri.toString() }?.let { r ->
-            rows += "Transferred from" to "${r.cameraModel} (${r.origin.name.lowercase().replace('_', ' ')})"
-            r.sha256?.let { rows += "SHA-256" to it.take(16) + "…" }
-            if (r.reducedPostview) rows += "Note" to "Reduced postview (camera did not provide the original)"
-            if (r.preview) rows += "Note" to "Optimized preview copy"
+        db.findByUri(m.uri.toString())?.let { r ->
+            rows += MetaRow("Received from", "${r.cameraModel} (${r.origin.name.lowercase().replace('_', ' ')})", MetaSource.TRANSFER)
+            if (r.name != m.name) rows += MetaRow("Name on camera", r.name, MetaSource.TRANSFER)
+            r.sha256?.let { rows += MetaRow("SHA-256 at transfer", it.take(16) + "…", MetaSource.TRANSFER) }
+            if (r.reducedPostview) rows += MetaRow("Note", "Reduced postview (camera did not provide the original)", MetaSource.TRANSFER)
+            if (r.preview) rows += MetaRow("Note", "Optimized preview copy", MetaSource.TRANSFER)
         }
         MediaDetails(rows)
     }
+
+    // ---------------------------------------------------------------- rename (Phase 12)
+
+    /**
+     * Renames a file in place, keeping its extension and its bytes (metadata untouched). Refuses
+     * names that already exist in the same place instead of overwriting or silently numbering.
+     */
+    suspend fun rename(m: LocalMedia, newBase: String): RenameResult = withContext(Dispatchers.IO) {
+        val ext = m.name.substringAfterLast('.', "")
+        val base = newBase.trim().removeSuffix(".$ext")
+        validateName(base)?.let { return@withContext RenameResult.Invalid(it) }
+        val name = if (ext.isEmpty()) base else "$base.$ext"
+        if (name == m.name) return@withContext RenameResult.Done(m)
+        val renamed: LocalMedia = when (m.location) {
+            MediaLocation.PRIVATE -> {
+                val dir = app.scai.core.transfer.MediaWriter.privateDir(context)
+                val src = File(dir, m.name); val dst = File(dir, name)
+                if (dst.exists()) return@withContext RenameResult.Invalid("A file named $name already exists")
+                if (!src.exists()) return@withContext RenameResult.Failed("The file no longer exists")
+                if (!src.renameTo(dst)) return@withContext RenameResult.Failed("Android refused the rename")
+                m.copy(uri = FileProvider.getUriForFile(context, "${context.packageName}.files", dst), name = name)
+            }
+            MediaLocation.FOLDER -> {
+                val doc = DocumentFile.fromSingleUri(context, m.uri) ?: return@withContext RenameResult.Failed("The file is no longer available")
+                val parent = settings.current.transfer.folderUri?.let { DocumentFile.fromTreeUri(context, it.toUri()) }
+                if (parent?.findFile(name) != null) return@withContext RenameResult.Invalid("A file named $name already exists")
+                val newUri = runCatching { android.provider.DocumentsContract.renameDocument(resolver, doc.uri, name) }.getOrNull()
+                    ?: return@withContext RenameResult.Failed("The folder's storage provider refused the rename")
+                m.copy(uri = newUri, name = name)
+            }
+            MediaLocation.GALLERY -> {
+                if (existsInGallery(m, name)) return@withContext RenameResult.Invalid("A file named $name already exists")
+                try {
+                    val n = resolver.update(m.uri, android.content.ContentValues().apply { put(MediaStore.MediaColumns.DISPLAY_NAME, name) }, null, null)
+                    if (n <= 0) return@withContext RenameResult.Failed("Android did not rename the file")
+                } catch (e: SecurityException) {
+                    if (Build.VERSION.SDK_INT >= 30) return@withContext RenameResult.NeedsPermission(MediaStore.createWriteRequest(resolver, listOf(m.uri)))
+                    return@withContext RenameResult.Failed("This file belongs to another app and cannot be renamed by SCAI")
+                }
+                m.copy(name = name)
+            }
+        }
+        db.renameUri(m.key, renamed.key, name)
+        _items.value = _items.value.map { if (it.key == m.key) renamed else it }
+        _favorites.value = db.favorites(); _albums.value = db.albums()
+        RenameResult.Done(renamed)
+    }
+
+    private fun existsInGallery(m: LocalMedia, name: String): Boolean = runCatching {
+        val col = m.uri.toString().substringBeforeLast('/').toUri()
+        resolver.query(col, arrayOf(MediaStore.MediaColumns._ID), "${MediaStore.MediaColumns.DISPLAY_NAME}=? AND ${MediaStore.MediaColumns.RELATIVE_PATH}=?",
+            arrayOf(name, m.folder), null)?.use { it.count > 0 } ?: false
+    }.getOrDefault(false)
+
+    // ---------------------------------------------------------------- storage (Phase 12)
+
+    fun storageReport(): StorageReport {
+        val stat = runCatching { StatFs(context.getExternalFilesDir(null)?.path ?: context.filesDir.path) }.getOrNull()
+        val items = _items.value
+        val byFormat = items.groupBy { MediaFormat.of(it.name, it.mime).label }
+            .map { (k, v) -> Triple(k, v.size, v.sumOf { it.size }) }.sortedByDescending { it.third }
+        val byLocation = items.groupBy { it.location.name }
+            .map { (k, v) -> Triple(k, v.size, v.sumOf { it.size }) }.sortedByDescending { it.third }
+        val transferDir = File(context.cacheDir, "transfer")
+        val all = dirSize(context.cacheDir)
+        val temp = dirSize(transferDir)
+        return StorageReport(stat?.availableBytes ?: -1, stat?.totalBytes ?: -1, items.sumOf { it.size }, items.size, byFormat, byLocation,
+            thumbs.size().toLong(), thumbs.maxSize().toLong(), all - temp, temp)
+    }
+
+    /**
+     * Clears SCAI's caches only: the in-memory thumbnail cache and files in the app's cache folder,
+     * except the transfer folder (files of transfers that may still be running). Never touches the
+     * library, the Gallery, the chosen folder, LUTs, presets or settings. Returns bytes freed on disk.
+     */
+    fun clearCaches(): Long {
+        thumbs.evictAll()
+        val keep = File(context.cacheDir, "transfer").canonicalFile
+        var freed = 0L
+        context.cacheDir.listFiles().orEmpty().forEach { f ->
+            if (f.canonicalFile == keep) return@forEach
+            val size = dirSize(f)
+            if (f.deleteRecursively()) freed += size
+        }
+        return freed
+    }
+
+    private fun dirSize(f: File): Long = if (!f.exists()) 0 else if (f.isFile) f.length() else f.walkTopDown().filter { it.isFile }.sumOf { it.length() }
 
     fun setFavorite(m: Collection<LocalMedia>, fav: Boolean) {
         m.forEach { db.setFavorite(it.key, fav) }
@@ -329,6 +496,35 @@ class LocalMediaRepository(
     }
 
     companion object {
+        private val ILLEGAL = Regex("[/\\\\:*?\"<>|\\u0000-\\u001F]")
+        const val MAX_NAME = 120
+
+        /** Null when [base] is usable as a file name on every SCAI destination; otherwise why not. */
+        fun validateName(base: String): String? = when {
+            base.isBlank() -> "Enter a name"
+            base.startsWith(".") -> "The name cannot start with a dot"
+            base.length > MAX_NAME -> "The name is too long (at most $MAX_NAME characters)"
+            ILLEGAL.containsMatchIn(base) -> "The name cannot contain / \\ : * ? \" < > |"
+            base.endsWith(".part") -> "The name cannot end with .part"
+            else -> null
+        }
+
+        fun videoCodecName(mime: String): String = when (mime) {
+            "video/avc" -> "H.264 / AVC"
+            "video/hevc" -> "H.265 / HEVC"
+            "video/av01" -> "AV1"
+            "video/x-vnd.on2.vp9" -> "VP9"
+            "video/mp4v-es" -> "MPEG-4 Part 2"
+            "video/mpeg2" -> "MPEG-2"
+            else -> mime
+        }
+
+        private fun rational(v: String): Double? = v.split('/').let { p ->
+            if (p.size == 2) p[0].toDoubleOrNull()?.let { n -> p[1].toDoubleOrNull()?.takeIf { it != 0.0 }?.let { n / it } } else v.toDoubleOrNull()
+        }
+
+        fun exposureBias(v: String): String = rational(v)?.let { "%+.1f EV".format(it) } ?: "$v EV"
+
         /** SQL LIKE pattern and regex for `yyyy-MM-dd` date subfolders. */
         const val DATE_DIR_PATTERN = "____-__-__"
         val DATE_DIR = Regex("\\d{4}-\\d{2}-\\d{2}")

@@ -7,6 +7,7 @@ import app.scai.core.camera.TransferOrigin
 import app.scai.core.error.ErrorReporter
 import app.scai.core.media.LocalMedia
 import app.scai.core.media.LocalMediaRepository
+import app.scai.core.media.RenameResult
 import app.scai.core.transfer.TransferManager
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
@@ -96,6 +97,23 @@ class MediaController(
     }
 
     suspend fun thumbnail(uri: android.net.Uri, kind: app.scai.core.camera.MediaKind?) = library.thumbnail(uri, kind)
+
+    /** Phase 12: renames one library file in place (extension and bytes kept). */
+    fun rename(m: LocalMedia, newBase: String, onResult: (RenameResult) -> Unit): Job = scope.launch {
+        errors.guard("Rename") { onResult(library.rename(m, newBase)) }
+    }
+
+    fun storageReport() = library.storageReport().copy(cardThumbBytes = thumbCache.size().toLong())
+
+    /**
+     * Phase 12: clears thumbnail caches (phone and camera card) and SCAI's cache folder, keeping the
+     * transfer folder. User media, LUTs, presets and settings are never touched. Reports bytes freed on disk.
+     */
+    fun clearCaches(onResult: (Long) -> Unit): Job = scope.launch {
+        val freed = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { library.clearCaches() }
+        thumbCache.evictAll()
+        onResult(freed)
+    }
 
     fun deleteMedia(items: Collection<LocalMedia>, onConfirmNeeded: (PendingIntent) -> Unit): Job = scope.launch {
         errors.guard("Delete") { library.delete(items)?.let(onConfirmNeeded) }

@@ -5,6 +5,7 @@ import android.content.Context
 import android.database.Cursor
 import android.database.sqlite.SQLiteDatabase
 import android.database.sqlite.SQLiteOpenHelper
+import androidx.core.database.sqlite.transaction
 import app.scai.core.camera.MediaKind
 import app.scai.core.camera.TransferOrigin
 
@@ -191,6 +192,30 @@ class TransferDatabase(context: Context) : SQLiteOpenHelper(context, "scai_libra
 
     @Synchronized fun removeFromAlbum(albumId: Long, uris: Collection<String>) {
         uris.forEach { writableDatabase.delete("album_items", "album_id=? AND uri=?", arrayOf(albumId.toString(), it)) }
+    }
+
+    /** Phase 12: camera model per saved destination URI (files SCAI received from a camera). */
+    @Synchronized fun savedModelsByUri(): Map<String, String> =
+        readableDatabase.rawQuery("SELECT dest_uri, camera_model FROM transfers WHERE state='SAVED' AND dest_uri IS NOT NULL ORDER BY id", null).use { c ->
+            buildMap { while (c.moveToNext()) put(c.getString(0), c.getString(1) ?: "") }
+        }
+
+    /** Phase 12: the transfer record of a saved file, by its destination URI (latest first). */
+    @Synchronized fun findByUri(uri: String): TransferRecord? =
+        readableDatabase.query("transfers", null, "dest_uri=? AND state='SAVED'", arrayOf(uri), null, null, "id DESC", "1").use { c ->
+            if (c.moveToNext()) read(c) else null
+        }
+
+    /** Phase 12 rename: favourites, albums and the transfer record follow the file to its new URI. */
+    @Synchronized fun renameUri(old: String, new: String, newName: String) {
+        if (old == new) {
+            writableDatabase.execSQL("UPDATE transfers SET saved_name=? WHERE dest_uri=?", arrayOf(newName, old)); return
+        }
+        writableDatabase.transaction {
+            execSQL("UPDATE OR REPLACE favorites SET uri=? WHERE uri=?", arrayOf(new, old))
+            execSQL("UPDATE OR REPLACE album_items SET uri=? WHERE uri=?", arrayOf(new, old))
+            execSQL("UPDATE transfers SET dest_uri=?, saved_name=? WHERE dest_uri=?", arrayOf(new, newName, old))
+        }
     }
 
     @Synchronized fun forgetUris(uris: Collection<String>) {

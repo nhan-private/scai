@@ -140,6 +140,12 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         onDone()
     }
     fun deleteMedia(items: Collection<LocalMedia>, onConfirmNeeded: (android.app.PendingIntent) -> Unit) = media.deleteMedia(items, onConfirmNeeded)
+    fun renameMedia(m: LocalMedia, newBase: String, onResult: (app.scai.core.media.RenameResult) -> Unit) = media.rename(m, newBase, onResult)
+    fun storageReport() = media.storageReport()
+    fun clearCaches(onDone: () -> Unit = {}) = media.clearCaches { freed ->
+        toast(if (freed > 0) "Cache cleared · %s freed".format(app.scai.core.media.LocalMediaRepository.formatBytes(freed)) else "Cache cleared")
+        onDone()
+    }
 
     // ------------------------------------------------------------ monitoring
     fun importLut(uri: Uri) = graph.monitoring.importLut(uri)
