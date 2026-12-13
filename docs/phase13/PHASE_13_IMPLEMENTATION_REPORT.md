@@ -16,7 +16,7 @@ phone (**HW: NOT VERIFIED**).
 | D-2 (P12-K6) | `LocalMediaRepository.rawPreview()` applies EXIF orientation (all 8 values) to the embedded preview. It is used by both the thumbnails and the full viewer. | `core/media/LocalMediaRepository.kt`, `ui/screens/LibraryScreen.kt` |
 | D-3 (P12-K11) | AutoMirrored `Sort` and `RotateRight` icons | `ui/screens/LibraryScreen.kt` |
 | E1 | 0.6.0-beta (versionCode 8); release-notes entry | `app/build.gradle.kts`, `RELEASE_NOTES.md` |
-| Translation | 12 new Vietnamese strings | `ui/Vi.kt` |
+| Translation | 11 new Vietnamese strings | `ui/Vi.kt` |
 
 ## 2. Tests added or changed
 
