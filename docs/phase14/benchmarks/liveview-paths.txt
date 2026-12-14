@@ -1,0 +1,32 @@
+CROSS-PATH LIVE VIEW COMPONENT MEASUREMENTS (SCAI code; no camera; host JVM)
+Link bandwidths and camera delays are INPUTS. Nothing here is a measurement of any Sony body or of a phone.
+
+A  Shared downstream pipeline (MonitorPipeline: BitmapFactory decode + analysis), source as fast as accepted
+    640x424   none      max  677.2 fps | decode   1.0 ms  analysis   0.0 ms | bitmap allocations 3
+    640x424   DEFAULT   max  454.6 fps | decode   1.7 ms  analysis   0.7 ms | bitmap allocations 6
+    640x424   all tools max  172.0 fps | decode   1.2 ms  analysis   3.3 ms | bitmap allocations 12
+   1024x680   none      max  211.9 fps | decode   5.3 ms  analysis   0.0 ms | bitmap allocations 3
+   1024x680   DEFAULT   max  186.4 fps | decode   4.1 ms  analysis   1.8 ms | bitmap allocations 6
+   1024x680   all tools max   68.2 fps | decode   4.3 ms  analysis  13.5 ms | bitmap allocations 12
+   1920x1080  none      max  113.7 fps | decode   7.9 ms  analysis   0.0 ms | bitmap allocations 3
+   1920x1080  DEFAULT   max   65.5 fps | decode   8.7 ms  analysis   4.5 ms | bitmap allocations 6
+   1920x1080  all tools max   44.0 fps | decode   9.9 ms  analysis  10.9 ms | bitmap allocations 12
+
+B  USB PTP transport + session, per-frame software cost and link-model ceiling (no camera latency)
+   frame sizes: 1024x680 = 119131 B, 1920x1080 = 345053 B, 3840x2160 = 1355099 B
+   packet  512, unlimited link, 1024x680: 6171 fps  (0.16 ms per frame)
+   packet 1024, unlimited link, 1024x680: 6010 fps  (0.17 ms per frame)
+   USB 2.0 high-speed, 35 MB/s assumed    1024x680   233 fps  (4.30 ms per frame)
+   USB 2.0 high-speed, 35 MB/s assumed    1920x1080  91 fps  (11.00 ms per frame)
+   USB 2.0 high-speed, 35 MB/s assumed    3840x2160  24 fps  (42.29 ms per frame)
+   Wi-Fi PTP/IP-class, 5 MB/s assumed     1024x680   40 fps  (24.83 ms per frame)
+   Wi-Fi PTP/IP-class, 5 MB/s assumed     1920x1080  14 fps  (70.12 ms per frame)
+   Wi-Fi PTP/IP-class, 5 MB/s assumed     3840x2160  4 fps  (274.36 ms per frame)
+   Wi-Fi PTP/IP-class, 2 MB/s assumed     1024x680   16 fps  (60.71 ms per frame)
+   Wi-Fi PTP/IP-class, 2 MB/s assumed     1920x1080  6 fps  (173.66 ms per frame)
+   Wi-Fi PTP/IP-class, 2 MB/s assumed     3840x2160  1 fps  (680.75 ms per frame)
+
+C  Remote API (Wi-Fi HTTP) live-view stream parser over a real TCP socket, 1024x680 frames
+   pushed as fast as possible : 6081 fps  724.5 MB/s
+   camera paces at 33 ms      : 30 fps  3.6 MB/s
+   camera paces at 100 ms     : 10 fps  1.2 MB/s
