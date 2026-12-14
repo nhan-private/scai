@@ -375,10 +375,15 @@ object PeakingTool {
         val gx = luma[i + 1] - luma[i - 1]
         val gy = luma[i + w] - luma[i - w]
         val gd = (abs(luma[i + w + 1] - luma[i - w - 1]) + abs(luma[i + w - 1] - luma[i - w + 1])) shr 1
-        return maxOf(abs(gx), abs(gy), gd) > thr
+        return Math.max(Math.max(abs(gx), abs(gy)), gd) > thr
     }
 
-    private fun abs(v: Int) = if (v < 0) -v else v
+    /**
+     * Branch-free |v| (Phase 14). The sign of a luma difference is data-dependent and unpredictable, and a
+     * branching abs made the edge test's speed depend on what the JIT had seen before: 2 ms on one
+     * thread when measured alone, 9–27 ms after other tests had run in the same JVM (host). Same result.
+     */
+    private fun abs(v: Int): Int { val m = v shr 31; return (v xor m) - m }
 }
 
 /**
