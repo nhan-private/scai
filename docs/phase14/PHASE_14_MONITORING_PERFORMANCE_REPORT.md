@@ -51,8 +51,8 @@ table supersedes them for comparisons.
 | Scopes on the frame thread | none: only a 0.12 ms copy hands the frame to the scope worker |
 | Scope worker, all scopes (parade + vectorscope + histograms + meter) | 4.7–6.3 ms per analysed frame, 0 skipped at 30 fps (SIM soak) |
 | LUT 33³ on 960 × 638, one thread / two bands | 15.0–15.5 ms / about 8 ms |
-| LUT + sharpening (T2) | 26.3 → 22.6 ms after Phase 14 |
-| Everything + LUT (P9) | 35.4 → 33.1 ms; max 25 → 30 fps. **Still at the limit** |
+| LUT + sharpening (T2) | 26.3 → 24.0 ms (final, within noise of a −9 % gain) |
+| Everything + LUT (P9) | 35.4 → 28.2 ms; max 25 → 32 fps; keeps 30 fps. **Still near the limit** |
 
 ## 4. Phase 14 optimization of the combined pipeline
 
@@ -60,7 +60,7 @@ When a tone view or LUT is on and sharpening is on, the frame used to be written
 back, sharpened and written into another bitmap. The first write was never shown. Now sharpening reads
 the frame buffer directly and the unused write is skipped; the same happens when the frame is processed
 at full width with any tool on. Results in the [optimization report](PHASE_14_PERFORMANCE_OPTIMIZATION_REPORT.md):
-T1 −22 %, H1 −21 % (runs do not overlap), T2 −14 %.
+final code: T1 −27 %, H1 −27 % (runs do not overlap), P9 −20 % (slight overlap), T2 −9 %.
 
 Accuracy is unchanged by construction and by test: `Phase14PipelineEquivalenceTest` compares the shown
 picture with decode → tone / LUT → sharpen computed separately, for 7 JPEG and 4 UVC configurations

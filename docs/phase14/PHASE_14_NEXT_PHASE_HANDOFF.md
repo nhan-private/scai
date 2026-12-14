@@ -7,7 +7,8 @@ the user's approval.
 
 * App 0.6.1-beta (versionCode 9), signed with the same certificate as before (updates in place).
 * Live view: sharpening with a tone view, LUT or full-width processing no longer reads pixels back from
-  a bitmap (−14 to −22 % frame time on the host in those cases; pixel-identical).
+  a bitmap; with the peaking change, frame time on the host fell 20–27 % in the heavy combinations
+  (T1, H1, P9; pixel-identical).
 * Focus peaking: branch-free edge test; its host speed no longer depends on the JIT's history
   (9–12 ms → 2–4.5 ms after other code ran in the same JVM; same output).
 * Diagnostics export: new device health block (battery, temperature, thermal status, app CPU, memory,

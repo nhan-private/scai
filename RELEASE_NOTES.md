@@ -5,8 +5,8 @@ Reports: `docs/phase14/`.
 
 * **Live view with sharpening:** the picture is no longer read back from a bitmap before sharpening,
   and a log/LUT view that sharpening replaces is no longer filled first. Same pixels on screen (tested);
-  in the build-computer benchmark, S-Log3 view + sharpening went from 18.0 to 14.0 ms per frame and
-  "everything on" from 28.6 to 22.6 ms (medians of 5 runs; a phone will differ).
+  in the build-computer benchmark (with the peaking change below), S-Log3 view + sharpening went from 18.0 to 13.2 ms per frame,
+  "everything on" from 28.6 to 20.9 ms and "everything + LUT" from 35.4 to 28.2 ms (medians of 5 runs; a phone will differ).
 * **Focus peaking:** the edge test no longer branches on the sign of each difference. Same marks; on
   the build computer its speed stopped depending on what the JIT had seen before (9–12 ms → 2–4.5 ms
   per frame in that case).

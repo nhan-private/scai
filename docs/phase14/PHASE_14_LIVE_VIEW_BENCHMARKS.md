@@ -48,6 +48,20 @@ Source 1024 × 680 JPEG, paced at 33 ms (30 fps) and unpaced ("max").
 | H1 everything | 29.7 → 30.0 | 30.1 / 61.3 | **22.1 / 28.3** | **28.6 → 22.6** | 35.0 → 40.0 |
 | P9 everything + LUT | 28.3 → 29.0 | 47.0 / 65.9 | 43.6 / 66.1 | 35.4 → 33.1 | 25.0 → 30.0 |
 
+Final code (sharpening fix + branch-free peaking), measured after the final build, median of 5
+([raw](benchmarks/pipeline-final-median5.txt)):
+
+| Scenario | fps | latency p50 / p95 | proc | max fps |
+|---|---|---|---|---|
+| B0 no tools | 30.0 | 3.3 / 4.9 | 3.3 | 345 |
+| S2 peaking | 30.0 | 9.7 / 13.0 | 9.6 | 96 |
+| S12 sharpening | 30.0 | 9.8 / 13.1 | 10.0 | 90 |
+| T1 S-Log3 + sharpening | 30.0 | 12.8 / 17.8 | 13.2 | 69 |
+| T2 LUT + sharpening | 30.0 | 23.7 / 33.9 | 24.0 | 50 |
+| T3 peaking + zebra + sharpening | 30.0 | 16.0 / 20.1 | 16.3 | 59 |
+| H1 everything | 30.0 | 20.7 / 25.5 | 20.9 | 44 |
+| P9 everything + LUT | 30.0 | 28.0 / 36.9 | 28.2 | 32 |
+
 Differences under about 10 % are inside the run-to-run spread on this host (B0, S2, S12, T3, P9 —
 the change does not run in B0, S2 and S12 at all). The single-run Phase 09 table measured alone today
 is in [`benchmarks/monitoring-tools-phase09-scenarios-isolated.txt`](benchmarks/monitoring-tools-phase09-scenarios-isolated.txt).

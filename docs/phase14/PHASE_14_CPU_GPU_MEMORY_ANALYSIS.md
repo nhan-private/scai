@@ -80,7 +80,7 @@ images; they are needed for display.
 | T1 S-Log3 + sharpening | 68 % | 56 % |
 | T2 LUT + sharpening | 117 % | 104 % |
 | H1 everything | 140 % | 119 % |
-| P9 everything + LUT | 168 % | 169 % |
+| P9 everything + LUT | 168 % | 169 % (158 % with the final code) |
 
 ## 5. Memory, allocations and GC
 

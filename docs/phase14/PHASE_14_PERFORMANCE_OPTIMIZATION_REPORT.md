@@ -59,19 +59,23 @@ New tests and benchmarks (test sources only): `ToolKernelBenchmark`, `Monitoring
 
 ## Before and after (HOST-BENCH, median of 5 interleaved runs, processing time per frame on the frame thread)
 
-| Scenario | Before | After | Change | Max fps before → after |
-|---|---|---|---|---|
-| B0 no tools | 3.1 ms | 3.4 ms | none (not touched; noise) | 322 → 323 |
-| S2 focus peaking | 9.5 ms | 9.4 ms | none (not touched) | 101 → 84 (noise) |
-| S12 sharpening only | 11.0 ms | 10.8 ms | none (not touched: no analysis, no transform) | 86 → 82 |
-| **T1 S-Log3 view + sharpening** | **18.0 ms** | **14.0 ms** | **−22 %**, runs do not overlap (17.1–19.4 vs 12.9–14.6) | 52.5 → 70.3 |
-| **T2 LUT + sharpening** | 26.3 ms | 22.6 ms | −14 %, runs overlap | 34.4 → 42.5 |
-| T3 peaking + zebra + sharpening | 17.3 ms | 16.3 ms | −6 %, within noise | 54.5 → 58.9 |
-| **H1 everything (Phase 09)** | **28.6 ms** (p95 latency 61.3 ms) | **22.6 ms** (p95 latency 28.3 ms) | **−21 %**, runs do not overlap (25.6–32.9 vs 19.0–23.5) | 35.0 → 40.0 |
-| P9 everything + LUT (Phase 10) | 35.4 ms | 33.1 ms | −6 %, within noise; still saturated | 25.0 → 30.0 |
+"After sharpening fix" = commit `d238970`; "final" = also the peaking change (`d0d94d7`), measured after
+the final build.
+
+| Scenario | Before | After sharpening fix | Final | Change before → final | Max fps before → final |
+|---|---|---|---|---|---|
+| B0 no tools | 3.1 ms | 3.4 ms | 3.3 ms | none (not touched; noise) | 322 → 345 |
+| S2 focus peaking | 9.5 ms | 9.4 ms | 9.6 ms | none in a fresh JVM (the peaking change matters after other code has run, see CPU analysis) | 101 → 96 |
+| S12 sharpening only | 11.0 ms | 10.8 ms | 10.0 ms | within noise (not touched) | 86 → 90 |
+| **T1 S-Log3 view + sharpening** | **18.0 ms** | 14.0 ms | **13.2 ms** | **−27 %**; runs do not overlap (17.1–19.4 vs 12.9–14.5) | 52.5 → 69.4 |
+| T2 LUT + sharpening | 26.3 ms | 22.6 ms | 24.0 ms | −9 %; runs overlap (23.4–31.2 vs 19.1–25.2) | 34.4 → 49.5 |
+| T3 peaking + zebra + sharpening | 17.3 ms | 16.3 ms | 16.3 ms | −6 %, within noise | 54.5 → 59.0 |
+| **H1 everything (Phase 09)** | **28.6 ms**, latency p95 61.3 ms | 22.6 ms | **20.9 ms**, latency p95 25.5 ms | **−27 %**; runs do not overlap (25.6–32.9 vs 20.4–22.6) | 35.0 → 44.0 |
+| **P9 everything + LUT (Phase 10)** | **35.4 ms**, latency p50 / p95 47.0 / 65.9 ms, 28.3 fps shown | 33.1 ms | **28.2 ms**, latency p50 / p95 28.0 / 36.9 ms, 30.0 fps shown | **−20 %**; runs overlap slightly (31.4–38.0 vs 26.7–33.5) | 25.0 → 32.4 |
 
 Raw tables: [`benchmarks/pipeline-before-median5.txt`](benchmarks/pipeline-before-median5.txt),
-[`benchmarks/pipeline-after-median5.txt`](benchmarks/pipeline-after-median5.txt).
+[`benchmarks/pipeline-after-median5.txt`](benchmarks/pipeline-after-median5.txt),
+[`benchmarks/pipeline-final-median5.txt`](benchmarks/pipeline-final-median5.txt).
 
 These are host numbers. On a phone the same two bitmap transfers are also removed, so the direction
 of the change carries over (CODE), but **the size of the gain on a phone is NOT VERIFIED**.
@@ -90,8 +94,9 @@ of the change carries over (CODE), but **the size of the gain on a phone is NOT 
 
 ## Remaining limits
 
-* **P9 (everything + LUT) is still at the limit on the host** (max about 30 fps, p95 latency about 66 ms);
-  on a phone it will very likely fall below the camera's frame rate (EST). GPU sharpening and LUT are the
+* **P9 (everything + LUT) is still near the limit on the host**: it now keeps up with a 30 fps source
+  (max 32.4 fps, latency p95 36.9 ms), with little margin. On a phone it will very likely fall below the
+  camera's frame rate (EST). GPU sharpening and LUT are the
   next step; see the handoff.
 * **The user's ~4 fps** is still unexplained on hardware. Phase 06 removed the one exact-4-fps mechanism
   found in the code; the FX30 export decides the rest.

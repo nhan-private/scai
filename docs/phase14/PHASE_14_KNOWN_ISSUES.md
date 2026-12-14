@@ -6,7 +6,7 @@ Severity: Critical / High / Medium / Low. **No Critical issue is open.**
 
 | ID | Severity | Issue | Handling |
 |---|---|---|---|
-| P14-K1 | Medium | "Everything + LUT" (P9) is still at the limit on the 4-core host: max about 30 fps, latency p95 about 66 ms. On a phone it will very likely fall below 30 fps (EST, NOT VERIFIED) | Shown fps and drop ratio tell the user; GPU sharpening / LUT is the planned remedy (handoff) |
+| P14-K1 | Medium | "Everything + LUT" (P9) is still near the limit on the 4-core host: it keeps 30 fps, but max 32.4 fps and latency p95 36.9 ms (was 25 fps max, 65.9 ms). On a phone it will very likely fall below 30 fps (EST, NOT VERIFIED) | Shown fps and drop ratio tell the user; GPU sharpening / LUT is the planned remedy (handoff) |
 | P14-K2 | Low | The monitoring numbers in the Phase 09–13 reports were measured in the full build and are inflated (peaking 30.6 ms reported vs 9.1 ms alone), partly by build load and partly by the peaking JIT sensitivity fixed in D19 | Superseded by the Phase 14 tables; earlier reports left as written |
 | P14-K8 | Low (unverified) | Whether ART on a phone showed the same peaking slowdown as HotSpot is unknown | The branch-free form is kept either way; phone timing in the hardware session |
 | P14-K3 | Low | Host benchmark spread between runs is ±10–30 %; changes below about 10 % cannot be told apart | Interleaved medians of 5 for every claim; smaller differences are reported as noise |
