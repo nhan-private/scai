@@ -240,14 +240,21 @@ class MonitorPipeline(
     /**
      * Display sharpening (Phase 09): a sharpened copy of [img] in a pooled bitmap, or [img] itself when
      * sharpening is off. Runs after the tools have read their pixels, so it never changes a measurement.
+     *
+     * [known] (Phase 14): an array that already holds exactly the pixels [img] shows (w × h, row stride w),
+     * so they need not be read back from the bitmap. With [known] set, [img] itself may be unfilled: only
+     * its size is used.
      */
-    private fun sharpened(img: Bitmap?, s: MonitorSettings): Bitmap? {
+    private fun sharpened(img: Bitmap?, s: MonitorSettings, known: IntArray? = null): Bitmap? {
         if (img == null || s.sharpen <= 0f) return img
         val t0 = System.nanoTime()
         val w = img.width; val h = img.height; val n = w * h
-        if (sharpIn.size < n) { sharpIn = IntArray(n); sharpOut = IntArray(n) }
-        val src = sharpIn; val dst = sharpOut
-        img.getPixels(src, 0, w, 0, 0, w, h)
+        if (sharpOut.size < n) sharpOut = IntArray(n)
+        val dst = sharpOut
+        val src = if (known != null && known.size >= n) known else {
+            if (sharpIn.size < n) sharpIn = IntArray(n)
+            sharpIn.also { img.getPixels(it, 0, w, 0, 0, w, h) }
+        }
         val ex = helper
         if (ex != null && h >= FrameAnalyzer.MIN_PARALLEL_ROWS) {
             val mid = h / 2
@@ -309,8 +316,12 @@ class MonitorPipeline(
         val signalFirst = s.scopesSource == ScopesSource.Signal
         val early = if (signalFirst) analyse(pw, ph, s) else null
         val transformed = transform(px, pw * ph, s, lut)
-        if (transformed) small.setPixels(px, 0, pw, 0, 0, pw, ph)
-        finish(if (transformed) small else full, pw, ph, s, full.width, full.height, t0, t1, early, if (transformed) full else null)
+        // Phase 14: px now holds exactly the pixels of the image to show when the frame was transformed
+        // (into the processing-size image) or read at full width. Sharpening then reads px instead of
+        // reading the bitmap back, and a transformed image that sharpening replaces is not filled at all.
+        val shownPx = if (transformed || pw == full.width) px else null
+        if (transformed && !(s.sharpen > 0f)) small.setPixels(px, 0, pw, 0, 0, pw, ph)
+        finish(if (transformed) small else full, pw, ph, s, full.width, full.height, t0, t1, early, if (transformed) full else null, shownPx)
     }
 
     private fun processArgb(f: ArgbFrame) {
@@ -329,8 +340,9 @@ class MonitorPipeline(
         val transformed = transform(px, n, s, lut)
         // UVC: the TextureView shows the untouched picture; we only provide a display image when
         // the user asked for a transformed view (LUT / log conversion).
-        val img = if (transformed) smallPool.next(f.width, f.height).also { it.setPixels(px, 0, f.width, 0, 0, f.width, f.height) } else null
-        finish(img, f.width, f.height, s, f.sourceWidth, f.sourceHeight, t0, t0, early)
+        // Phase 14: when sharpening follows, it reads px directly and the unsharpened image is never shown.
+        val img = if (transformed) smallPool.next(f.width, f.height).also { if (!(s.sharpen > 0f)) it.setPixels(px, 0, f.width, 0, 0, f.width, f.height) } else null
+        finish(img, f.width, f.height, s, f.sourceWidth, f.sourceHeight, t0, t0, early, shownPx = if (transformed) px else null)
     }
 
     private fun transform(p: IntArray, n: Int, s: MonitorSettings, lut: Lut?): Boolean {
@@ -373,9 +385,11 @@ class MonitorPipeline(
         return Analysis(if (scopesWanted) latestScopes else null, overlayBmp, falseBmp)
     }
 
-    private fun finish(image: Bitmap?, w: Int, h: Int, s: MonitorSettings, srcW: Int, srcH: Int, t0: Long, t1: Long, early: Analysis? = null, original: Bitmap? = null) {
+    private fun finish(image: Bitmap?, w: Int, h: Int, s: MonitorSettings, srcW: Int, srcH: Int, t0: Long, t1: Long, early: Analysis? = null,
+                       original: Bitmap? = null, shownPx: IntArray? = null) {
         val a = early ?: analyse(w, h, s)
-        val shown = sharpened(image, s)
+        // shownPx is w × h; it matches the image only when the image has that size too.
+        val shown = sharpened(image, s, shownPx?.takeIf { image != null && image.width == w && image.height == h })
         val t2 = System.nanoTime()
         publish(MonitorFrame(shown, a.falseColor, a.overlay, a.scopes, srcW, srcH, ++seq, (t1 - t0) / 1e6f, (t2 - t1) / 1e6f, currentFocus, currentReceived, original))
     }

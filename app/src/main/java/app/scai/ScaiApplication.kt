@@ -60,7 +60,8 @@ class AppGraph(val context: Context) {
 
     // Feature modules
     val camera = CameraStateStore(connection.state, connection.session, scope)
-    val liveView = LiveViewController(camera, pipeline, videoSource, settings, errors, scope)
+    val deviceHealth = app.scai.core.diag.DeviceHealthTracker(context)
+    val liveView = LiveViewController(camera, pipeline, videoSource, settings, errors, scope, deviceHealth)
     val video = VideoController(camera, errors, scope)
     val shooting = ShootingController(camera, settings, errors, scope, video)
     val controls = CameraControlsController(camera, errors, scope)
@@ -96,6 +97,8 @@ class AppGraph(val context: Context) {
         }
         appendLine(presets.report())
         append(telemetry().toKeyValue())
+        // Phase 14: phone battery, temperature, thermal status, app CPU and memory since live view started.
+        runCatching { append(deviceHealth.summary().toKeyValue()) }
     }
 
     /** Structured live-view telemetry (export v2). Measured on the phone; not hardware-verified. */

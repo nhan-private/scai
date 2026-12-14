@@ -101,6 +101,8 @@ class LiveViewController(
     private val settings: SettingsRepository,
     private val errors: ErrorReporter,
     private val scope: CoroutineScope,
+    /** Phase 14: phone battery / thermal / memory samples for the diagnostics export (null in tests). */
+    private val health: app.scai.core.diag.DeviceHealthTracker? = null,
 ) {
     private val _source = MutableStateFlow(MonitorSourceKind.CAMERA)
     val source: StateFlow<MonitorSourceKind> = _source
@@ -192,11 +194,15 @@ class LiveViewController(
         if (monitorJob?.isActive == true) return
         monitorJob = scope.launch {
             var prev = pipeline.counters(); var prevAt = System.nanoTime()
+            // A new monitoring session: battery, temperature and CPU are compared with this moment.
+            health?.let { h -> runCatching { h.reset(); h.track() } }
+            var ticks = 0L
             while (isActive) {
                 delay(SAMPLE_MS)
                 val now = pipeline.counters(); val at = System.nanoTime()
                 sample(prev, now, (at - prevAt) / 1e9f)
                 prev = now; prevAt = at
+                if (++ticks % HEALTH_EVERY == 0L) health?.let { h -> runCatching { h.track() } }
                 if (holders == 0 && _source.value == MonitorSourceKind.CAMERA) break
             }
         }
@@ -264,5 +270,7 @@ class LiveViewController(
         /** Frames a restarted stream must deliver before its failure counter starts over. */
         const val RECOVERED_FRAMES = 10L
         const val SAMPLE_MS = 500L
+        /** Device health is sampled every this many status samples (10 s). */
+        private const val HEALTH_EVERY = 20L
     }
 }

@@ -239,6 +239,47 @@ class MonitoringToolsBenchmark {
         File(dir, "scai-scopes-lut.txt").writeText(out.toString())
     }
 
+    /**
+     * Phase 14: the heavy scenarios, each measured [REPEATS] times in interleaved order (so a slow
+     * spell of the host hits every scenario alike), reported as the median of the repeats. Single-run
+     * numbers of earlier phases moved by up to ×3 when the build ran other tasks at the same time.
+     */
+    @Test fun phase14Report() {
+        val scenarios = listOf(
+            Triple("B0  no tools", base, false),
+            Triple("S2  focus peaking (noise filter on)", base.copy(tools = 4), false),
+            Triple("S12 display sharpening 50 %", base.copy(sharpen = 0.5f), false),
+            Triple("T1  S-Log3 view + sharpening 50 %", base.copy(profile = InputProfile.SLog3, sharpen = 0.5f), false),
+            Triple("T2  LUT 33³ + sharpening 50 %", base.copy(lutEnabled = true, sharpen = 0.5f), true),
+            Triple("T3  peaking + zebra + sharpening 50 %", base.copy(tools = 5, sharpen = 0.5f), false),
+            scenarios.last().let { Triple("H1  everything (Phase 09 H1)", it.second, false) },
+            phase10.last().let { Triple("P9  everything + LUT (Phase 10 P9)", it.second, true) },
+        )
+        line("PHASE 14 PIPELINE BENCHMARK — median of $REPEATS interleaved runs per scenario, host JVM (NOT a phone or camera)")
+        line("Source: in-process 1024×680 JPEG frames. Host: ${Runtime.getRuntime().availableProcessors()} cores. Paced = 33 ms source; max = unpaced.")
+        line()
+        line("%-40s | %6s %6s %6s | %6s %6s | %5s | %7s | %s".format("scenario", "fps", "p50ms", "p95ms", "proc", "p95", "CPU%", "max fps", "proc of each run"))
+        val runs = scenarios.associate { it.first to ArrayList<Pair<Sample, Sample>>() }
+        repeat(REPEATS) {
+            for ((name, m, useLut) in scenarios) {
+                val lut = if (useLut) creativeLut else null
+                val paced = measure(m, 33, 3.0, lut); val max = measure(m, 0, 2.0, lut)
+                assertEquals("$name: no corrupt frames", 0, paced.corrupt + max.corrupt)
+                assertTrue("$name: no bitmap allocation in steady state", paced.bitmapsDuring == 0L)
+                runs.getValue(name) += paced to max
+            }
+        }
+        fun med(l: List<Double>) = l.sorted()[l.size / 2]
+        for ((name, _, _) in scenarios) {
+            val r = runs.getValue(name)
+            line("%-40s | %6.1f %6.1f %6.1f | %6.1f %6.1f | %5.0f | %7.1f | %s".format(name,
+                med(r.map { it.first.fps }), med(r.map { it.first.latP50 }), med(r.map { it.first.latP95 }),
+                med(r.map { it.first.procMean }), med(r.map { it.first.procP95 }), med(r.map { it.first.cpu }), med(r.map { it.second.fps }),
+                r.joinToString(" / ") { "%.1f".format(it.first.procMean) }))
+        }
+        File(File("build/reports").apply { mkdirs() }, "scai-phase14-pipeline.txt").writeText(out.toString())
+    }
+
     /** Fixed costs around the tools, on the frame thread (host Skia, not a phone). */
     @Test fun stageCosts() {
         val full = android.graphics.BitmapFactory.decodeByteArray(frames[0], 0, frames[0].size)
@@ -297,4 +338,7 @@ class MonitoringToolsBenchmark {
             assertTrue("analysis buffers ${pipeline.analysisAllocations}", pipeline.analysisAllocations <= 6)
         } finally { scope.cancel(); pipeline.release() }
     }
+
+    // The full build runs one pass (about 75 s); SCAI_BENCH_REPEATS=5 gives the medians in the Phase 14 report.
+    private companion object { val REPEATS = System.getenv("SCAI_BENCH_REPEATS")?.toIntOrNull()?.coerceIn(1, 9) ?: 1 }
 }

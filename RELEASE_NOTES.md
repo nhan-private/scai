@@ -1,3 +1,16 @@
+# SCAI 0.6.1-beta (versionCode 9) — 2026-12-14
+
+Phase 14 performance work. **Not hardware-verified.** Updates in place over 0.6.0-beta (same signing key).
+Reports: `docs/phase14/`.
+
+* **Live view with sharpening:** the picture is no longer read back from a bitmap before sharpening,
+  and a log/LUT view that sharpening replaces is no longer filled first. Same pixels on screen (tested);
+  in the build-computer benchmark, S-Log3 view + sharpening went from 18.0 to 14.0 ms per frame and
+  "everything on" from 28.6 to 22.6 ms (medians of 5 runs; a phone will differ).
+* **Diagnostics:** a new "device health" block in the export — battery level and drain per hour,
+  battery temperature, Android thermal status and headroom, the app's CPU use, memory, threads and
+  open files since live view started. It lets the FX30 session measure battery and heat.
+
 # SCAI 0.6.0-beta (versionCode 8) — 2026-12-13
 
 Engine work of Phases 05–13. **Not hardware-verified.** Updates in place over 0.5.x (same signing
