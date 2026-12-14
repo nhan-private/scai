@@ -7,6 +7,9 @@ Reports: `docs/phase14/`.
   and a log/LUT view that sharpening replaces is no longer filled first. Same pixels on screen (tested);
   in the build-computer benchmark, S-Log3 view + sharpening went from 18.0 to 14.0 ms per frame and
   "everything on" from 28.6 to 22.6 ms (medians of 5 runs; a phone will differ).
+* **Focus peaking:** the edge test no longer branches on the sign of each difference. Same marks; on
+  the build computer its speed stopped depending on what the JIT had seen before (9–12 ms → 2–4.5 ms
+  per frame in that case).
 * **Diagnostics:** a new "device health" block in the export — battery level and drain per hour,
   battery temperature, Android thermal status and headroom, the app's CPU use, memory, threads and
   open files since live view started. It lets the FX30 session measure battery and heat.

@@ -29,6 +29,23 @@ zebra + peaking + false colour + warning 4.32 / 4.50 ms.
 in the pipeline it is 9.1–9.5 ms, of which decode, pixel read and overlay upload are about 4–5 ms
 (HOST-BENCH). Those reports were measured while the build ran other tasks.
 
+### Sensitivity to JIT history (HOST-BENCH)
+
+The same kernel benchmark run after other tests in the same JVM (raw:
+[`benchmarks/tool-kernels-during-full-build.txt`](benchmarks/tool-kernels-during-full-build.txt)):
+
+| Kernel | Alone | After the analysis tests (no build load), 3 runs | In the full build | After Phase 14 change, after the analysis tests, 3 runs |
+|---|---|---|---|---|
+| Peaking unfiltered | 2.26 ms | 12.21 / 11.61 / 9.34 ms | 9.05 ms | 4.47 / 2.34 / 2.27 ms |
+| Peaking mask | 2.08 ms | 9.52 / 11.89 / 9.51 ms | 26.56 ms | 3.08 / 2.32 / 2.06 ms |
+| Zebra, luma, false colour | 0.2–0.7 ms | 0.2–0.7 ms | 0.2–0.3 ms | unchanged |
+
+Only the peaking edge test slowed down; the other per-pixel kernels did not, so this was not CPU
+contention. Its absolute values branched on the sign of luma differences, which noise makes random;
+the code HotSpot generated depended on what it had profiled earlier. Phase 14 made the absolute value
+branch-free (`(v xor m) − m`, `m = v shr 31`); the output is identical. Whether ART on a phone had the
+same sensitivity is **NOT VERIFIED**; the branch-free form cannot be slower in principle (EST).
+
 ## 2. Where the frame thread spends its time with everything on (HOST-BENCH, sampling profile)
 
 Thread stacks sampled every millisecond for 4 s, H1 scenario, before the change (samples per frame

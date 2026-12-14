@@ -22,10 +22,14 @@ final build was successful (480 tests, 0 failed), and its 8 reports are in `docs
 
 ## What was found
 
-1. **The monitoring numbers reported in Phases 09–13 were inflated by build load.** They came from the
-   full build, in which lint and other tasks ran at the same time. Measured alone, focus peaking costs
-   **9.1 ms** per frame in the pipeline (HOST-BENCH), not the 30.6 ms of the Phase 13 report. Every
-   Phase 14 comparison is therefore measured alone, in interleaved runs, as the median of 5.
+1. **The monitoring numbers reported in Phases 09–13 were inflated, and focus peaking was fragile.** They
+   came from the full build. Measured alone, focus peaking costs **9.1 ms** per frame in the pipeline
+   (HOST-BENCH), not the 30.6 ms of the Phase 13 report. The cause was not only CPU load: in the full
+   build the peaking kernel alone took 26.6 ms while zebra, luma and false colour ran at normal speed.
+   Running only the analysis tests first in the same JVM (no build load) reproduced it: 9.3–12.2 ms vs
+   2.1–2.3 ms alone. The kernel's speed depended on the JIT's history, because its absolute-value
+   branches depend on unpredictable data. Every Phase 14 comparison is therefore measured alone, in
+   interleaved runs, as the median of 5, and the edge test was made branch-free (below).
 2. **No single monitoring kernel is the bottleneck by itself.** Timed alone on one thread
    (HOST-BENCH, 960 × 638): peaking 2.1–2.3 ms, zebra 0.6 ms, false colour 0.2 ms, luma 0.2 ms. The two
    heavy kernels are **display sharpening (6.5–12.5 ms)** and the **3D LUT (15–18 ms)**, both run on two
@@ -46,6 +50,7 @@ final build was successful (480 tests, 0 failed), and its 8 reports are in `docs
 | Change | Files | Evidence |
 |---|---|---|
 | Sharpening reads the pixels it needs from the frame buffer when they are already known (frame transformed, or read at full width) instead of reading them back from the bitmap; a transformed image that sharpening replaces is not filled. JPEG and UVC paths. | `core/live/MonitorPipeline.kt` | Pixel-identical: `Phase14PipelineEquivalenceTest` (7 JPEG cases, 4 UVC cases). Faster: table below |
+| Focus peaking edge test uses a branch-free absolute value. | `core/analysis/MonitorTools.kt` | Same output (all peaking/monitoring tests). After other tests in the same JVM: render 9.3–12.2 → 2.3–4.5 ms, mask 9.5–11.9 → 2.1–3.1 ms (3 runs each); alone unchanged at about 2.1–2.3 ms (HOST-BENCH) |
 | Device health telemetry: battery level and drain per hour, battery temperature, thermal status and headroom, app CPU, heap, native heap, threads, open files, from live-view start to export. | `core/diag/DeviceHealth.kt` (new), `domain/LiveViewController.kt`, `ScaiApplication.kt` | `DeviceHealthTest` (3). Values on a phone: NOT VERIFIED |
 | Version 0.6.1-beta (9), release notes. | `app/build.gradle.kts`, `RELEASE_NOTES.md` | Build report |
 
@@ -75,7 +80,7 @@ of the change carries over (CODE), but **the size of the gain on a phone is NOT 
 
 | Candidate | Decision | Why |
 |---|---|---|
-| Rewriting the peaking, zebra and sharpening loops | Rejected | Two pixel-identical rewrites were measured: sharpening 6.5 → 8.9 ms (slower), peaking early-exit 4.1 → 3.6 ms on smooth content but 4.7 → 8.0 ms on noise (slower). The JIT already does well; ART is unknown. No evidence of a gain |
+| Rewriting the zebra and sharpening loops; a peaking early exit | Rejected | Two pixel-identical rewrites were measured: sharpening 6.5 → 8.9 ms (slower), peaking early-exit 4.1 → 3.6 ms on smooth content but 4.7 → 8.0 ms on noise (slower). No evidence of a gain. (The branch-free absolute value above is a different, smaller change, kept because it removed the JIT sensitivity.) |
 | More helper threads / more row bands | Not done | Host has 4 cores; phones mix big and little cores and a static band split waits for the slowest. Not measurable here |
 | GPU (RenderEffect / RuntimeShader) for sharpening and the LUT | Deferred | The largest remaining costs and the natural GPU candidates, but nothing on this computer can run or time Android GPU shaders. The brief allows GPU only where benchmarks show a gain |
 | Lowering the processing width or skipping frames | Not done | The brief forbids lowering quality to raise FPS; the user's processing width setting stays the user's |

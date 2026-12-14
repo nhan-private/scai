@@ -38,8 +38,11 @@ With a 30 fps camera the frame budget is 33 ms. On the host, every single tool a
 combination fits with large margin; only "everything on" and "everything + LUT" approach it.
 
 **Correction to earlier reports:** Phases 09–13 listed peaking at 24.6–30.6 ms and "everything" at
-29.2 ms from runs made during the full build. Measured alone, peaking is 9.1–9.5 ms. The Phase 09–13
-tables are kept as they were written, but this table supersedes them for comparisons.
+29.2 ms from runs made during the full build. Measured alone, peaking is 9.1–9.5 ms. Part of the old
+figure was real, though: the peaking edge test slowed down 4–12× in a JVM that had run other code first
+(see the [CPU analysis](PHASE_14_CPU_GPU_MEMORY_ANALYSIS.md)). Phase 14 made it branch-free, which
+removed that slowdown on the host. The Phase 09–13 tables are kept as they were written, but this
+table supersedes them for comparisons.
 
 ## 3. Scopes and LUT (HOST-BENCH)
 
