@@ -84,11 +84,12 @@ object ArwDecoder {
             val tl = ifd[T_CROP_TOPLEFT]?.let { tiff.ints(it) }
             val sz = ifd[T_CROP_SIZE]?.let { tiff.ints(it) }
             val crop = tl != null && sz != null && tl.size == 2 && sz.size == 2 &&
-                tl[0] >= 0 && tl[1] >= 0 && sz[0] > 0 && sz[1] > 0 && tl[1] + sz[0] <= w && tl[0] + sz[1] <= h
+                tl[0] >= 0 && tl[1] >= 0 && sz[0] > 0 && sz[1] > 0 && tl[0] + sz[0] <= w && tl[1] + sz[1] <= h
             return RawIfd(
                 w, h, bps, comp, offs.firstOrNull() ?: -1, if (offs.size == 1) counts.firstOrNull() ?: -1 else -1, cfa, black,
                 white ?: ((1 shl bps.coerceIn(8, 16)) - 1), curve, tiled,
-                if (crop) tl!![1] else 0, if (crop) tl!![0] else 0, if (crop) sz!![0] else w, if (crop) sz!![1] else h,
+                // 0x74C7 = (left, top), 0x74C8 = (width, height), the order LibRaw's tiff.cpp reads them in.
+                if (crop) tl!![0] else 0, if (crop) tl!![1] else 0, if (crop) sz!![0] else w, if (crop) sz!![1] else h,
             )
         }
         return null
@@ -114,9 +115,10 @@ object ArwDecoder {
             r.compression == COMPRESSION_SONY_ARW2 && r.bitsPerSample == 8 && r.dataBytes == w.toLong() * h && w % 32 == 0 -> {
                 val curve = toneCurve(r.toneCurve)
                 object : RowSource {
-                    // Values are curve >> 2 (dcraw/LibRaw convention): the 14-bit tag levels are divided by 4 too.
-                    override val black = r.black shr 2
-                    override val white = min(curve[0xFFE] shr 2, r.white shr 2).coerceAtLeast(black + 1)
+                    // Values stay on the 14-bit scale of the tone curve (as LibRaw's sony_arw2_load_raw stores
+                    // curve[pix << 1]), so the 14-bit black (0x7310) and white (0xC61D) tags apply directly.
+                    override val black = r.black
+                    override val white = min(curve[0xFFE], r.white).coerceAtLeast(black + 1)
                     private val buf = ByteBuffer.allocate(w)
                     override fun read(row: Int, out: IntArray) {
                         readFully(ch, buf, r.dataOffset + row.toLong() * w)
@@ -166,7 +168,7 @@ object ArwDecoder {
                     }
                 }
             }
-            for (i in 0 until 16) { if (col < width) out[col] = curve[pix[i] shl 1] shr 2; col += 2 }
+            for (i in 0 until 16) { if (col < width) out[col] = curve[pix[i] shl 1]; col += 2 }
             col -= if (col and 1 != 0) 1 else 31
             dp += 16
         }

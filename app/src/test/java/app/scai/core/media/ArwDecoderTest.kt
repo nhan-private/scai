@@ -64,8 +64,8 @@ class ArwDecoderTest {
             ArwDecoder.decodeCrawRow(encodeRow(64) { vals[it] }, 64, identity, out)
             for (i in 0 until 64) {
                 // Each block's min/max are exact; other values lose (span >> 7) low bits.
-                val err = kotlin.math.abs(out[i] - (identity[vals[i] shl 1] shr 2))
-                assertTrue("col $i: ${out[i]} vs ${vals[i]} (span $span)", err <= ((1 shl shift(span)) - 1) / 2 + 1)
+                val err = kotlin.math.abs(out[i] - identity[vals[i] shl 1])
+                assertTrue("col $i: ${out[i]} vs ${vals[i]} (span $span)", err <= 2 * ((1 shl shift(span)) - 1))
             }
         }
     }
@@ -163,10 +163,20 @@ class ArwDecoderTest {
         assertEquals(32, img.width)
         assertTrue(img.info.contains("cRAW"))
         val curve = ArwDecoder.toneCurve(intArrayOf(8000, 10400, 12900, 14100))
-        val v = curve[1500 shl 1] shr 2
-        val white = minOf(curve[0xFFE] shr 2, 16383 shr 2)
-        val want = srgb8((v - 128).toDouble() / (white - 128))
+        val v = curve[1500 shl 1]           // 14-bit scale, as LibRaw stores it
+        val white = minOf(curve[0xFFE], 16383)
+        val want = srgb8((v - 512).toDouble() / (white - 512))
         assertEquals(want.toDouble(), ((img.argb[0] shr 8) and 0xFF).toDouble(), 2.0)
+    }
+
+    @Test fun sonyCropTagsAreReadAsLeftTopThenWidthHeight() {
+        // Left 32 columns bright, the rest dark; 0x74C7 = (left 32, top 0), 0x74C8 = (width 64, height 32).
+        val tags = baseTags(96, 32, 14, 1) + Tag(0x74C7, 4, intArrayOf(32, 0)) + Tag(0x74C8, 4, intArrayOf(64, 32))
+        val img = decode(arw(96, 32, tags, uncompressed(96, 32) { x, _ -> if (x < 32) 12000 else 2000 }))
+        assertEquals(32, img.width); assertEquals(16, img.height)
+        val first = img.argb[0]
+        assertTrue(img.argb.all { it == first }) // only the dark area remains
+        assertTrue(((first shr 8) and 0xFF) < 200)
     }
 
     @Test fun largeFramesAreReducedToTheRequestedEdge() {
