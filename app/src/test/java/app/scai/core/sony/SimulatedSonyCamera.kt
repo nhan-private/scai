@@ -41,6 +41,11 @@ class SimulatedSonyCamera(
     val magnifier: Boolean = false,
     /** With [magnifier]: also lists the remote arrow keys 0xD2CD–0xD2D0. */
     val magnifierKeys: Boolean = false,
+    /** PTP DeviceInfo model string and PTP/IP responder name (a persona; it does not make the simulator behave like that body). */
+    val model: String = "ILCE-7M4",
+    /** PTP DeviceInfo device version (the camera firmware on Sony bodies). */
+    val firmware: String = "3.00",
+    val serial: String = "SIM0001",
 ) : AutoCloseable {
     private val server = ServerSocket().apply { reuseAddress = true; bind(java.net.InetSocketAddress(listenPort)) }
     val port: Int get() = server.localPort
@@ -221,7 +226,7 @@ class SimulatedSonyCamera(
             cout.write(ByteBuffer.allocate(12).order(ByteOrder.LITTLE_ENDIAN).putInt(12).putInt(5).putInt(reason).array()); cout.flush()
             return
         }
-        val name = "ILCE-7M4\u0000".toByteArray(Charsets.UTF_16LE)
+        val name = "$model\u0000".toByteArray(Charsets.UTF_16LE)
         val ack = ByteBuffer.allocate(8 + 4 + 16 + name.size + 4).order(ByteOrder.LITTLE_ENDIAN)
         ack.putInt(ack.capacity()).putInt(2).putInt(1).put(ByteArray(16)).put(name).putInt(0x00010000)
         cout.write(ack.array()); cout.flush()
@@ -440,7 +445,7 @@ class SimulatedSonyCamera(
         return PtpWriter().u16(100).u32(0x11).u16(100).string("").u16(0)
         .u32(ops.size.toLong()).apply { ops.forEach { u16(it) } }
         .u32(1).u16(0xC201).u32(1).u16(SonyCode.MovieButton).u32(0).u32(0)
-        .string("Sony Corporation").string("ILCE-7M4").string("3.00").string("SIM0001").toByteArray()
+        .string("Sony Corporation").string(model).string(firmware).string(serial).toByteArray()
     }
 
     private fun sendData(out: OutputStream, tid: Int, payload: ByteArray, chunk: Int = payload.size.coerceAtLeast(1), bytesPerSecond: Long = 0) {

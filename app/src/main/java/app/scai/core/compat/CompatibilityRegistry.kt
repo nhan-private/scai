@@ -45,7 +45,7 @@ data class CompatibilityStatement(
  * The registry explains and restricts; it never grants. Capabilities come only from the session
  * (see [app.scai.core.camera.CameraProfiles]).
  */
-class CompatibilityRegistry(private val results: List<HardwareResult> = HardwareResults.ALL) {
+class CompatibilityRegistry(val results: List<HardwareResult> = HardwareResults.ALL) {
 
     fun lookup(model: String): CameraModel? = CameraDatabase.find(model)
 

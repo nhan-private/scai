@@ -1,3 +1,15 @@
+# SCAI 0.6.2-beta (versionCode 10) — 2026-12-15
+
+Phase 15 compatibility work. **Not hardware-verified: no camera has been tested with SCAI.** Updates in
+place over 0.6.1-beta (same signing key). Reports: `docs/phase15/`.
+
+* **Camera identification:** a model string that SCAI does not know is no longer matched to an older
+  model whose code starts the same way. Before, the α7 V ("ILCE-7M5") was shown as the 2013 α7, and
+  an unknown "ILCE-7S…" body as the α7S. Unknown models now show as unknown.
+* **α7 V (ILCE-7M5)** is listed, from Sony's Help Guide (USB remote shooting, MTP, USB Streaming,
+  Wi-Fi remote shooting with access authentication, Bluetooth remote). Not tested with SCAI.
+* No change to live view, controls, transfer or the screens.
+
 # SCAI 0.6.1-beta (versionCode 9) — 2026-12-14
 
 Phase 14 performance work. **Not hardware-verified.** Updates in place over 0.6.0-beta (same signing key).

@@ -74,8 +74,8 @@ object CameraDatabase {
     private val U = Conn.USB_PC_REMOTE; private val M = Conn.USB_MTP; private val S = Conn.USB_STREAMING
     private val W = Conn.WIFI_REMOTE_API; private val P = Conn.WIFI_PTP_IP; private val B = Conn.BLE_REMOTE; private val H = Conn.HDMI
 
-    private fun m(code: String, name: String, f: Family, y: Int, g: Generation, vararg c: Conn, notes: List<String> = emptyList(), fw: List<String> = emptyList()) =
-        CameraModel(code, name, f, y, g, c.toSet(), notes = notes, firmware = fw)
+    private fun m(code: String, name: String, f: Family, y: Int, g: Generation, vararg c: Conn, notes: List<String> = emptyList(), fw: List<String> = emptyList(), helpGuide: String? = null) =
+        CameraModel(code, name, f, y, g, c.toSet(), helpGuide = helpGuide, notes = notes, firmware = fw)
 
     val models: List<CameraModel> = listOf(
         // ---------------- Creators' App era
@@ -83,6 +83,8 @@ object CameraDatabase {
         m("ILCE-1", "α1", Family.ALPHA_FF, 2021, Generation.CREATORS, U, M, S, P, B, H, fw = listOf("USB Streaming: 2.00")),
         m("ILCE-9M3", "α9 III", Family.ALPHA_FF, 2023, Generation.CREATORS, U, M, S, P, B, H),
         m("ILCE-7RM5", "α7R V", Family.ALPHA_FF, 2022, Generation.CREATORS, U, M, S, P, B, H),
+        m("ILCE-7M5", "α7 V", Family.ALPHA_FF, 2025, Generation.CREATORS, U, M, S, P, B, H,
+            helpGuide = "https://helpguide.sony.net/ilc/2540/v1/en/"),
         m("ILCE-7M4", "α7 IV", Family.ALPHA_FF, 2021, Generation.CREATORS, U, M, S, P, B, H),
         m("ILCE-7SM3", "α7S III", Family.ALPHA_FF, 2020, Generation.CREATORS, U, M, S, P, B, H, fw = listOf("USB Streaming: 2.00")),
         m("ILCE-7CM2", "α7C II", Family.ALPHA_FF, 2023, Generation.CREATORS, U, M, S, P, B, H),
@@ -169,10 +171,19 @@ object CameraDatabase {
     /** Model codes reported over USB/PTP may be the marketing name; normalise both. */
     fun find(model: String): CameraModel? {
         val n = model.trim().uppercase().replace("Α", "A").replace("α", "A")
+        if (n.isEmpty()) return null
         return models.firstOrNull { it.code.equals(n, true) }
-            ?: models.firstOrNull { n.startsWith(it.code) }
+            ?: models.filter { prefixMatches(n, it.code) }.maxByOrNull { it.code.length }
             ?: models.firstOrNull { it.name.uppercase().replace("Α", "A").replace(" ", "") == n.replace(" ", "") }
     }
+
+    /**
+     * [code] is a prefix of the reported string [n] followed by a separator ("ILCE-7M4 (2)", "ILCE-7M4_V2").
+     * A code followed by a letter or digit is a different model: "ILCE-7M5" must not be read as "ILCE-7" (α7, 2013),
+     * which is what the earlier first-prefix rule did (Phase 15 defect P15-D1).
+     */
+    private fun prefixMatches(n: String, code: String): Boolean =
+        n.length > code.length && n.startsWith(code.uppercase()) && !n[code.length].isLetterOrDigit()
 
     /** Feature classification for a model (or a generic Sony camera when unknown). */
     fun features(m: CameraModel?): List<FeatureRow> {
