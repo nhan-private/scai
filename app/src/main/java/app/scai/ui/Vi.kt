@@ -537,6 +537,10 @@ object Vi {
         "This phone cannot decode this video (its codec, profile or bit depth is not supported by the phone's decoders). The file is unchanged." to "Điện thoại này không giải mã được video này (codec, profile hoặc độ sâu bit không được bộ giải mã của máy hỗ trợ). File gốc không bị thay đổi.",
         "MXF files cannot be played on Android: the system has no MXF reader, and XAVC Intra 4:2:2 10-bit is not supported by phone decoders. The file is listed and can be shared or exported." to "Không phát được file MXF trên Android: hệ thống không đọc được định dạng MXF, và bộ giải mã của điện thoại không hỗ trợ XAVC Intra 4:2:2 10-bit. File vẫn được liệt kê và có thể chia sẻ hoặc xuất ra.",
         "This file is not a valid AVCHD/MPEG-TS stream." to "File này không phải luồng AVCHD/MPEG-TS hợp lệ.",
+        "Decode RAW data" to "Giải mã dữ liệu RAW",
+        "Decoding RAW data…" to "Đang giải mã dữ liệu RAW…",
+        "Basic RAW decode (uncalibrated colour) · %s — the file is unchanged" to "Giải mã RAW cơ bản (màu chưa hiệu chuẩn) · %s — file gốc không bị thay đổi",
+        "RAW data could not be decoded: %s. Showing the embedded preview." to "Không giải mã được dữ liệu RAW: %s. Đang hiện ảnh xem trước nhúng trong file.",
         // Phase 17: strings that had no Vietnamese entry (found by TranslationCoverageTest)
         "Live view" to "Live View",
         "Live view resumes when the camera is back." to "Live View sẽ chạy lại khi máy ảnh kết nối lại.",

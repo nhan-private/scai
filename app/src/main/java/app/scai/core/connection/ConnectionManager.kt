@@ -645,6 +645,7 @@ class ConnectionManager(
         appendLine("Wi-Fi: ${_wifi.value}")
         appendLine("USB devices: ${_usb.value}")
         appendLine("BLE: ${ble.status.value.state}")
+        append(runCatching { app.scai.core.media.DecoderSupport.report() }.getOrElse { "phone decoders: ${it.message}\n" })
         if (extraSections.isNotBlank()) { append(extraSections); if (!extraSections.endsWith("\n")) appendLine() }
         appendLine("--- log ---")
         ScaiLog.snapshot().forEach { appendLine(it.toString()) }

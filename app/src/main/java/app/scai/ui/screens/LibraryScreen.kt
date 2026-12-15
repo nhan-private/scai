@@ -78,6 +78,7 @@ import androidx.compose.material.icons.rounded.GridView
 import androidx.compose.material.icons.rounded.RadioButtonUnchecked
 import androidx.compose.material.icons.rounded.Storage
 import androidx.compose.material.icons.rounded.Compare
+import androidx.compose.material.icons.rounded.RawOn
 import androidx.compose.material.icons.automirrored.rounded.RotateRight
 import androidx.compose.material.icons.automirrored.rounded.ViewList
 import androidx.compose.material.icons.rounded.CreateNewFolder
@@ -139,6 +140,7 @@ import app.scai.core.camera.MediaKind
 import app.scai.core.camera.RemoteMediaItem
 import app.scai.core.media.LocalMedia
 import app.scai.core.media.LocalMediaRepository
+import app.scai.core.media.ArwDecoder
 import app.scai.core.media.DateRange
 import app.scai.core.media.MediaCollection
 import app.scai.core.media.MediaDetails
@@ -168,6 +170,8 @@ import app.scai.ui.components.StatusPill
 import app.scai.ui.glass.GlassSurface
 import app.scai.ui.glass.GlassTone
 import app.scai.ui.t
+import app.scai.ui.I18n
+import app.scai.ui.LocalLanguage
 import app.scai.ui.theme.Motion
 import app.scai.ui.theme.ScaiColors
 import app.scai.ui.theme.ScaiType
@@ -683,6 +687,8 @@ private fun Viewer(vm: AppViewModel, items: List<LocalMedia>, start: Int, favori
     // View-only adjustments: rotation and LUT preview never change the file.
     var rotation by remember { mutableStateOf(0) }
     var lutOn by remember { mutableStateOf(false) }
+    // Phase 17.5: opt-in decoding of the RAW sensor data (basic, uncalibrated); off = embedded preview.
+    var rawDecode by remember { mutableStateOf(false) }
     val settings by vm.settings.collectAsState()
     val lutFile = settings.monitor.lutFile
     val context = LocalContext.current
@@ -691,7 +697,8 @@ private fun Viewer(vm: AppViewModel, items: List<LocalMedia>, start: Int, favori
             HorizontalPager(pager, Modifier.fillMaxSize(), beyondViewportPageCount = 1) { page ->
                 val m = items[page]
                 if (m.kind == MediaKind.VIDEO) VideoPage(m, page == pager.currentPage)
-                else ZoomableImage(vm, m, if (page == pager.currentPage) rotation else 0, if (lutOn && page == pager.currentPage) lutFile else null, settings.monitor.lutIntensity)
+                else ZoomableImage(vm, m, if (page == pager.currentPage) rotation else 0, if (lutOn && page == pager.currentPage) lutFile else null, settings.monitor.lutIntensity,
+                    rawDecode = rawDecode && page == pager.currentPage)
             }
             val cur = items[pager.currentPage.coerceIn(0, items.lastIndex)]
             LaunchedEffect(cur.key) { rotation = 0 }
@@ -715,6 +722,7 @@ private fun Viewer(vm: AppViewModel, items: List<LocalMedia>, start: Int, favori
                 GlassIconButton(Icons.Rounded.Info, t("Info"), { info = !info }, active = info)
                 if (cur.kind != MediaKind.VIDEO) {
                     GlassIconButton(Icons.AutoMirrored.Rounded.RotateRight, t("Rotate view"), { rotation = (rotation + 90) % 360 })
+                    if (cur.kind == MediaKind.RAW) GlassIconButton(Icons.Rounded.RawOn, t("Decode RAW data"), { rawDecode = !rawDecode }, active = rawDecode)
                     if (lutFile != null) GlassIconButton(Icons.Rounded.Compare, t("LUT before / after"), { lutOn = !lutOn }, active = lutOn)
                 }
                 GlassIconButton(Icons.Rounded.Share, t("Share"), { share(context, listOf(cur)) })
@@ -752,11 +760,31 @@ private fun Viewer(vm: AppViewModel, items: List<LocalMedia>, start: Int, favori
 }
 
 @Composable
-private fun ZoomableImage(vm: AppViewModel, m: LocalMedia, rotation: Int, lutFile: String?, lutIntensity: Float) {
+private fun ZoomableImage(vm: AppViewModel, m: LocalMedia, rotation: Int, lutFile: String?, lutIntensity: Float, rawDecode: Boolean = false) {
     val context = LocalContext.current
-    val bmp by produceState<Bitmap?>(null, m.key) {
+    val preview by produceState<Bitmap?>(null, m.key) {
         value = withContext(Dispatchers.IO) { decodePreview(context, m) }
     }
+    // Phase 17.5: RAW sensor data decoded on request; failures keep the preview and say why.
+    var rawNote by remember(m.key) { mutableStateOf<String?>(null) }
+    val lang = LocalLanguage.current
+    val rawBmp by produceState<Bitmap?>(null, m.key, rawDecode) {
+        value = null
+        if (!rawDecode || m.kind != MediaKind.RAW) { rawNote = null; return@produceState }
+        rawNote = I18n.translate(lang, "Decoding RAW data…")
+        value = withContext(Dispatchers.Default) {
+            runCatching {
+                context.contentResolver.openFileDescriptor(m.uri, "r")!!.use { pfd ->
+                    java.io.FileInputStream(pfd.fileDescriptor).channel.use { ch ->
+                        val img = ArwDecoder.decode(ch)
+                        LocalMediaRepository.orient(Bitmap.createBitmap(img.argb, img.width, img.height, Bitmap.Config.ARGB_8888), img.orientation) to img.info
+                    }
+                }
+            }
+        }.fold({ (b, info) -> rawNote = I18n.translate(lang, "Basic RAW decode (uncalibrated colour) · %s — the file is unchanged").format(info); b },
+            { e -> rawNote = I18n.translate(lang, "RAW data could not be decoded: %s. Showing the embedded preview.").format((e as? ArwDecoder.Unsupported)?.message ?: e.javaClass.simpleName); null })
+    }
+    val bmp = rawBmp ?: preview
     // LUT preview on a copy limited to 2048 px (display-only; the file is not changed).
     val lutBmp by produceState<Bitmap?>(null, m.key, lutFile, lutIntensity, bmp) {
         val src = bmp
@@ -777,7 +805,9 @@ private fun ZoomableImage(vm: AppViewModel, m: LocalMedia, rotation: Int, lutFil
         (lutBmp ?: bmp)?.let {
             Image(it.asImageBitmap(), m.name, Modifier.fillMaxSize().graphicsLayer { scaleX = scale; scaleY = scale; translationX = offset.x; translationY = offset.y; rotationZ = rot }, contentScale = ContentScale.Fit)
         } ?: Text(t("Loading…"), color = ScaiColors.TextTertiary)
-        if (m.kind == MediaKind.RAW) Box(Modifier.align(Alignment.TopCenter).padding(top = 110.dp)) { StatusPill(t("Embedded RAW preview — the original RAW file is unchanged"), ScaiColors.Info) }
+        if (m.kind == MediaKind.RAW) Box(Modifier.align(Alignment.TopCenter).padding(top = 110.dp, start = 16.dp, end = 16.dp)) {
+            StatusPill(rawNote ?: t("Embedded RAW preview — the original RAW file is unchanged"), ScaiColors.Info)
+        }
     }
 }
 
