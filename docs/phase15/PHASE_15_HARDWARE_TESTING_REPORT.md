@@ -11,8 +11,8 @@ Therefore:
 | Question | Answer |
 |---|---|
 | Models physically tested | **None** |
-| Models verified through documentation only (DOCUMENTED SUPPORT) | 79 of 86 database entries (see the matrix) |
-| Models with no usable remote protocol (UNSUPPORTED for remote use) | FR7 (HDMI only), FX6 (card/MTP + HDMI only), α68, the Handycam FDR-AX43A and the legacy bodies (MTP/HDMI only); see the matrix for exact rows |
+| Models verified through documentation only (DOCUMENTED SUPPORT) | All 83 database entries (generated matrix) — each has at least one documented usable path; no model reaches a higher level |
+| Models with no usable remote protocol (remote rows UNSUPPORTED) | FR7 (HDMI only), FX6 (MTP + HDMI only), the Handycam FDR-AX43A and the legacy bodies; their card-import or HDMI rows are still DOCUMENTED SUPPORT |
 | Models not in the database (NOT VERIFIED) | Any model string SCAI does not know, e.g. a future "ILCE-9M4" |
 | Hardware-verified features | **None** — every hardware result is NOT VERIFIED |
 | Software-verified protocol paths | Sony PTP over PTP/IP (Creators-era absolute settings and PC-Remote-era step settings), PTP MTP card mode, Camera Remote API (HTTP) — against SCAI's simulators only |

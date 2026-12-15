@@ -41,6 +41,7 @@ Each result cell starts as **NOT VERIFIED**; write PASS / FAIL / N/A plus the ex
 | 13 | Bluetooth remote | Pair; shutter, record, AF | Each works? | NOT VERIFIED |
 | 14 | Video code mapping | For each Picture Profile / record setting, note the "Code 0x…" SCAI shows next to the body's menu name | Table of code → name | NOT VERIFIED |
 | 15 | Monitor+ comparison | Same phone, same USB cable, same camera settings, 5 min each app, alternate twice | Visible fps (screen recording), latency (run 3 method), stability | NOT VERIFIED |
+| 16 | Open the LUT library on the phone (P15-K8) | Open Monitor → tools → LUT library, leave 1 min, type in search | Smooth? CPU in the device health block calm? | NOT VERIFIED |
 
 ### 2.2 FX3, α1 / α1 II, α7 IV / α7 V, α7S III, α7R V, α9 III, α6700, ZV-E1 (Creators era)
 

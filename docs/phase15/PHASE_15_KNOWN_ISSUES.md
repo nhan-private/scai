@@ -13,6 +13,7 @@ Severity: Critical / High / Medium / Low. No Critical issue is open.
 | P15-K4 | Low | No GPU utilisation is measurable from an Android app; the export reports CPU only | Documented; GPU time could be estimated only with a GPU path (not built) |
 | P15-K5 | Low | The α7 V row's Wi-Fi PTP/IP entry is inferred from its menu structure, like other Creators bodies | DOC; hardware check in the procedure |
 | P15-K6 | Low | `HardwareResults.ALL` must be edited by hand when exports arrive | By design (D15-9) |
+| P15-K8 | Medium (unverified on phone) | The LUT library dialog never lets Compose idle under Robolectric since 2026-12-15 (bisected to its search `BasicTextField`; the same code passed on 2026-12-14 and now fails on Phase 14's commit too). The dialog test is disabled with a reason; app code unchanged | Hardware step: open LUT library on a phone, check it is smooth and the battery/CPU stays calm |
 | P15-K7 | Low | Lens names and focal length are not read in a live session (D10) | Unchanged; EXIF after transfer only |
 
 ## Carried over (unchanged)
