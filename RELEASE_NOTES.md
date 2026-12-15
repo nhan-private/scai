@@ -1,3 +1,22 @@
+# SCAI 0.6.5-beta (versionCode 13) — 2026-12-15
+
+Phase 17.5 research and implementation. **Not hardware-verified.** Updates in place over 0.6.4-beta
+(same signing key). Reports: `docs/phase17_5/`.
+
+* **AVCHD (.MTS / .M2TS) playback:** these files now open in the viewer. SCAI hands Android's own MPEG-TS
+  reader a repacked view of the file (192-byte AVCHD packets shown as standard 188-byte packets) without
+  copying or changing it. Whether a given phone decodes the video and AC-3 audio inside is NOT VERIFIED;
+  if it cannot, the viewer now says so instead of showing a blank screen.
+* **RAW (ARW) decoding:** a new button in the viewer decodes the RAW sensor data itself (uncompressed and
+  compressed ARW 2.x) into a basic picture with automatic white balance and uncalibrated colour. Lossless
+  compressed ARW (α1, α7 IV and later in that mode) is refused with a reason and the embedded preview stays.
+* **More camera settings named:** shutter type, silent mode, APS-C/Super 35 crop, JPEG quality, still file
+  format, PC save format and size, shutter lag timing and focus indication now show names instead of codes
+  (value tables from libgphoto2). Movie format, recording setting and picture profile remain codes.
+* **Diagnostics export:** lists the video profiles the phone's decoders declare (H.264 4:2:2, HEVC Main 10,
+  etc.), so one export shows whether the phone can play FX30 XAVC files.
+* MXF files and unplayable videos now show an explanation in the viewer.
+
 # SCAI 0.6.4-beta (versionCode 12) — 2026-12-15
 
 Phase 17 quality pass. **Not hardware-verified.** Updates in place over 0.6.3-beta (same signing key).

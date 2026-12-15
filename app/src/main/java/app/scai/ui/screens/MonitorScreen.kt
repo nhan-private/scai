@@ -666,7 +666,7 @@ private fun ScopesDock(frameState: State<MonitorFrame?>, m: MonitorSettings, vm:
         verticalAlignment = if (m.scopePosition == ScopePosition.TopStart || m.scopePosition == ScopePosition.TopEnd) Alignment.Top else Alignment.Bottom) {
         if (m.histogram && scopes?.hasLumaHistogram == true) ScopePanel(t("Histogram"), scale = k) { Histogram(scopes, rgb = false) }
         if (m.rgbHistogram && scopes?.hasRgbHistogram == true) ScopePanel(t(histogramTitle(m.histogramChannels)), scale = k) { Histogram(scopes, rgb = true, channels = m.histogramChannels) }
-        if (m.falseColor) ScopePanel(t("False Color"), width = 150) { FalseColorLegend() }
+        if (m.falseColor) ScopePanel(t("False Color"), width = 150) { FalseColorLegend(app.scai.core.analysis.ExposureTool.curveFor(m.scopesSource, m.profile)) }
         if (m.waveform && scopes?.waveform != null) ScopePanel(t(waveformTitle(m.scopeMode)), scale = k) { Waveform(scopes, m.waveformScale) }
         if (m.vectorscope && scopes?.vectorscope != null) ScopePanel(t("Vectorscope") + if (m.vectorscopeZoom == 2) " 2×" else "", square = true, scale = k) { Vectorscope(scopes, m.vectorscopeZoom) }
         if (m.hueSatPanel && scopes?.hueHist != null) ScopePanel(t("Hue / saturation"), scale = k) { HueSaturation(scopes) }
@@ -816,9 +816,9 @@ private fun histogramTitle(c: HistogramChannels) = when (c) {
 }
 
 @Composable
-internal fun FalseColorLegend() {
+internal fun FalseColorLegend(curve: app.scai.settings.InputProfile = app.scai.settings.InputProfile.Rec709) {
     Column(Modifier.fillMaxSize().padding(6.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-        app.scai.core.analysis.FalseColorTool.bands.asReversed().forEach { b ->
+        app.scai.core.analysis.FalseColorTool.bandsFor(curve).asReversed().forEach { b ->
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Box(Modifier.size(10.dp).background(Color(b.color)))
                 Spacer(Modifier.width(6.dp))

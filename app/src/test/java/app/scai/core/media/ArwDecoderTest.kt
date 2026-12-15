@@ -181,4 +181,14 @@ class ArwDecoderTest {
             try { decode(f); fail("should refuse ${f.length()} bytes") } catch (e: ArwDecoder.Unsupported) { assertTrue(e.message!!.isNotEmpty()) }
         }
     }
+
+    /** Opt-in timing (SCAI_BENCH_ARW=1): a 6240 × 4160 uncompressed 14-bit frame, the FX30's photo size. Host JVM only. */
+    @Test fun fullSizeTiming() {
+        org.junit.Assume.assumeTrue(System.getenv("SCAI_BENCH_ARW") == "1")
+        val w = 6240; val h = 4160
+        val f = arw(w, h, baseTags(w, h, 14, 1), uncompressed(w, h) { x, y -> 512 + ((x * 3 + y * 5) % 12000) })
+        repeat(2) { decode(f) } // warm-up
+        val t = LongArray(5) { val s = System.nanoTime(); decode(f); (System.nanoTime() - s) / 1_000_000 }
+        println("ARW_BENCH 6240x4160 uncompressed -> ${decode(f).width}px wide; ms per decode: ${t.joinToString()}")
+    }
 }

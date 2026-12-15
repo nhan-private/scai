@@ -266,27 +266,86 @@ class VectorscopeTool {
 object FalseColorTool {
     data class Band(val fromPercent: Int, val toPercent: Int, val color: Int, val label: String)
 
-    /** The scale (shown as a legend). Mid-tones outside a band keep their (dimmed) grey level. */
+    private const val PURPLE = 0xFF6B2FA8.toInt(); private const val BLUE = 0xFF1D4ED8.toInt()
+    private const val GREEN = 0xFF22C55E.toInt(); private const val PINK = 0xFFF472B6.toInt()
+    private const val YELLOW = 0xFFFDE68A.toInt(); private const val RED = 0xFFEF4444.toInt()
+
+    /** The Rec.709 (display-referred) scale, shown as a legend. Mid-tones outside a band keep their (dimmed) grey level. */
     val bands = listOf(
-        Band(0, 2, 0xFF6B2FA8.toInt(), "Crushed black"),
-        Band(3, 9, 0xFF1D4ED8.toInt(), "Near black"),
-        Band(38, 44, 0xFF22C55E.toInt(), "Mid grey (18 %)"),
-        Band(52, 58, 0xFFF472B6.toInt(), "Skin / +1 stop"),
-        Band(93, 97, 0xFFFDE68A.toInt(), "Near clip"),
-        Band(98, 100, 0xFFEF4444.toInt(), "Clipped"),
+        Band(0, 2, PURPLE, "Crushed black"),
+        Band(3, 9, BLUE, "Near black"),
+        Band(38, 44, GREEN, "Mid grey (18 %)"),
+        Band(52, 58, PINK, "Skin / +1 stop"),
+        Band(93, 97, YELLOW, "Near clip"),
+        Band(98, 100, RED, "Clipped"),
     )
+
+    private fun grey(l: Int) = (l * 0.85f).toInt().let { gl -> (0xFF shl 24) or (gl shl 16) or (gl shl 8) or gl }
+
     private val table = IntArray(256) { l ->
         val p = l * 100 / 255
-        bands.firstOrNull { p in it.fromPercent..it.toPercent }?.color
-            ?: ((l * 0.85f).toInt().let { gl -> (0xFF shl 24) or (gl shl 16) or (gl shl 8) or gl })
+        bands.firstOrNull { p in it.fromPercent..it.toPercent }?.color ?: grey(l)
     }
+
+    /**
+     * Phase 17.5: false colour for a **log or HLG camera signal** (scopes measuring the signal, before any
+     * conversion). The Rec.709 bands above are display levels and land in the wrong place on a log signal
+     * (S-Log3 +1 stop is ≈48 %, not 52–58 %). Following the method of ARRI's "LogC False Color" specification
+     * (2025-02-04) — zones defined in scene-linear stops relative to 18 % grey and applied to the encoded
+     * signal — each code value is decoded with the camera curve (Sony S-Log3 / BT.2100 HLG, see [ToneCurves])
+     * and classified:
+     *  - green: 18 % grey ± 1/6 stop; pink: +1 stop ± 1/6 stop (ARRI's LogC3 tables give about −0.15/+0.13 stop);
+     *  - purple: no scene light (at or below the curve's black code);
+     *  - red: the top of the 8-bit signal (253–255), i.e. the signal itself is clipped.
+     * ARRI's yellow/blue zones depend on each sensor's clip point and noise floor, which Sony does not publish
+     * per body, so they are not drawn for log signals rather than guessed.
+     */
+    private val logTables = HashMap<InputProfile, Pair<IntArray, List<Band>>>()
+
+    private fun stopsOf(curve: InputProfile, l: Int): Double {
+        val v = l / 255.0
+        val lin = when (curve) {
+            InputProfile.SLog3 -> ToneCurves.slog3ToLinear(v)
+            InputProfile.Hlg -> ToneCurves.hlgToLinear(v)
+            InputProfile.Rec709 -> if (v < 0.081) v / 4.5 else ((v + 0.099) / 1.099).pow(1 / 0.45)
+        }
+        return if (lin <= 0.001) Double.NEGATIVE_INFINITY else ln(lin / 0.18) / ln(2.0)
+    }
+
+    private fun build(curve: InputProfile): Pair<IntArray, List<Band>> {
+        val zones = listOf(
+            Triple(PURPLE, "No scene light (black)") { st: Double, l: Int -> st == Double.NEGATIVE_INFINITY && l < 128 },
+            Triple(GREEN, "Mid grey (18 %)") { st: Double, _: Int -> kotlin.math.abs(st) <= 1.0 / 6 },
+            Triple(PINK, "+1 stop") { st: Double, _: Int -> kotlin.math.abs(st - 1.0) <= 1.0 / 6 },
+            Triple(RED, "Signal clipped") { _: Double, l: Int -> l >= 253 },
+        )
+        val t = IntArray(256)
+        val hit = HashMap<Int, IntArray>() // colour -> [min l, max l]
+        for (l in 0 until 256) {
+            val st = stopsOf(curve, l)
+            val z = zones.lastOrNull { it.third(st, l) }
+            t[l] = z?.first ?: grey(l)
+            if (z != null) hit.getOrPut(z.first) { intArrayOf(l, l) }.let { it[0] = minOf(it[0], l); it[1] = maxOf(it[1], l) }
+        }
+        val legend = zones.mapNotNull { (c, label, _) -> hit[c]?.let { Band(it[0] * 100 / 255, it[1] * 100 / 255, c, label) } }
+        return t to legend
+    }
+
+    private fun forCurve(curve: InputProfile) =
+        if (curve == InputProfile.Rec709) table to bands else synchronized(logTables) { logTables.getOrPut(curve) { build(curve) } }
+
+    /** Colour table for a signal encoded with [curve] (see [ExposureTool.curveFor]). */
+    fun tableFor(curve: InputProfile): IntArray = forCurve(curve).first
+
+    /** Legend for [curve]; percent ranges are 8-bit code ranges of each zone. */
+    fun bandsFor(curve: InputProfile): List<Band> = forCurve(curve).second
 
     fun color(l: Int): Int = table[l]
 
     fun render(luma: IntArray, n: Int, out: IntArray) = render(luma, 0, n, out)
 
     /** Pixels [from] until [to] only. */
-    fun render(luma: IntArray, from: Int, to: Int, out: IntArray) { for (i in from until to) out[i] = table[luma[i]] }
+    fun render(luma: IntArray, from: Int, to: Int, out: IntArray, t: IntArray = table) { for (i in from until to) out[i] = t[luma[i]] }
 }
 
 /** Zebra stripes on pixels at or above [highPercent] (and optionally at or below [lowPercent]). */

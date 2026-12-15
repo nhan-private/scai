@@ -109,6 +109,7 @@ class FrameAnalyzer(
         if (drawOverlay || drawFalse) {
             val l = luma
             val phase = ((frame / 2) % 8).toInt()
+            val fcTable = if (drawFalse) FalseColorTool.tableFor(ExposureTool.curveFor(s.scopesSource, s.profile)) else null
             val filtered = drawOverlay && s.peaking && s.peakingNoiseFilter
             if (filtered && edgeMask.size < n) { edgeMask = ByteArray(n); allocations.incrementAndGet() }
             val mask = edgeMask
@@ -123,7 +124,7 @@ class FrameAnalyzer(
                         else PeakingTool.render(l, w, h, s.peakingSensitivity, s.peakingColor, overlay, y0, y1)
                     }
                 }
-                if (drawFalse) FalseColorTool.render(l, y0 * w, y1 * w, falseColorOut!!)
+                if (drawFalse) FalseColorTool.render(l, y0 * w, y1 * w, falseColorOut!!, fcTable!!)
             }
             // The filter reads neighbouring rows of the mask, so it runs after the whole mask is ready.
             if (filtered) inBands(h) { y0, y1 -> PeakingTool.draw(mask, w, h, s.peakingColor, overlay!!, y0, y1) }
