@@ -430,6 +430,9 @@ class LocalMediaRepository(
             thumbs.size().toLong(), thumbs.maxSize().toLong(), all - temp, temp)
     }
 
+    /** Phase 16: drops in-memory thumbnails when Android reports memory pressure. Disk is untouched. */
+    fun trimMemory() { thumbs.evictAll() }
+
     /**
      * Clears SCAI's caches only: the in-memory thumbnail cache and files in the app's cache folder,
      * except the transfer folder (files of transfers that may still be running). Never touches the

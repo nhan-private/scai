@@ -50,6 +50,9 @@ class MediaController(
         override fun sizeOf(key: String, value: ByteArray) = value.size
     }
 
+    /** Phase 16: drops the in-memory card thumbnails under memory pressure; they are re-read on demand. */
+    fun trimMemory() { thumbCache.evictAll() }
+
     suspend fun cardThumb(item: RemoteMediaItem): ByteArray? {
         val s = store.session.value ?: return null
         val key = "${s.identity.serial}/${TransferManager.cardSourceId(item)}"

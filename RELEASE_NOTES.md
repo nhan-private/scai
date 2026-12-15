@@ -1,3 +1,21 @@
+# SCAI 0.6.3-beta (versionCode 11) — 2026-12-15
+
+Phase 16 security and reliability work. **Not hardware-verified.** Updates in place over 0.6.2-beta
+(same signing key). Reports: `docs/phase16/`.
+
+* **Wi-Fi Remote API cameras (older models):** Android 9+ blocks unencrypted HTTP by default, and these
+  cameras only speak HTTP. SCAI now allows HTTP but its code refuses any address that is not on the local
+  network, so the app cannot be used to talk HTTP to the internet. Before this, those cameras could not
+  have connected on a real phone.
+* **Disconnect really disconnects:** pressing Disconnect, or connecting another camera, while SCAI was
+  waiting to retry a dropped link could make it reconnect the old camera. Fixed.
+* **Diagnostics export:** the camera serial number is now masked (only the last 2 characters show).
+* **Camera replies are size-limited,** so a misbehaving device on the network cannot exhaust memory.
+* **Low memory:** when Android asks apps to free memory, SCAI drops its thumbnail caches (they reload when
+  needed). Files, LUTs and settings are never touched.
+* Fewer folders are shareable through SCAI's file provider.
+* No change to the screens.
+
 # SCAI 0.6.2-beta (versionCode 10) — 2026-12-15
 
 Phase 15 compatibility work. **Not hardware-verified: no camera has been tested with SCAI.** Updates in

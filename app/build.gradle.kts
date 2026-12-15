@@ -26,8 +26,8 @@ android {
         minSdk = 29
         targetSdk = 36
         // 0.5.0 = STEPs 1–10 rebuild. "beta": no feature is hardware-verified yet (docs/RELEASE.md).
-        versionCode = 10
-        versionName = "0.6.2-beta" // Phase 05–15 engine work (live view, control, transfer, monitoring, library, performance)
+        versionCode = 11
+        versionName = "0.6.3-beta" // Phase 05–16 engine work (live view, control, transfer, monitoring, library, performance)
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         vectorDrawables.useSupportLibrary = true
     }

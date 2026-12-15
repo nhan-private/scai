@@ -16,8 +16,11 @@ class RemoteApiException(val code: Int, message: String) : Exception("$message (
 class RemoteApiClient(val base: String, private val network: Network?) {
     private val ids = AtomicInteger(1)
 
+    init { app.scai.core.net.LocalAddress.requireLocalHttp(base) }
+
+    /** Opens [url] (the API base or a URL the camera returned) after checking it points at a local camera address. */
     fun open(url: String): HttpURLConnection {
-        val u = URL(url)
+        val u = app.scai.core.net.LocalAddress.requireLocalHttp(url)
         return (network?.openConnection(u) ?: u.openConnection()) as HttpURLConnection
     }
 
@@ -33,7 +36,7 @@ class RemoteApiClient(val base: String, private val network: Network?) {
             c.readTimeout = timeoutMs
             c.setRequestProperty("Content-Type", "application/json")
             c.outputStream.use { it.write(body.toString().toByteArray()) }
-            val text = c.inputStream.bufferedReader().use { it.readText() }
+            val text = c.inputStream.use { app.scai.core.net.LocalAddress.readTextBounded(it, app.scai.core.net.LocalAddress.MAX_JSON_BYTES) }
             val json = JSONObject(text)
             json.optJSONArray("error")?.let { err ->
                 throw RemoteApiException(err.optInt(0), err.optString(1, method))

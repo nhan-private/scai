@@ -83,10 +83,10 @@ object SsdpDiscovery {
     }
 
     fun fetch(network: Network?, url: String): String {
-        val u = URL(url)
+        val u = app.scai.core.net.LocalAddress.requireLocalHttp(url)
         val c = (network?.openConnection(u) ?: u.openConnection()) as HttpURLConnection
         c.connectTimeout = 3000; c.readTimeout = 4000
-        return c.inputStream.bufferedReader().use { it.readText() }.also { c.disconnect() }
+        return try { c.inputStream.use { app.scai.core.net.LocalAddress.readTextBounded(it, app.scai.core.net.LocalAddress.MAX_DESCRIPTION_BYTES) } } finally { c.disconnect() }
     }
 
     private fun tag(xml: String, name: String): String? =

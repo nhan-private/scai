@@ -43,6 +43,9 @@ object ConnectionPolicy {
         else -> Decision.CONNECT
     }
 
+    /** Keeps the last 2 characters of a camera serial number for the diagnostics export ("••••42"). */
+    fun redactSerial(serial: String?): String = serial?.trim()?.takeIf { it.isNotEmpty() }?.let { "••••" + it.takeLast(2) } ?: "?"
+
     const val MAX_RECONNECT_ATTEMPTS = 6
 
     /** Exponential backoff: 1, 2, 4, 8, 8, 8 s. */

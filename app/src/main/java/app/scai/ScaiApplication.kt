@@ -119,6 +119,18 @@ class AppGraph(val context: Context) {
         )
     }
 
+    /**
+     * Phase 16 (P16-D6): Android memory pressure. Only re-creatable in-memory caches are dropped;
+     * live view, transfers, LUTs and user files are never touched. Returns true when caches were trimmed.
+     */
+    fun onTrimMemory(level: Int): Boolean {
+        if (level < android.content.ComponentCallbacks2.TRIM_MEMORY_UI_HIDDEN) return false
+        media.trimMemory()
+        mediaControl.trimMemory()
+        ScaiLog.i("SCAI", "Memory pressure (level $level): thumbnail caches cleared")
+        return true
+    }
+
     /** Full support report: connection, camera probe, live view, log and PTP trace. */
     fun diagnosticsReport(): String = connection.diagnosticsReport(liveViewReport())
 }
@@ -135,6 +147,12 @@ class ScaiApplication : Application() {
         ScaiLog.i("SCAI", "SCAI ${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE}) on ${Build.MANUFACTURER} ${Build.MODEL}, API ${Build.VERSION.SDK_INT}")
         graph = AppGraph(this)
         app.scai.core.connection.AppVisibility.install()
+    }
+
+    @Suppress("OVERRIDE_DEPRECATION")
+    override fun onTrimMemory(level: Int) {
+        super.onTrimMemory(level)
+        if (::graph.isInitialized) graph.onTrimMemory(level)
     }
 
     /** Crash recovery: the last uncaught exception is kept and shown in Settings → Diagnostics. */

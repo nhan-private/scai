@@ -136,6 +136,13 @@ class ConnectionManager(
     val ble = SonyBleRemote(context)
 
     private val connectMutex = Mutex()
+
+    /**
+     * Bumped by every user or system connect request and by [disconnect]. A reconnect loop remembers the
+     * value it started with and stops as soon as it changes, so it can never undo a disconnect the user
+     * made during its back-off, nor replace a camera the user switched to (Phase 16 defect P16-D2).
+     */
+    private val connectEpoch = java.util.concurrent.atomic.AtomicInteger()
     private var sessionJob: Job? = null
     private var wifiNetwork: Network? = null
     private var specifierCallback: ConnectivityManager.NetworkCallback? = null
@@ -245,14 +252,15 @@ class ConnectionManager(
         usbManager.requestPermission(device, PendingIntent.getBroadcast(context, 1, intent, flags))
     }
 
-    suspend fun connectUsb(device: UsbDevice) = connectMutex.withLock {
+    suspend fun connectUsb(device: UsbDevice, reconnectEpoch: Int? = null) = connectMutex.withLock {
+        if (!ownsAttempt(reconnectEpoch)) return@withLock
         val target = ConnectionTarget.Usb(device.deviceName)
         when (ConnectionPolicy.onConnectRequest(_state.value, lastTarget, target)) {
             ConnectionPolicy.Decision.ALREADY_CONNECTED -> { log('I', "Already connected to ${device.productName}"); return@withLock }
             ConnectionPolicy.Decision.ALREADY_CONNECTING -> { log('I', "Already connecting to ${device.productName}"); return@withLock }
             ConnectionPolicy.Decision.CONNECT -> {}
         }
-        userDisconnected = false
+        if (reconnectEpoch == null) userDisconnected = false
         if (!usbManager.hasPermission(device)) { requestUsbPermission(device); return@withLock }
         detachedUsb -= device.deviceName
         closeSessionLocked()
@@ -426,14 +434,15 @@ class ConnectionManager(
         if (ptp) DiscoveredCamera(host, "Sony camera (PC Remote)", "", null, true, "ptpip://$host") else null
     }
 
-    suspend fun connectWifi(cam: DiscoveredCamera) = connectMutex.withLock {
+    suspend fun connectWifi(cam: DiscoveredCamera, reconnectEpoch: Int? = null) = connectMutex.withLock {
+        if (!ownsAttempt(reconnectEpoch)) return@withLock
         val target = ConnectionTarget.Wifi(cam.host, cam.remoteApiBase != null)
         when (ConnectionPolicy.onConnectRequest(_state.value, lastTarget, target)) {
             ConnectionPolicy.Decision.ALREADY_CONNECTED -> { log('I', "Already connected to ${cam.host}"); return@withLock }
             ConnectionPolicy.Decision.ALREADY_CONNECTING -> { log('I', "Already connecting to ${cam.host}"); return@withLock }
             ConnectionPolicy.Decision.CONNECT -> {}
         }
-        userDisconnected = false
+        if (reconnectEpoch == null) userDisconnected = false
         closeSessionLocked()
         lastTarget = target
         lastWifiCamera = cam
@@ -521,6 +530,17 @@ class ConnectionManager(
         }
     }
 
+    /**
+     * A user/system request ([reconnectEpoch] null) starts a new epoch. A reconnect attempt proceeds only if
+     * nothing happened since its loop started and the user has not disconnected.
+     */
+    private fun ownsAttempt(reconnectEpoch: Int?): Boolean {
+        if (reconnectEpoch == null) { connectEpoch.incrementAndGet(); return true }
+        val ok = !userDisconnected && connectEpoch.get() == reconnectEpoch
+        if (!ok) log('I', "Reconnect attempt dropped: the user disconnected or chose another camera")
+        return ok
+    }
+
     private suspend fun closeSessionLocked() {
         sessionJob?.cancel(); sessionJob = null
         val s = _session.value ?: return
@@ -548,25 +568,29 @@ class ConnectionManager(
             is ConnectionTarget.Wifi -> if (target.remoteApi) ConnectionKind.WIFI_REMOTE_API else ConnectionKind.WIFI_PTP_IP
         }
         val max = ConnectionPolicy.MAX_RECONNECT_ATTEMPTS
+        val epoch = connectEpoch.get()
+        fun superseded() = userDisconnected || connectEpoch.get() != epoch
         for (attempt in 1..max) {
-            if (userDisconnected) return
+            if (superseded()) return
             if (target is ConnectionTarget.Usb && target.deviceName in detachedUsb) return
             _state.value = LinkState.Reconnecting(kind, attempt, reason)
             val wait = ConnectionPolicy.reconnectDelayMs(attempt)
             event(LogLevel.INFO, "connection.reconnect_attempt", "Reconnect attempt $attempt/$max in ${wait / 1000.0} s ($reason)",
                 "attempt" to attempt, "max" to max, "waitMs" to wait)
             delay(wait)
+            if (superseded()) return
             when (target) {
                 is ConnectionTarget.Usb -> {
                     refreshUsb()
                     val dev = usbDevice(target.deviceName) ?: usbManager.deviceList.values.firstOrNull { it.vendorId == UsbPtpTransport.SONY_VENDOR_ID }
-                    if (dev != null && usbManager.hasPermission(dev)) connectUsb(dev)
+                    if (dev != null && usbManager.hasPermission(dev)) connectUsb(dev, reconnectEpoch = epoch)
                 }
                 is ConnectionTarget.Wifi -> {
                     val cam = lastWifiCamera?.takeIf { it.host == target.host } ?: probeHost(target.host)
-                    if (cam != null) connectWifi(cam)
+                    if (cam != null) connectWifi(cam, reconnectEpoch = epoch)
                 }
             }
+            if (superseded()) return
             if (_state.value is LinkState.Connected) {
                 _reconnects.value++
                 event(LogLevel.INFO, "connection.reconnected", "Reconnected after $attempt attempt(s)", "attempts" to attempt); return
@@ -586,6 +610,7 @@ class ConnectionManager(
 
     suspend fun disconnect() {
         userDisconnected = true
+        connectEpoch.incrementAndGet()
         connectMutex.withLock { closeSessionLocked() }
         specifierCallback?.let { runCatching { connectivity.unregisterNetworkCallback(it) } }
         specifierCallback = null
@@ -605,7 +630,8 @@ class ConnectionManager(
         appendLine("External camera: ${context.packageManager.hasSystemFeature("android.hardware.camera.external")}")
         appendLine("Link: ${_state.value}")
         _session.value?.let { s ->
-            appendLine("Camera: ${s.identity} via ${s.kind}")
+            // The serial number identifies one physical body: shortened so a shared export does not carry it.
+            appendLine("Camera: ${s.identity.manufacturer} ${s.identity.model} · firmware ${s.identity.firmware.ifBlank { "?" }} · serial ${ConnectionPolicy.redactSerial(s.identity.serial)} via ${s.kind}")
             appendLine("Capabilities: ${s.capabilities.value.sorted().joinToString()}")
             s.capabilityEvidence.forEach { (c, why) -> appendLine("  ${if (c in s.capabilities.value) "+" else "-"} $c: $why") }
             appendLine("Status: ${s.status.value}")
