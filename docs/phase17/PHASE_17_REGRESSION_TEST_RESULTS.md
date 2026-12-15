@@ -11,7 +11,7 @@ Robolectric, simulated Sony camera). **No physical hardware.**
 | Phase 16 baseline | 525 → 533 (+8), no previously passing test now fails |
 | Phase 16 security intact | `LocalAddressTest` 8, `ConnectionRecoveryTest` 4, `MemoryTrimTest` 2: pass |
 | Camera control / capture / video / transfer / library / lifecycle suites | pass (unchanged from Phase 16) |
-| Lint | 0 errors, 52 warnings (same count as Phase 16), 9 hints |
+| Lint | 0 errors, 52 warnings (same count as Phase 16), 9 hints. `DataExtractionRules` now only asks for `fullBackupContent` on API 29–30, where `allowBackup="false"` already disables backup and transfer: informational, no effect |
 
 ## Phase 14 performance check (median of 5, `benchmarks/pipeline-phase17-median5.txt`)
 
