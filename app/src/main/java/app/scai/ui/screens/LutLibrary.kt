@@ -156,8 +156,9 @@ private fun LutDetails(vm: AppViewModel, l: LutInfo, frameState: State<MonitorFr
     var after by remember(l.fileName) { mutableStateOf<Bitmap?>(null) }
     var fromLive by remember(l.fileName) { mutableStateOf(false) }
     LaunchedEffect(l.fileName) {
-        // The camera picture before any LUT (original when a LUT is on, else the picture itself).
-        val src = frameState.value?.let { it.original ?: it.image }
+        // The camera picture before any LUT. Phase 17: never a LUT/log-converted picture (USB Streaming
+        // with a LUT on has no untouched copy), else the preview would stack two LUTs; the chart is used instead.
+        val src = frameState.value?.untransformedPicture()
         val base: IntArray? = src?.let { b ->
             runCatching {
                 val small = Bitmap.createScaledBitmap(b, pw, ph, true)

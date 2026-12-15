@@ -47,7 +47,16 @@ class MonitorFrame(
      * before/after split view). Null when nothing was transformed or the source draws itself.
      */
     val original: Bitmap? = null,
-)
+    /** Phase 17: true when [image] went through a LUT or log/HLG view conversion. */
+    val transformed: Boolean = false,
+) {
+    /**
+     * The camera picture with no colour transform, or null when only a transformed copy exists
+     * (USB Streaming / UVC with a LUT on). Used as the base for LUT previews so a LUT is never stacked
+     * on an already converted picture.
+     */
+    fun untransformedPicture(): Bitmap? = original ?: image?.takeIf { !transformed }
+}
 
 /** Monotonic pipeline counters, sampled by the live view controller for health and statistics. */
 data class PipelineCounters(
@@ -321,7 +330,7 @@ class MonitorPipeline(
         // reading the bitmap back, and a transformed image that sharpening replaces is not filled at all.
         val shownPx = if (transformed || pw == full.width) px else null
         if (transformed && !(s.sharpen > 0f)) small.setPixels(px, 0, pw, 0, 0, pw, ph)
-        finish(if (transformed) small else full, pw, ph, s, full.width, full.height, t0, t1, early, if (transformed) full else null, shownPx)
+        finish(if (transformed) small else full, pw, ph, s, full.width, full.height, t0, t1, early, if (transformed) full else null, shownPx, transformed)
     }
 
     private fun processArgb(f: ArgbFrame) {
@@ -342,7 +351,7 @@ class MonitorPipeline(
         // the user asked for a transformed view (LUT / log conversion).
         // Phase 14: when sharpening follows, it reads px directly and the unsharpened image is never shown.
         val img = if (transformed) smallPool.next(f.width, f.height).also { if (!(s.sharpen > 0f)) it.setPixels(px, 0, f.width, 0, 0, f.width, f.height) } else null
-        finish(img, f.width, f.height, s, f.sourceWidth, f.sourceHeight, t0, t0, early, shownPx = if (transformed) px else null)
+        finish(img, f.width, f.height, s, f.sourceWidth, f.sourceHeight, t0, t0, early, shownPx = if (transformed) px else null, transformed = transformed)
     }
 
     private fun transform(p: IntArray, n: Int, s: MonitorSettings, lut: Lut?): Boolean {
@@ -386,12 +395,12 @@ class MonitorPipeline(
     }
 
     private fun finish(image: Bitmap?, w: Int, h: Int, s: MonitorSettings, srcW: Int, srcH: Int, t0: Long, t1: Long, early: Analysis? = null,
-                       original: Bitmap? = null, shownPx: IntArray? = null) {
+                       original: Bitmap? = null, shownPx: IntArray? = null, transformed: Boolean = false) {
         val a = early ?: analyse(w, h, s)
         // shownPx is w × h; it matches the image only when the image has that size too.
         val shown = sharpened(image, s, shownPx?.takeIf { image != null && image.width == w && image.height == h })
         val t2 = System.nanoTime()
-        publish(MonitorFrame(shown, a.falseColor, a.overlay, a.scopes, srcW, srcH, ++seq, (t1 - t0) / 1e6f, (t2 - t1) / 1e6f, currentFocus, currentReceived, original))
+        publish(MonitorFrame(shown, a.falseColor, a.overlay, a.scopes, srcW, srcH, ++seq, (t1 - t0) / 1e6f, (t2 - t1) / 1e6f, currentFocus, currentReceived, original, transformed))
     }
 
     /** Large analysis buffers allocated so far (constant in steady state). */

@@ -1,3 +1,18 @@
+# SCAI 0.6.4-beta (versionCode 12) — 2026-12-15
+
+Phase 17 quality pass. **Not hardware-verified.** Updates in place over 0.6.3-beta (same signing key).
+Reports: `docs/phase17/`.
+
+* **Vietnamese:** 12 messages that still appeared in English (USB/Wi-Fi/Bluetooth setup help, live view
+  and recording notices) are now translated, and "Live View" is written the same way everywhere. A new
+  test fails the build if a screen text has no Vietnamese translation.
+* **LUT library preview:** with USB Streaming / a capture card and a LUT already on, the preview of
+  another LUT was drawn on top of the converted picture (two LUTs stacked). It now uses the reference
+  chart in that case.
+* **Privacy:** SCAI's private data (presets, transfer history, settings, crash log) is excluded from
+  Android 12+ phone-to-phone transfer as well as cloud backup.
+* No change to the screens' layout.
+
 # SCAI 0.6.3-beta (versionCode 11) — 2026-12-15
 
 Phase 16 security and reliability work. **Not hardware-verified.** Updates in place over 0.6.2-beta
