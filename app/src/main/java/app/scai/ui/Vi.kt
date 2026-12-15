@@ -533,6 +533,10 @@ object Vi {
         "The camera reports no changeable settings to save" to "Máy ảnh không báo thiết lập nào có thể đổi để lưu",
         "Save preset" to "Lưu preset",
         "Save presets" to "Lưu danh sách preset",
+        // Phase 17.5: video playback messages
+        "This phone cannot decode this video (its codec, profile or bit depth is not supported by the phone's decoders). The file is unchanged." to "Điện thoại này không giải mã được video này (codec, profile hoặc độ sâu bit không được bộ giải mã của máy hỗ trợ). File gốc không bị thay đổi.",
+        "MXF files cannot be played on Android: the system has no MXF reader, and XAVC Intra 4:2:2 10-bit is not supported by phone decoders. The file is listed and can be shared or exported." to "Không phát được file MXF trên Android: hệ thống không đọc được định dạng MXF, và bộ giải mã của điện thoại không hỗ trợ XAVC Intra 4:2:2 10-bit. File vẫn được liệt kê và có thể chia sẻ hoặc xuất ra.",
+        "This file is not a valid AVCHD/MPEG-TS stream." to "File này không phải luồng AVCHD/MPEG-TS hợp lệ.",
         // Phase 17: strings that had no Vietnamese entry (found by TranslationCoverageTest)
         "Live view" to "Live View",
         "Live view resumes when the camera is back." to "Live View sẽ chạy lại khi máy ảnh kết nối lại.",

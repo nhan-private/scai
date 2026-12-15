@@ -799,19 +799,64 @@ private fun decodePreview(context: android.content.Context, m: LocalMedia): Bitm
 @Composable
 private fun VideoPage(m: LocalMedia, active: Boolean) {
     var play by remember { mutableStateOf(false) }
+    var error by remember(m.key) { mutableStateOf<String?>(null) }
+    val format = remember(m.key) { MediaFormat.of(m.name, m.mime) }
     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-        if (play && active) {
-            AndroidView(factory = { ctx ->
+        when {
+            error != null -> Text(t(error!!), color = Color.White, modifier = Modifier.padding(32.dp), textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+            // Phase 17.5: MXF (XAVC Intra on cinema bodies) has no Android extractor; say so instead of a system error.
+            format == MediaFormat.MXF -> Text(t(MXF_NOT_PLAYABLE), color = Color.White, modifier = Modifier.padding(32.dp), textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+            play && active && format == MediaFormat.MTS -> AvchdPlayer(m) { error = it }
+            play && active -> AndroidView(factory = { ctx ->
                 VideoView(ctx).apply {
                     setVideoURI(m.uri)
                     setMediaController(MediaController(ctx).also { it.setAnchorView(this) })
                     setOnPreparedListener { start() }
+                    // Phase 17.5: an in-app message instead of the system "Can't play this video" dialog.
+                    setOnErrorListener { _, _, _ -> error = VIDEO_NOT_PLAYABLE; true }
                 }
             }, modifier = Modifier.fillMaxSize())
-        } else {
-            Icon(Icons.Rounded.PlayCircle, t("Play"), Modifier.size(84.dp).clickable { play = true }, tint = Color.White)
+            else -> Icon(Icons.Rounded.PlayCircle, t("Play"), Modifier.size(84.dp).clickable { play = true }, tint = Color.White)
         }
     }
+}
+
+private const val VIDEO_NOT_PLAYABLE = "This phone cannot decode this video (its codec, profile or bit depth is not supported by the phone's decoders). The file is unchanged."
+private const val MXF_NOT_PLAYABLE = "MXF files cannot be played on Android: the system has no MXF reader, and XAVC Intra 4:2:2 10-bit is not supported by phone decoders. The file is listed and can be shared or exported."
+
+/**
+ * Phase 17.5: AVCHD (.MTS/.M2TS, 192-byte packets) through Android's own MPEG-TS extractor, via
+ * [app.scai.core.media.M2tsDataSource] (no copy). Tap pauses/resumes.
+ */
+@Composable
+private fun AvchdPlayer(m: LocalMedia, onError: (String) -> Unit) {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val player = remember(m.key) { android.media.MediaPlayer() }
+    val pfd = remember(m.key) { runCatching { context.contentResolver.openFileDescriptor(m.uri, "r") }.getOrNull() }
+    androidx.compose.runtime.DisposableEffect(m.key) {
+        onDispose { runCatching { player.release() }; runCatching { pfd?.close() } }
+    }
+    AndroidView(factory = { ctx ->
+        android.view.TextureView(ctx).apply {
+            surfaceTextureListener = object : android.view.TextureView.SurfaceTextureListener {
+                override fun onSurfaceTextureAvailable(st: android.graphics.SurfaceTexture, w: Int, h: Int) {
+                    val source = pfd?.let { runCatching { app.scai.core.media.M2tsDataSource.open(java.io.FileInputStream(it.fileDescriptor).channel) }.getOrNull() }
+                    if (source == null) { onError("This file is not a valid AVCHD/MPEG-TS stream."); return }
+                    runCatching {
+                        player.setDataSource(source)
+                        player.setSurface(android.view.Surface(st))
+                        player.setOnPreparedListener { it.start() }
+                        player.setOnErrorListener { _, _, _ -> onError(VIDEO_NOT_PLAYABLE); true }
+                        player.prepareAsync()
+                    }.onFailure { onError(VIDEO_NOT_PLAYABLE) }
+                }
+                override fun onSurfaceTextureSizeChanged(st: android.graphics.SurfaceTexture, w: Int, h: Int) {}
+                override fun onSurfaceTextureDestroyed(st: android.graphics.SurfaceTexture): Boolean { runCatching { player.pause() }; return true }
+                override fun onSurfaceTextureUpdated(st: android.graphics.SurfaceTexture) {}
+            }
+            setOnClickListener { runCatching { if (player.isPlaying) player.pause() else player.start() } }
+        }
+    }, modifier = Modifier.fillMaxSize())
 }
 
 // ================================================================================ camera card

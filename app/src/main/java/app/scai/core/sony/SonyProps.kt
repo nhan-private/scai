@@ -69,9 +69,21 @@ object SonyCode {
     const val RemoteControlRestrictionStatus = 0xD264
     const val LiveViewImageQuality = 0xD26A
 
+    // Phase 17.5: properties whose value tables libgphoto2 documents (camlibs/ptp2/config.c,
+    // tables sony_silent_mode, sony_sensorcrop, sony_liveviewsettingeffect, sony_shutter_lag_timing,
+    // sony_300_jpegcompression, sony_300_compression, sony_pc_save_image_size/format, sony_focus_indication).
+    const val SilentMode = 0xD0DB
+    const val ShutterLagTiming = 0xD156
+    const val SensorCrop = 0xD219
+    const val LiveViewSettingEffect = 0xD231
+    const val JpegQuality = 0xD252
+    const val StillFileFormat = 0xD253
+    const val PcSaveImageSize = 0xD268
+    const val PcSaveImageFormat = 0xD269
+
     /** Properties whose values SCAI shows as raw codes: named by libgphoto2, values undocumented. */
     val rawValueCodes = setOf(FileFormatMovie, RecordingSettingMovie, PictureProfile, CreativeStyle, AfTrackingSensitivity,
-        IrisModeSetting, FocusModeSetting, ImageStabilization, ShutterType, MediaSlot1Status, MediaSlot2Status,
+        IrisModeSetting, FocusModeSetting, MediaSlot1Status, MediaSlot2Status,
         DeviceOverheatStatus, PriorityMode, RemoteControlRestrictionStatus, LiveViewImageQuality, LiveViewStatus)
 
     // Button-like controls (SetControlDeviceB). 1 = release, 2 = press.
@@ -197,6 +209,14 @@ object SonyCode {
         PriorityMode -> "Priority (camera / application)"
         RemoteControlRestrictionStatus -> "Remote control restriction"
         LiveViewImageQuality -> "Live view image quality"
+        SilentMode -> "Silent mode"
+        ShutterLagTiming -> "Shutter lag timing"
+        SensorCrop -> "APS-C / Super 35 crop"
+        LiveViewSettingEffect -> "Live view setting effect"
+        JpegQuality -> "JPEG quality"
+        StillFileFormat -> "Still file format"
+        PcSaveImageSize -> "PC save image size"
+        PcSaveImageFormat -> "PC save image format"
         CurrentFocusMagnifierRatio -> "Focus magnifier ratio"
         FocusMagnifierPosition -> "Focus magnifier position"
         FocusMagnifierSetting -> "Focus magnifier setting"
@@ -289,6 +309,16 @@ object SonyFormat {
         0x31L to "HEIF (Light)", 0x32L to "HEIF (Std)", 0x33L to "HEIF (Fine)", 0x34L to "HEIF (X.Fine)",
         0x41L to "RAW + HEIF (Light)", 0x42L to "RAW + HEIF (Std)", 0x43L to "RAW + HEIF (Fine)", 0x44L to "RAW + HEIF (X.Fine)",
     )
+    private val offOn = mapOf(0x01L to "Off", 0x02L to "On")
+    private val shutterType = mapOf(0x01L to "Auto", 0x02L to "Mechanical", 0x03L to "Electronic")
+    private val shutterLag = mapOf(0x01L to "Off", 0x02L to "Stable", 0x03L to "Fastest")
+    private val jpegQuality = mapOf(0x00L to "n/a", 0x01L to "Extra fine", 0x02L to "Fine", 0x03L to "Standard", 0x04L to "Light")
+    private val stillFileFormat = mapOf(0x01L to "RAW", 0x02L to "RAW + JPEG", 0x03L to "JPEG")
+    private val pcSaveSize = mapOf(0x01L to "Original", 0x02L to "2M")
+    private val pcSaveFormat = mapOf(0x00L to "Disabled", 0x01L to "RAW & JPEG", 0x02L to "JPEG only", 0x03L to "RAW only",
+        0x04L to "RAW & HEIF", 0x05L to "HEIF only")
+    private val focusIndication = mapOf(0x01L to "Unlocked", 0x02L to "Focus locked", 0x03L to "No focus (low contrast)",
+        0x05L to "Tracking: acquiring", 0x06L to "Tracking: focused", 0x07L to "Tracking: no focus", 0x08L to "Unpaused", 0x09L to "Paused")
     private val imageSize = mapOf(0x01L to "L", 0x02L to "M", 0x03L to "S")
     private val dro = mapOf(
         0x01L to "Off", 0x02L to "DRO", 0x10L to "DRO+", 0x1FL to "DRO Auto",
@@ -328,6 +358,15 @@ object SonyFormat {
             SonyCode.DRangeOptimize -> dro[raw] ?: hex(raw)
             SonyCode.FocusArea -> focusArea[raw] ?: hex(raw)
             SonyCode.CcFilter, SonyCode.AbFilter -> shift(raw)
+            SonyCode.SilentMode, SonyCode.SensorCrop, SonyCode.ImageStabilization -> offOn[raw] ?: hex(raw)
+            SonyCode.LiveViewSettingEffect -> when (raw) { 0x01L -> "On"; 0x02L -> "Off"; else -> hex(raw) } // inverted vs offOn
+            SonyCode.ShutterType -> shutterType[raw] ?: hex(raw)
+            SonyCode.ShutterLagTiming -> shutterLag[raw] ?: hex(raw)
+            SonyCode.JpegQuality -> jpegQuality[raw] ?: hex(raw)
+            SonyCode.StillFileFormat -> stillFileFormat[raw] ?: hex(raw)
+            SonyCode.PcSaveImageSize -> pcSaveSize[raw] ?: hex(raw)
+            SonyCode.PcSaveImageFormat -> pcSaveFormat[raw] ?: hex(raw)
+            SonyCode.FocusFound -> focusIndication[raw] ?: hex(raw)
             SonyCode.PriorityMode -> when (raw) { 0L -> "Camera"; 1L -> "Application"; else -> hex(raw) } // libgphoto2
             in SonyCode.rawValueCodes -> "Code ${hex(raw)}"
             SonyCode.BatteryLevel -> if (raw.toInt().toByte() < 0) "—" else "$raw%"
