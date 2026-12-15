@@ -9,12 +9,15 @@ Phase 17.5 research and implementation. **Not hardware-verified.** Updates in pl
   if it cannot, the viewer now says so instead of showing a blank screen.
 * **RAW (ARW) decoding:** a new button in the viewer decodes the RAW sensor data itself (uncompressed and
   compressed ARW 2.x) into a basic picture with automatic white balance and uncalibrated colour. Lossless
-  compressed ARW (α1, α7 IV and later in that mode) is refused with a reason and the embedded preview stays.
+  compressed ARW (offered by newer bodies) is refused with a reason and the embedded preview stays.
 * **More camera settings named:** shutter type, silent mode, APS-C/Super 35 crop, JPEG quality, still file
   format, PC save format and size, shutter lag timing and focus indication now show names instead of codes
   (value tables from libgphoto2). Movie format, recording setting and picture profile remain codes.
 * **Diagnostics export:** lists the video profiles the phone's decoders declare (H.264 4:2:2, HEVC Main 10,
   etc.), so one export shows whether the phone can play FX30 XAVC files.
+* **False colour on S-Log3 / HLG signals fixed:** when scopes measure the camera signal, the zones are now placed
+  in scene stops (18 % grey ± 1/6 stop, +1 stop, no light, clipped), following ARRI's published method. Before,
+  Rec.709 bands were applied to log codes, and "+1 stop" could be about 1.5 stops off. Rec.709 is unchanged.
 * MXF files and unplayable videos now show an explanation in the viewer.
 
 # SCAI 0.6.4-beta (versionCode 12) — 2026-12-15

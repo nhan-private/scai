@@ -3,7 +3,6 @@ package app.scai.core.media
 import android.graphics.ImageDecoder
 import android.media.MediaCodecInfo.CodecProfileLevel
 import android.media.MediaCodecList
-import android.os.Build
 
 /**
  * Phase 17.5: what this phone's decoders report, for the diagnostics export.
@@ -43,7 +42,7 @@ object DecoderSupport {
                 val caps = runCatching { info.getCapabilitiesForType(mime) }.getOrNull()
                 val profiles = caps?.profileLevels?.map { profileName(mime, it.profile) }?.distinct().orEmpty()
                 val sizes = caps?.videoCapabilities?.let { "max ${it.supportedWidths.upper}×${it.supportedHeights.upper}" } ?: ""
-                val hw = if (Build.VERSION.SDK_INT >= 29) (if (info.isHardwareAccelerated) "hardware" else "software") else "?"
+                val hw = if (info.isHardwareAccelerated) "hardware" else "software"
                 appendLine("$mime: ${info.name} ($hw, $sizes) profiles: ${profiles.joinToString().ifBlank { "none declared" }}")
             }
         }
