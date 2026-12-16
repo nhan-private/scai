@@ -1,3 +1,14 @@
+# SCAI 0.6.6-beta (versionCode 14) — 2026-12-16
+
+Fix release after a beta-test report: 0.6.5-beta installed but **closed immediately on opening**. The cause
+could not be reproduced here (no phone or emulator in the build environment). This release makes the cause
+visible. Updates in place over 0.6.5-beta (same signing key).
+
+* **Crash report screen:** if SCAI closed unexpectedly, the next launch shows the error report with
+  **Copy**, **Share** and **Open SCAI** buttons. It uses plain Android views, so it works even when the normal
+  UI is what fails. If start-up itself fails, SCAI no longer closes; it shows the report instead.
+* Release builds keep line numbers, so a report can be mapped back to the source exactly.
+
 # SCAI 0.6.5-beta (versionCode 13) — 2026-12-15
 
 Phase 17.5 research and implementation. **Not hardware-verified.** Updates in place over 0.6.4-beta

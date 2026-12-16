@@ -139,14 +139,29 @@ class ScaiApplication : Application() {
     lateinit var graph: AppGraph
         private set
 
+    /**
+     * Set when the object graph could not be built. The process then stays alive so that
+     * MainActivity can show the error (CrashReportScreen) instead of closing at once.
+     */
+    var startupError: Throwable? = null
+        private set
+
+    val graphReady: Boolean get() = ::graph.isInitialized
+
     override fun onCreate() {
         super.onCreate()
         installCrashLog()
         ScaiLog.addSink(LogcatSink)
         if (BuildConfig.DEBUG) ScaiLog.minRingLevel = LogLevel.DEBUG
         ScaiLog.i("SCAI", "SCAI ${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE}) on ${Build.MANUFACTURER} ${Build.MODEL}, API ${Build.VERSION.SDK_INT}")
-        graph = AppGraph(this)
-        app.scai.core.connection.AppVisibility.install()
+        try {
+            graph = AppGraph(this)
+            app.scai.core.connection.AppVisibility.install()
+        } catch (e: Throwable) {
+            startupError = e
+            writeCrash(this, Thread.currentThread(), e)
+            Log.e("SCAI", "Startup failed", e)
+        }
     }
 
     @Suppress("OVERRIDE_DEPRECATION")
@@ -159,13 +174,7 @@ class ScaiApplication : Application() {
     private fun installCrashLog() {
         val previous = Thread.getDefaultUncaughtExceptionHandler()
         Thread.setDefaultUncaughtExceptionHandler { t, e ->
-            runCatching {
-                val sw = StringWriter(); e.printStackTrace(PrintWriter(sw))
-                File(filesDir, "last_crash.txt").writeText(
-                    "SCAI ${BuildConfig.VERSION_NAME} on ${Build.MANUFACTURER} ${Build.MODEL} API ${Build.VERSION.SDK_INT}\n" +
-                        "Thread ${t.name}\n$sw"
-                )
-            }
+            writeCrash(this, t, e)
             previous?.uncaughtException(t, e)
         }
     }
@@ -179,6 +188,28 @@ class ScaiApplication : Application() {
 
     companion object {
         fun lastCrash(context: Context): String? = File(context.filesDir, "last_crash.txt").takeIf { it.exists() }?.readText()
-        fun clearCrash(context: Context) { File(context.filesDir, "last_crash.txt").delete() }
+        fun clearCrash(context: Context) {
+            File(context.filesDir, "last_crash.txt").delete()
+            File(context.filesDir, CRASH_SEEN).delete()
+        }
+
+        /** True when a crash was recorded and its report screen has not been shown yet. */
+        fun crashReportPending(context: Context): Boolean =
+            File(context.filesDir, "last_crash.txt").exists() && !File(context.filesDir, CRASH_SEEN).exists()
+
+        fun markCrashSeen(context: Context) { runCatching { File(context.filesDir, CRASH_SEEN).writeText("1") } }
+
+        internal fun writeCrash(context: Context, t: Thread, e: Throwable) {
+            runCatching {
+                val sw = StringWriter(); e.printStackTrace(PrintWriter(sw))
+                File(context.filesDir, "last_crash.txt").writeText(
+                    "SCAI ${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE}) on ${Build.MANUFACTURER} ${Build.MODEL} API ${Build.VERSION.SDK_INT}\n" +
+                        "Thread ${t.name}\n$sw"
+                )
+                File(context.filesDir, CRASH_SEEN).delete()
+            }
+        }
+
+        private const val CRASH_SEEN = "last_crash.seen"
     }
 }

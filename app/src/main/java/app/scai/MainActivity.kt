@@ -40,6 +40,26 @@ class MainActivity : ComponentActivity() {
             navigationBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT),
         )
         super.onCreate(savedInstanceState)
+        val app = application as ScaiApplication
+        if (!app.graphReady) {
+            // Start-up failed: show the error instead of closing, so it can be sent to the developer.
+            val report = ScaiApplication.lastCrash(this) ?: app.startupError?.stackTraceToString() ?: "Unknown start-up error"
+            CrashReportScreen.show(this, report, onContinue = null)
+            return
+        }
+        if (savedInstanceState == null && ScaiApplication.crashReportPending(this)) {
+            // The previous run crashed: show the report once, then open the app normally.
+            ScaiApplication.markCrashSeen(this)
+            CrashReportScreen.show(this, ScaiApplication.lastCrash(this).orEmpty(), onContinue = { startUi(); graph.connection.refreshUsb(); graph.videoSource.refresh() })
+            return
+        }
+        startUi()
+    }
+
+    private var uiStarted = false
+
+    private fun startUi() {
+        uiStarted = true
         setContent { ScaiRoot(graph, onLanguageChanged = { recreate() }) }
         handleUsbIntent(intent)
         lifecycleScope.launch {
@@ -56,7 +76,7 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun handleUsbIntent(intent: Intent?) {
-        if (intent?.action != UsbManager.ACTION_USB_DEVICE_ATTACHED) return
+        if (!uiStarted || intent?.action != UsbManager.ACTION_USB_DEVICE_ATTACHED) return
         val device: UsbDevice? = if (Build.VERSION.SDK_INT >= 33) intent.getParcelableExtra(UsbManager.EXTRA_DEVICE, UsbDevice::class.java)
         else @Suppress("DEPRECATION") intent.getParcelableExtra(UsbManager.EXTRA_DEVICE)
         device?.let { graph.connection.onUsbAttached(it) }
@@ -64,6 +84,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onStart() {
         super.onStart()
+        if (!uiStarted) return
         graph.connection.refreshUsb()
         graph.videoSource.refresh()
     }
