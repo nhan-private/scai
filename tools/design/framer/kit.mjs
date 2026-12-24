@@ -9,8 +9,11 @@ export const T = (text, style, color, p = {}) => {
   const [size, weight, line, track] = TYPE[style]
   return { t: 'T', n: text.replace(/\s+/g, ' ').slice(0, 36), p: { text, fontName: 'Inter', fontWeight: weight, fontSize: `${size}px`, lineHeight: `${line}px`, letterSpacing: `${track}em`, textColor: color, width: 'auto', ...p }, c: [] }
 }
-export const V = (name, p, ...kids) => F(name, { layout: 'stack', stackDirection: 'vertical', stackAlignment: 'start', width: '1fr', height: 'auto', gap: '0px', ...p }, kids)
-export const H = (name, p, ...kids) => F(name, { layout: 'stack', stackDirection: 'horizontal', stackAlignment: 'center', width: '1fr', height: 'auto', gap: '0px', ...p }, kids)
+/** Picture that fills a plain (non-stack) frame. */
+export const Pic = (w, h, v) => S('Cảnh', scene(w, h, v), w, h, { position: 'absolute', left: '0px', top: '0px' })
+const spaced = (p) => { const q = { ...p }; if (String(q.stackDistribution).startsWith('space')) delete q.gap; return q }
+export const V = (name, p, ...kids) => F(name, spaced({ layout: 'stack', stackDirection: 'vertical', stackAlignment: 'start', width: '1fr', height: 'auto', gap: '0px', ...p }), kids)
+export const H = (name, p, ...kids) => F(name, spaced({ layout: 'stack', stackDirection: 'horizontal', stackAlignment: 'center', width: '1fr', height: 'auto', gap: '0px', ...p }), kids)
 export const abs = (left, top, w, h, p = {}) => ({ position: 'absolute', left: `${left}px`, top: `${top}px`, width: `${w}px`, height: `${h}px`, ...p })
 
 /** Landscape scene for picture areas: sky, sun, ridges. Own drawing, five colour variations. */
@@ -46,7 +49,7 @@ export function kit(theme) {
   k.roundBtn = (g, o = {}, size = 40) => I(g, { theme, shape: 'round', tone: 'neutral', size, ...o })
   k.topBar = (sub, right = ['theme', 'info']) => H('Đầu trang', { gap: '11px' }, icon('logo', { shape: 'vivid', size: 42 }),
     V('Tên app', { gap: '0px' }, T('SCAI', 'title', c('ink')), T(sub, 'caption', c('ink3'), { fontSize: '12.5px', lineHeight: '16px' })), H('Nút phải', { width: 'auto', gap: '8px' }, right.map((g) => k.roundBtn(g))))
-  k.title = (text, right = []) => H('Đầu trang', { stackDistribution: 'space-between', padding: '2px 0px 0px 2px' }, T(text, 'display', c('ink')), H('Nút phải', { width: 'auto', gap: '8px' }, right.map((g) => k.roundBtn(g))))
+  k.title = (text, right = []) => H('Đầu trang', { stackDistribution: 'space-between', padding: '2px 0px 0px 2px' }, T(text, 'display', c('ink')), right.length > 0 && H('Nút phải', { width: 'auto', gap: '8px' }, right.map((g) => k.roundBtn(g))))
   k.section = (text, right) => H('Tiêu đề nhóm', { stackDistribution: 'space-between', padding: '6px 2px 0px 4px', height: right ? '38px' : 'auto' }, T(text, 'headline', c('ink')), right)
   k.primary = (g, text, p = {}) => H('Nút chính', { height: '52px', radius: '999px', stackDistribution: 'center', gap: '10px', fill: `linear-gradient(180deg, ${raw('accentHi')} 0%, ${raw('accentLo')} 100%)`, boxShadows: ['inset 0px 1px 0px 0px rgba(255, 255, 255, 0.38)', '0px 12px 24px -10px rgba(0, 98, 230, 0.6)'], ...p }, g && I(g, { theme: 'dark', shape: 'line', tone: 'neutral', size: 21 }), T(text, 'headline', c('onAccent')))
   k.plain = (g, text, p = {}) => H('Nút phụ', { height: '44px', stackDistribution: 'center', gap: '9px', ...p }, g && k.line16(g, 20), T(text, 'headline', c('ink')))
@@ -63,7 +66,7 @@ export function kit(theme) {
   k.stat = (g, tone, value, label) => V(`Số liệu ${label}`, { padding: '14px', gap: '10px', radius: '22px', fill: glass, border: `1px solid ${line}`, boxShadows: [topLight, lift(16, 30)] }, icon(g, { tone, size: 36, shape: 'round' }), V('Số', { gap: '0px' }, T(value, 'title', c('ink')), T(label, 'caption', c('ink3'))))
   k.search = (hint) => H('Ô tìm kiếm', { height: '46px', radius: '16px', padding: '0px 14px 0px 14px', gap: '10px', fill: c('well'), border: `1px solid ${d ? 'rgba(255, 255, 255, 0.07)' : 'rgba(11, 18, 32, 0.05)'}` }, k.line16('search', 19), T(hint, 'body', c('ink3')))
 
-  const TABS = [['monitor', 'Khung ngắm'], ['sliders', 'Điều khiển'], ['camera', 'Chụp'], ['library', 'Thư viện'], ['connect', 'Kết nối'], ['settings', 'Cài đặt']]
+  const TABS = [['monitor', 'Live View'], ['sliders', 'Điều khiển'], ['camera', 'Chụp'], ['library', 'Thư viện'], ['connect', 'Kết nối'], ['settings', 'Cài đặt']]
   k.tabBar = (on, linked = false, p = {}) => H('Thanh tab', { ...abs(12, 760, 366, 66), radius: '33px', padding: '5px', zIndex: 4, fill: c('bar'), backgroundBlur: '22px', border: `1px solid ${d ? 'rgba(255, 255, 255, 0.13)' : 'rgba(255, 255, 255, 0.95)'}`, boxShadows: [topLight, `0px 18px 36px -14px ${d ? 'rgba(0, 0, 0, 0.75)' : 'rgba(20, 44, 100, 0.34)'}`], ...p },
     TABS.map(([g, t], n) => V(`Tab ${t}`, { height: '1fr', radius: '28px', stackAlignment: 'center', stackDistribution: 'center', gap: '3px', ...(n === on ? { fill: d ? 'linear-gradient(180deg, rgba(255, 255, 255, 0.26) 0%, rgba(255, 255, 255, 0.12) 100%)' : c('solid'), boxShadows: [topLight, `0px 6px 14px -6px ${raw('shade')}`] } : {}) },
       k.line16(g, 23, n === on ? 'blue' : 'neutral'), T(t, 'label', n === on ? c('accent') : c('ink2'), { fontSize: '10.5px', lineHeight: '13px', fontWeight: n === on ? 600 : 500 }),
