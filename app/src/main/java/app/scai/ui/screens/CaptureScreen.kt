@@ -1,5 +1,6 @@
 package app.scai.ui.screens
 
+import app.scai.ui.HoldLiveView
 import android.content.res.Configuration
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
@@ -85,6 +86,7 @@ import app.scai.core.camera.Capability
 import app.scai.core.camera.ConnectionKind
 import app.scai.core.camera.MediaKind
 import app.scai.core.camera.PropId
+import app.scai.core.camera.ValueTag
 import app.scai.core.connection.LinkState
 import app.scai.core.media.LocalMediaRepository
 import app.scai.core.transfer.TransferState
@@ -109,7 +111,7 @@ import kotlinx.coroutines.launch
 
 @Composable
 fun CaptureScreen(vm: AppViewModel, contentPadding: Modifier, onOpenLibrary: () -> Unit) {
-    DisposableEffect(Unit) { vm.acquireLiveView(); onDispose { vm.releaseLiveView() } }
+    HoldLiveView(vm)
     val landscape = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
     var video by rememberSaveable { mutableStateOf(false) }
     var timer by rememberSaveable { mutableStateOf(0) }
@@ -158,12 +160,10 @@ private fun Preview(vm: AppViewModel, modifier: Modifier, flash: Float) {
                 drawImage(b.asImageBitmap(), dstOffset = IntOffset(((size.width - w) / 2).toInt(), ((size.height - h) / 2).toInt()), dstSize = IntSize(w.toInt(), h.toInt()))
             }
         } ?: Text(t("Live view appears here when a camera is connected"), style = ScaiType.caption, color = ScaiColors.TextTertiary, modifier = Modifier.align(Alignment.Center).padding(24.dp))
-        if (status.recording) {
-            var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
-            LaunchedEffect(Unit) { while (true) { now = System.currentTimeMillis(); delay(250) } }
-            val secs = ((now - (status.recordingSinceMillis ?: now)) / 1000).coerceAtLeast(0)
-            Box(Modifier.align(Alignment.TopCenter).padding(10.dp)) {
-                StatusPill("REC %02d:%02d:%02d".format(secs / 3600, (secs / 60) % 60, secs % 60), ScaiColors.Rec)
+        val rec by vm.recording.collectAsState()
+        if (rec.recording) {
+            app.scai.ui.glass.GlassSurface(Modifier.align(Alignment.TopCenter).padding(10.dp), shape = androidx.compose.foundation.shape.RoundedCornerShape(16.dp)) {
+                app.scai.ui.components.RecTally(rec, Modifier.padding(horizontal = 12.dp, vertical = 6.dp))
             }
         }
         if (flash > 0f) Box(Modifier.fillMaxSize().background(Color.White.copy(alpha = flash)))
@@ -192,9 +192,9 @@ private fun Controls(vm: AppViewModel, video: Boolean, setVideo: (Boolean) -> Un
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 // last capture
                 val last = items.firstOrNull { it.state == TransferState.SAVED }
-                LastCaptureThumb(last?.destUri, last?.kind, Modifier.weight(1f), onOpenLibrary)
+                LastCaptureThumb(vm, last?.destUri, last?.kind, Modifier.weight(1f), onOpenLibrary)
                 ShutterButton(
-                    video = video, recording = status.recording, busy = capturing,
+                    video = video, recording = vm.recording.collectAsState().value.recording, busy = capturing,
                     enabled = if (video) canVideo else canPhoto,
                     onTap = {
                         when {
@@ -211,7 +211,20 @@ private fun Controls(vm: AppViewModel, video: Boolean, setVideo: (Boolean) -> Un
                 }
             }
             if (!video && timer > 0) Text(t("Self-timer %d s", timer), style = ScaiType.caption, color = ScaiColors.Accent, modifier = Modifier.padding(top = 6.dp))
-            if (!video && Capability.CONTINUOUS_SHOOTING in caps) Text(t("Hold the shutter for burst shooting"), style = ScaiType.caption, color = ScaiColors.TextTertiary, modifier = Modifier.padding(top = 6.dp))
+            val bursting by vm.bursting.collectAsState()
+            if (!video && bursting) Text(t("Burst: shutter held — release to stop"), style = ScaiType.caption, color = ScaiColors.Rec, modifier = Modifier.padding(top = 6.dp))
+            else if (!video && Capability.CONTINUOUS_SHOOTING in caps) Text(t("Hold the shutter for burst shooting"), style = ScaiType.caption, color = ScaiColors.TextTertiary, modifier = Modifier.padding(top = 6.dp))
+            // Bracketing follows the camera's own drive mode (set it in the Drive mode chip below).
+            val driveTag = props.firstOrNull { it.id == PropId.DRIVE_MODE }?.currentTag
+            val driveLabel = props.firstOrNull { it.id == PropId.DRIVE_MODE }?.valueLabel.orEmpty()
+            val bracketHint = when {
+                video -> null
+                driveTag == ValueTag.DRIVE_BRACKET_EXPOSURE && driveLabel.startsWith("Bracket C") -> "Continuous bracket: SCAI holds the shutter until the camera has taken the whole set"
+                driveTag == ValueTag.DRIVE_BRACKET_EXPOSURE -> "Single bracket: the camera takes one frame of the set per shutter press"
+                driveTag == ValueTag.DRIVE_BRACKET_WB || driveTag == ValueTag.DRIVE_BRACKET_DRO -> "Bracket: one press records three images"
+                else -> null
+            }
+            bracketHint?.let { Text(t(it), style = ScaiType.caption, color = ScaiColors.Info, modifier = Modifier.padding(top = 6.dp)) }
             Spacer(Modifier.height(14.dp))
             // Quick capture settings from the camera itself
             val quick = listOf(PropId.DRIVE_MODE, PropId.IMAGE_QUALITY, PropId.SHOOT_MODE, PropId.SAVE_DESTINATION, PropId.POSTVIEW_SIZE, PropId.MOVIE_FORMAT, PropId.MOVIE_QUALITY)
@@ -227,8 +240,20 @@ private fun Controls(vm: AppViewModel, video: Boolean, setVideo: (Boolean) -> Un
             }
         }
     }
+    val controls by vm.photoControls.collectAsState()
+    val pending by vm.controlPending.collectAsState()
+    val feedback by vm.controlFeedback.collectAsState()
     picker?.let { id ->
-        props.firstOrNull { it.id == id }?.let { p ->
+        // Settings with a photography control (drive mode…) use the shared adjustment panel, so
+        // read-only states, camera confirmation and grouping behave as on the Monitor.
+        val c = controls.firstOrNull { it.setting.propId == id }
+        if (c != null) {
+            androidx.compose.ui.window.Dialog(onDismissRequest = { picker = null }) {
+                app.scai.ui.components.AdjustmentPanel(c, c.code in pending, feedback[c.code],
+                    PhotoControlActions(step = vm::stepControl, select = vm::selectControl, auto = vm::setControlAuto),
+                    onClose = { picker = null })
+            }
+        } else props.firstOrNull { it.id == id }?.let { p ->
             OptionPicker(t(p.label), p.options.map { it.key to it.label }, p.currentKey, { k -> vm.setProperty(p, k); picker = null }, { picker = null })
         }
     }
@@ -236,7 +261,8 @@ private fun Controls(vm: AppViewModel, video: Boolean, setVideo: (Boolean) -> Un
 
 /** Shutter that morphs between photo disc, video disc and recording square. */
 @Composable
-private fun ShutterButton(video: Boolean, recording: Boolean, busy: Boolean, enabled: Boolean, onTap: () -> Unit, onHold: (Boolean) -> Unit) {
+internal fun ShutterButton(video: Boolean, recording: Boolean, busy: Boolean, enabled: Boolean, onTap: () -> Unit, onHold: (Boolean) -> Unit,
+    buttonSize: androidx.compose.ui.unit.Dp = 84.dp) {
     val tap = haptic()
     var pressed by remember { mutableStateOf(false) }
     var holding by remember { mutableStateOf(false) }
@@ -245,8 +271,12 @@ private fun ShutterButton(video: Boolean, recording: Boolean, busy: Boolean, ena
     val innerScale by animateFloatAsState(when { recording -> 0.5f; pressed -> 0.84f; busy -> 0.9f; else -> 1f }, Motion.bouncy(), label = "scale")
     val ring by animateDpAsState(if (pressed) 4.dp else 3.dp, Motion.plain(), label = "ring")
     val reduce = LocalScaiUi.current.reduceMotion
+    // One-shot ripple ring on each press (confirmation the press was taken), not a looping effect.
+    val ripple = remember { androidx.compose.animation.core.Animatable(1f) }
+    val scope = rememberCoroutineScope()
+    fun pulse() { if (!reduce) scope.launch { ripple.snapTo(0f); ripple.animateTo(1f, androidx.compose.animation.core.tween(420)) } }
     Box(
-        Modifier.size(84.dp).graphicsLayer { alpha = if (enabled) 1f else 0.35f }
+        Modifier.size(buttonSize).graphicsLayer { alpha = if (enabled) 1f else 0.35f }
             .semantics { contentDescription = if (video) (if (recording) "Stop recording" else "Start recording") else "Shutter" }
             .pointerInput(enabled, video) {
                 if (!enabled) return@pointerInput
@@ -258,13 +288,16 @@ private fun ShutterButton(video: Boolean, recording: Boolean, busy: Boolean, ena
                         // Releasing after a long-press ends the burst.
                         if (holding) { holding = false; onHold(false) }
                     },
-                    onTap = { tap(); onTap() },
-                    onLongPress = { if (!video) { tap(); holding = true; onHold(true) } },
+                    onTap = { tap(); pulse(); onTap() },
+                    onLongPress = { if (!video) { tap(); pulse(); holding = true; onHold(true) } },
                 )
             },
         contentAlignment = Alignment.Center,
     ) {
         Canvas(Modifier.fillMaxSize()) {
+            val p = ripple.value
+            if (p < 1f) drawCircle((if (video) ScaiColors.Rec else Color.White).copy(alpha = (1f - p) * 0.55f),
+                radius = size.minDimension / 2 * (1f + 0.32f * p), style = Stroke((2.dp.toPx() * (1f - p)).coerceAtLeast(0.5f)))
             drawCircle(Color.White, radius = size.minDimension / 2 - ring.toPx() / 2, style = Stroke(ring.toPx()))
             val s = (size.minDimension - 16.dp.toPx()) * innerScale
             val tl = Offset((size.width - s) / 2, (size.height - s) / 2)
@@ -275,16 +308,10 @@ private fun ShutterButton(video: Boolean, recording: Boolean, busy: Boolean, ena
 }
 
 @Composable
-private fun LastCaptureThumb(uri: String?, kind: MediaKind?, modifier: Modifier, onOpen: () -> Unit) {
-    val context = LocalContext.current
+private fun LastCaptureThumb(vm: AppViewModel, uri: String?, kind: MediaKind?, modifier: Modifier, onOpen: () -> Unit) {
     var bmp by remember(uri) { mutableStateOf<android.graphics.Bitmap?>(null) }
-    LaunchedEffect(uri) {
-        bmp = uri?.let { u ->
-            kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-                runCatching { context.contentResolver.loadThumbnail(android.net.Uri.parse(u), android.util.Size(200, 200), null) }.getOrNull()
-            }
-        }
-    }
+    // Same thumbnail path as the library: RAW-only captures use the embedded preview.
+    LaunchedEffect(uri) { bmp = uri?.let { u -> vm.thumbnail(android.net.Uri.parse(u), kind) } }
     Box(modifier, contentAlignment = Alignment.Center) {
         Box(Modifier.size(54.dp).clip(RoundedCornerShape(14.dp)).background(Color.White.copy(alpha = 0.08f))
             .border(1.dp, Color.White.copy(alpha = 0.25f), RoundedCornerShape(14.dp)).clickable(onClick = onOpen),
@@ -295,7 +322,6 @@ private fun LastCaptureThumb(uri: String?, kind: MediaKind?, modifier: Modifier,
             }
         }
     }
-    @Suppress("UNUSED_EXPRESSION") kind
 }
 
 @Composable

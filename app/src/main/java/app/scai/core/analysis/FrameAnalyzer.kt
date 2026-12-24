@@ -1,212 +1,194 @@
 package app.scai.core.analysis
 
 import app.scai.settings.MonitorSettings
-import app.scai.settings.ScopeMode
+import java.util.concurrent.atomic.AtomicLong
 
-/** Results of analysing one frame. Arrays are owned by the analyzer and reused between frames. */
+/**
+ * Results of analysing one frame. Arrays belong to one of the analyzer's three result slots and are
+ * reused three frames later (no per-frame allocation): one slot is on screen, one is being written,
+ * one is spare for a late draw.
+ */
 class ScopeData(
     val lumaHist: IntArray,
     val rHist: IntArray,
     val gHist: IntArray,
     val bHist: IntArray,
     val histMax: Int,
-    /** ARGB image, [waveW] × 256 (row 0 = 100 %). */
+    /** ARGB image, [waveW] × 256 (row 0 = 100 %), or null when the waveform is off. */
     val waveform: IntArray?,
     val waveW: Int,
-    /** ARGB image, 256 × 256 centred on (128,128). */
+    /** ARGB image, 256 × 256 centred on (128,128), or null when the vectorscope is off. */
     val vectorscope: IntArray?,
     val meanLuma: Double,
     val clippedPercent: Double,
     val crushedPercent: Double,
     val evOffset: Double,
+    /** Transfer curve the exposure reading assumed ("Rec.709", "S-Log3", "HLG"). */
+    val exposureCurve: String = "Rec.709",
+    val hasLumaHistogram: Boolean = true,
+    val hasRgbHistogram: Boolean = true,
+    /** Increments per analysed frame (UI uses it to refresh scope bitmaps). */
+    val sequence: Long = 0,
+    /** Hue distribution ([VectorscopeTool.HUE_BINS] bins), or null when the hue/saturation panel is off. */
+    val hueHist: IntArray? = null,
+    /** Saturation distribution ([VectorscopeTool.SAT_BINS] bins), or null when the panel is off. */
+    val satHist: IntArray? = null,
+    /** Samples behind the vectorscope / hue / saturation data. */
+    val chromaSamples: Int = 0,
 )
 
 /**
- * Real per-pixel analysis of the live camera image at the processing resolution.
+ * Orchestrates the monitoring tools for one frame: computes the luma plane once (shared), then runs
+ * only the tools that are switched on, each in its own module ([HistogramTool], [WaveformTool],
+ * [VectorscopeTool], [ZebraTool], [PeakingTool], [FalseColorTool], [ExposureTool]).
  * Thread-confined: call [analyze] from one worker thread.
  */
-class FrameAnalyzer {
+class FrameAnalyzer(
+    /**
+     * Optional second thread for the per-pixel overlay pass. When set, luma and the overlay tools run
+     * on two row bands at once (the calling thread does the top band). Each band writes only its own
+     * rows; the luma plane is complete before any tool reads it (peaking reads neighbouring rows).
+     */
+    private val helper: java.util.concurrent.ExecutorService? = null,
+) {
     private var luma = IntArray(0)
-    private val lumaHist = IntArray(256)
-    private val rHist = IntArray(256)
-    private val gHist = IntArray(256)
-    private val bHist = IntArray(256)
-    private var waveAcc = IntArray(0)
-    private var waveImg = IntArray(0)
-    private val vecAcc = IntArray(256 * 256)
-    private val vecImg = IntArray(256 * 256)
-    private var frame = 0
+    private var edgeMask = ByteArray(0)
+    private val waveformTool = WaveformTool()
+    private val vectorscopeTool = VectorscopeTool()
+    private var frame = 0L
+
+    private class Slot {
+        val luma = IntArray(256); val r = IntArray(256); val g = IntArray(256); val b = IntArray(256)
+        var wave = IntArray(0)
+        val vec = IntArray(256 * 256)
+        val hue = IntArray(VectorscopeTool.HUE_BINS); val sat = IntArray(VectorscopeTool.SAT_BINS)
+    }
+    private val slots = Array(3) { Slot() }
+    private var slotIndex = 0
 
     /**
-     * @param px source pixels (display-referred, after profile/LUT if the user chose to analyse those)
-     * @param overlay output ARGB overlay (zebra / peaking / false colour), same size as [px]; may be null
-     * @return scope data, or null if no scope or meter is enabled
+     * Runs [block] over rows [0, h): on two bands in parallel when a helper thread is available and the
+     * frame is large enough, otherwise in one call. Returns when both bands are done; a failure in the
+     * helper band is rethrown here.
      */
-    fun analyze(px: IntArray, w: Int, h: Int, s: MonitorSettings, overlay: IntArray?, falseColorOut: IntArray?): ScopeData? {
-        val n = w * h
-        if (luma.size < n) luma = IntArray(n)
-        frame++
-        val needHist = s.histogram || s.exposureMeter
-        val needWave = s.waveform
-        val needVec = s.vectorscope
-        if (needHist) { lumaHist.fill(0); rHist.fill(0); gHist.fill(0); bHist.fill(0) }
-        val waveW = minOf(w, 360)
-        if (needWave) {
-            val sz = waveW * 256 * (if (s.scopeMode == ScopeMode.LUMA) 1 else 3)
-            if (waveAcc.size != sz) { waveAcc = IntArray(sz); waveImg = IntArray(waveW * 256) }
-            waveAcc.fill(0)
+    private inline fun inBands(h: Int, crossinline block: (y0: Int, y1: Int) -> Unit) {
+        val ex = helper
+        if (ex == null || h < MIN_PARALLEL_ROWS) { block(0, h); return }
+        val mid = h / 2
+        val other = ex.submit { block(mid, h) }
+        try { block(0, mid) } finally {
+            try { other.get() } catch (e: java.util.concurrent.ExecutionException) { throw e.cause ?: e }
         }
-        if (needVec) vecAcc.fill(0)
-        val zebraHi = s.zebraLevel * 255 / 100
-        val zebraLo = if (s.zebraLowLevel > 0) s.zebraLowLevel * 255 / 100 else -1
-        val doZebra = s.zebra && overlay != null
-        val doFalse = s.falseColor && falseColorOut != null
-        val phase = (frame / 2) % 8
-        var sum = 0L
-        var clipped = 0
-        var crushed = 0
-        val stepVec = if (n > 400_000) 2 else 1
+    }
 
-        for (y in 0 until h) {
-            val row = y * w
-            for (x in 0 until w) {
-                val i = row + x
-                val c = px[i]
-                val r = (c shr 16) and 0xFF; val g = (c shr 8) and 0xFF; val b = c and 0xFF
-                val l = (54 * r + 183 * g + 19 * b) shr 8 // Rec.709 luma
-                luma[i] = l
-                sum += l
-                if (l >= 253) clipped++ else if (l <= 2) crushed++
-                if (needHist) { lumaHist[l]++; rHist[r]++; gHist[g]++; bHist[b]++ }
-                if (needWave) {
-                    val col = x * waveW / w
-                    when (s.scopeMode) {
-                        ScopeMode.LUMA -> waveAcc[col * 256 + l]++
-                        else -> { waveAcc[col * 256 + r]++; waveAcc[(waveW + col) * 256 + g]++; waveAcc[(2 * waveW + col) * 256 + b]++ }
+    /** Large buffers allocated so far (frame-size or scope images); stays constant in steady state. */
+    val allocations = AtomicLong()
+
+    /**
+     * @param px pixels to measure (camera signal or displayed image, see MonitorSettings.scopesSource)
+     * @param overlay output ARGB overlay (zebra + peaking), same size as [px]; may be null
+     * @param falseColorOut output false-colour image, same size as [px]; may be null
+     * @param overlays run the per-pixel display effects (zebra, peaking, false colour)
+     * @param scopes run the scopes and meters (histograms, waveform, vectorscope, exposure)
+     * @return scope data, or null when no scope or meter is enabled (or [scopes] is false)
+     */
+    fun analyze(
+        px: IntArray, w: Int, h: Int, s: MonitorSettings, overlay: IntArray?, falseColorOut: IntArray?,
+        overlays: Boolean = true, scopes: Boolean = true,
+    ): ScopeData? {
+        val n = w * h
+        frame++
+        val needLuma = (scopes && (s.histogram || s.exposureMeter || s.waveform)) || (overlays && wantsOverlays(s))
+        if (needLuma) {
+            if (luma.size < n) { luma = IntArray(n); allocations.incrementAndGet() }
+            val l = luma
+            inBands(h) { y0, y1 -> LumaPlane.compute(px, y0 * w, y1 * w, l) }
+        }
+        val drawOverlay = overlays && overlay != null && wantsOverlayLayer(s)
+        val drawFalse = overlays && s.falseColor && falseColorOut != null
+        if (drawOverlay || drawFalse) {
+            val l = luma
+            val phase = ((frame / 2) % 8).toInt()
+            val fcTable = if (drawFalse) FalseColorTool.tableFor(ExposureTool.curveFor(s.scopesSource, s.profile)) else null
+            val filtered = drawOverlay && s.peaking && s.peakingNoiseFilter
+            if (filtered && edgeMask.size < n) { edgeMask = ByteArray(n); allocations.incrementAndGet() }
+            val mask = edgeMask
+            inBands(h) { y0, y1 ->
+                if (drawOverlay) {
+                    // Zebra writes every pixel of its rows; otherwise clear them. Clip warnings and peaking draw on top.
+                    if (s.zebra) ZebraTool.render(l, w, h, s.zebraLevel, s.zebraLowLevel, phase, overlay!!, y0, y1)
+                    else overlay!!.fill(0, y0 * w, y1 * w)
+                    if (s.clipWarning) ClipWarningTool.render(l, w, h, s.highlightWarnLevel, s.shadowWarnLevel, overlay, y0, y1)
+                    if (s.peaking) {
+                        if (filtered) PeakingTool.mask(l, w, h, s.peakingSensitivity, mask, y0, y1)
+                        else PeakingTool.render(l, w, h, s.peakingSensitivity, s.peakingColor, overlay, y0, y1)
                     }
                 }
-                if (needVec && (x % stepVec == 0)) {
-                    // BT.709 Cb/Cr scaled to ±128
-                    val cb = (-29 * r - 99 * g + 128 * b) shr 8
-                    val cr = (128 * r - 116 * g - 12 * b) shr 8
-                    val vx = (128 + cb).coerceIn(0, 255); val vy = (128 - cr).coerceIn(0, 255)
-                    vecAcc[vy * 256 + vx]++
-                }
-                if (overlay != null) {
-                    overlay[i] = if (doZebra && (l >= zebraHi || (zebraLo >= 0 && l <= zebraLo)) && ((x + y + phase) and 7) < 3) {
-                        if (l >= zebraHi) ZEBRA_HI else ZEBRA_LO
-                    } else 0
-                }
-                if (doFalse) falseColorOut!![i] = falseColor(l)
+                if (drawFalse) FalseColorTool.render(l, y0 * w, y1 * w, falseColorOut!!, fcTable!!)
             }
+            // The filter reads neighbouring rows of the mask, so it runs after the whole mask is ready.
+            if (filtered) inBands(h) { y0, y1 -> PeakingTool.draw(mask, w, h, s.peakingColor, overlay!!, y0, y1) }
         }
 
-        if (s.peaking && overlay != null) peaking(w, h, s.peakingSensitivity, s.peakingColor, overlay)
-
-        if (!(needHist || needWave || needVec)) return null
-        val mean = sum.toDouble() / n
-        val wave = if (needWave) renderWave(waveW, s.scopeMode, h) else null
-        val vec = if (needVec) renderVec(n / stepVec) else null
+        if (!scopes || !wantsScopes(s)) return null
+        slotIndex = (slotIndex + 1) % slots.size
+        val slot = slots[slotIndex]
+        val lumaHist = s.histogram || s.exposureMeter
+        if (lumaHist) HistogramTool.luma(luma, n, slot.luma)
+        if (s.rgbHistogram) HistogramTool.rgb(px, n, slot.r, slot.g, slot.b)
+        val waveW = minOf(w, WAVEFORM_MAX_WIDTH)
+        val wave = if (s.waveform) {
+            if (slot.wave.size != waveW * 256) { slot.wave = IntArray(waveW * 256); allocations.incrementAndGet() }
+            waveformTool.render(px, luma, w, h, s.scopeMode, waveW, slot.wave); slot.wave
+        } else null
+        var chroma = 0
+        if (s.vectorscope || s.hueSatPanel) chroma = vectorscopeTool.render(px, w, h, if (s.vectorscope) slot.vec else null, s.vectorscopeZoom)
+        val vec = if (s.vectorscope) slot.vec else null
+        if (s.hueSatPanel) vectorscopeTool.hueSaturation(slot.hue, slot.sat)
+        val exposure = if (lumaHist) ExposureTool.measure(slot.luma, n, ExposureTool.curveFor(s.scopesSource, s.profile)) else null
         return ScopeData(
-            lumaHist.copyOf(), rHist.copyOf(), gHist.copyOf(), bHist.copyOf(),
-            maxOf(lumaHist.max(), 1), wave, waveW, vec, mean,
-            clipped * 100.0 / n, crushed * 100.0 / n, ToneCurves.evFromMeanLuma(mean),
+            slot.luma, slot.r, slot.g, slot.b, maxOf(slot.luma.max(), 1), wave, waveW, vec,
+            exposure?.meanLuma ?: 0.0, exposure?.clippedPercent ?: 0.0, exposure?.crushedPercent ?: 0.0, exposure?.evOffset ?: 0.0,
+            exposure?.curve ?: "Rec.709", hasLumaHistogram = lumaHist, hasRgbHistogram = s.rgbHistogram, sequence = frame,
+            hueHist = if (s.hueSatPanel) slot.hue else null, satHist = if (s.hueSatPanel) slot.sat else null, chromaSamples = chroma,
         )
     }
 
-    /** Focus peaking: central-difference gradient on luma with a sensitivity-derived threshold. */
-    private fun peaking(w: Int, h: Int, sensitivity: Float, color: Int, overlay: IntArray) {
-        val thr = (110 - sensitivity * 85).toInt()
-        val col = color or -0x1000000
-        for (y in 1 until h - 1) {
-            val row = y * w
-            for (x in 1 until w - 1) {
-                val i = row + x
-                val gx = luma[i + 1] - luma[i - 1]
-                val gy = luma[i + w] - luma[i - w]
-                val gd1 = luma[i + w + 1] - luma[i - w - 1]
-                val gd2 = luma[i + w - 1] - luma[i - w + 1]
-                val mag = maxOf(abs(gx), abs(gy), (abs(gd1) + abs(gd2)) shr 1)
-                if (mag > thr) overlay[i] = col
-            }
-        }
-    }
-
-    private fun abs(v: Int) = if (v < 0) -v else v
-
-    private fun renderWave(waveW: Int, mode: ScopeMode, h: Int): IntArray {
-        // Gain so a column with uniform content saturates gracefully.
-        val gain = (2200f / h).coerceIn(1f, 40f)
-        val img = waveImg
-        when (mode) {
-            ScopeMode.LUMA -> for (col in 0 until waveW) for (lv in 0 until 256) {
-                val v = (waveAcc[col * 256 + lv] * gain).toInt().coerceAtMost(255)
-                img[(255 - lv) * waveW + col] = if (v == 0) 0 else (v shl 24) or 0xDFFFE8
-            }
-            ScopeMode.RGB_OVERLAY -> for (col in 0 until waveW) for (lv in 0 until 256) {
-                val r = (waveAcc[col * 256 + lv] * gain).toInt().coerceAtMost(255)
-                val g = (waveAcc[(waveW + col) * 256 + lv] * gain).toInt().coerceAtMost(255)
-                val b = (waveAcc[(2 * waveW + col) * 256 + lv] * gain).toInt().coerceAtMost(255)
-                val a = maxOf(r, g, b)
-                img[(255 - lv) * waveW + col] = if (a == 0) 0 else (a shl 24) or (r shl 16) or (g shl 8) or b
-            }
-            ScopeMode.RGB_PARADE -> {
-                val third = waveW / 3
-                for (ch in 0 until 3) for (c3 in 0 until third) for (lv in 0 until 256) {
-                    // Each parade third shows the full width of one channel, compressed 3:1.
-                    var acc = 0
-                    for (k in 0 until 3) acc += waveAcc[(ch * waveW + (c3 * 3 + k).coerceAtMost(waveW - 1)) * 256 + lv]
-                    val v = (acc * gain / 2).toInt().coerceAtMost(255)
-                    val rgb = when (ch) { 0 -> 0xFF4D4D; 1 -> 0x4DFF6A; else -> 0x5A8CFF }
-                    img[(255 - lv) * waveW + ch * third + c3] = if (v == 0) 0 else (v shl 24) or rgb
-                }
-            }
-        }
-        return img.copyOf()
-    }
-
-    private fun renderVec(samples: Int): IntArray {
-        val gain = (180000f / samples.coerceAtLeast(1)).coerceIn(2f, 200f)
-        for (y in 0 until 256) for (x in 0 until 256) {
-            val v = (vecAcc[y * 256 + x] * gain).toInt().coerceAtMost(255)
-            if (v == 0) { vecImg[y * 256 + x] = 0; continue }
-            // Tint each point with its hue so the trace reads like a colour vectorscope.
-            val cb = (x - 128) / 128f; val cr = (128 - y) / 128f
-            val r = (0.75f + 1.4f * cr).coerceIn(0.25f, 1f)
-            val g = (0.75f - 0.34f * cb - 0.71f * cr).coerceIn(0.25f, 1f)
-            val b = (0.75f + 1.77f * cb).coerceIn(0.25f, 1f)
-            vecImg[y * 256 + x] = (v shl 24) or ((r * 255).toInt() shl 16) or ((g * 255).toInt() shl 8) or (b * 255).toInt()
-        }
-        return vecImg.copyOf()
-    }
-
     companion object {
-        private const val ZEBRA_HI = 0xE6FFFFFF.toInt()
-        private const val ZEBRA_LO = 0xCC3D7BFF.toInt()
+        const val WAVEFORM_MAX_WIDTH = 360
+        /** Below this height the hand-over to the helper costs more than it saves [EST]. */
+        const val MIN_PARALLEL_ROWS = 96
 
-        /** IRE bands → colours; mid-tones keep their grey level so the image stays readable. */
-        fun falseColor(l: Int): Int {
-            val ire = l * 100 / 255
-            return when {
-                ire < 3 -> 0xFF6B2FA8.toInt()      // crushed black
-                ire < 10 -> 0xFF1D4ED8.toInt()     // near black
-                ire in 38..44 -> 0xFF22C55E.toInt() // 18 % grey
-                ire in 52..58 -> 0xFFF472B6.toInt() // skin / +1 stop
-                ire in 93..97 -> 0xFFFDE68A.toInt() // highlights approaching clip
-                ire > 97 -> 0xFFEF4444.toInt()      // clipped
-                else -> { val gl = (l * 0.85f).toInt(); (0xFF shl 24) or (gl shl 16) or (gl shl 8) or gl }
-            }
+        /** True when any scope or meter is switched on. */
+        fun wantsScopes(s: MonitorSettings) = s.histogram || s.rgbHistogram || s.waveform || s.vectorscope || s.exposureMeter || s.hueSatPanel
+
+        /** True when any per-pixel display effect is switched on. */
+        fun wantsOverlays(s: MonitorSettings) = s.zebra || s.peaking || s.falseColor || s.clipWarning
+
+        /** Names of the pipeline tools switched on in [s] (for the diagnostics report). */
+        fun activeTools(s: MonitorSettings): List<String> = buildList {
+            if (s.zebra) add("zebra ${s.zebraLevel}%" + if (s.zebraLowLevel > 0) "/${s.zebraLowLevel}%" else "")
+            if (s.peaking) add("peaking ${(s.peakingSensitivity * 100).toInt()}%" + if (s.peakingNoiseFilter) " (noise filter)" else "")
+            if (s.falseColor) add("false colour")
+            if (s.clipWarning) add("highlight ≥${s.highlightWarnLevel}% / shadow ≤${s.shadowWarnLevel}%")
+            if (s.histogram) add("histogram")
+            if (s.rgbHistogram) add("RGB histogram (${s.histogramChannels})")
+            if (s.waveform) add("waveform ${s.scopeMode}")
+            if (s.vectorscope) add("vectorscope" + if (s.vectorscopeZoom == 2) " 2×" else "")
+            if (s.hueSatPanel) add("hue/saturation")
+            if (s.exposureMeter) add("exposure meter")
+            if (s.sharpen > 0f) add("sharpening ${(s.sharpen * 100).toInt()}%")
+            if (s.profile != app.scai.settings.InputProfile.Rec709) add("${s.profile} view")
+            if (s.lutFile != null && s.lutEnabled) add("LUT")
         }
+
+        /** True when the transparent overlay layer (zebra, clip warnings, peaking) has something to draw. */
+        fun wantsOverlayLayer(s: MonitorSettings) = s.zebra || s.peaking || s.clipWarning
+
+        /** False-colour mapping of a luma value (see [FalseColorTool.bands]). */
+        fun falseColor(l: Int): Int = FalseColorTool.color(l)
 
         /** Vectorscope target positions (75 % bars, BT.709) as (x, y) in 0..255 space. */
-        fun vectorTargets(): List<Triple<String, Float, Float>> = listOf(
-            "R" to Triple(191, 0, 0), "Mg" to Triple(191, 0, 191), "B" to Triple(0, 0, 191),
-            "Cy" to Triple(0, 191, 191), "G" to Triple(0, 191, 0), "Yl" to Triple(191, 191, 0),
-        ).map { (name, rgb) ->
-            val (r, g, b) = rgb
-            val cb = (-29 * r - 99 * g + 128 * b) shr 8
-            val cr = (128 * r - 116 * g - 12 * b) shr 8
-            Triple(name, 128f + cb, 128f - cr)
-        }
+        fun vectorTargets(): List<Triple<String, Float, Float>> = VectorscopeTool.targets()
     }
 }

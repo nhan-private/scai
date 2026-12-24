@@ -14,7 +14,7 @@ import android.hardware.camera2.params.SessionConfiguration
 import android.media.ImageReader
 import android.os.Handler
 import android.os.HandlerThread
-import android.util.Log
+import app.scai.core.log.ScaiLog
 import android.util.Size
 import android.view.Surface
 import app.scai.core.live.ArgbFrame
@@ -205,6 +205,6 @@ class ExternalVideoSource(private val context: Context) {
         thread?.quitSafely(); thread = null; handler = null
         sink = null
         _state.value = VideoSourceState()
-        Log.d("ExternalVideoSource", "closed")
+        ScaiLog.d("ExternalVideoSource", "closed")
     }
 }

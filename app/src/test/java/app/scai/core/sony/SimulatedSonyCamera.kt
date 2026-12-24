@@ -23,47 +23,235 @@ import kotlin.random.Random
  * framing, session handling and capture/transfer logic end-to-end. It cannot prove that a real
  * camera behaves identically — that requires hardware testing.
  */
-class SimulatedSonyCamera(private val twoEnumLists: Boolean = false) : AutoCloseable {
-    private val server = ServerSocket(0)
+class SimulatedSonyCamera(
+    private val twoEnumLists: Boolean = false,
+    /** Adds the photography property table (exposure mode, focus, WB, Kelvin, metering, DRO, drive…). */
+    photoProps: Boolean = false,
+    /** Adds the movie-recording-state property 0xD21D (values are deliberately arbitrary: 0x10 idle, 0x20 rec). */
+    val recordingStateProp: Boolean = false,
+    /** Adds video properties (movie/S&Q modes, movie format, recording setting, picture profile, AF tracking). */
+    videoProps: Boolean = false,
+    /** 0 = any free port; 15740 lets the real ConnectionManager connect as to a real camera. */
+    listenPort: Int = 0,
+    /** MTP card browsing: lists the standard storage/object operations (and DeleteObject when [cardDelete]). */
+    val mtp: Boolean = false,
+    /** Whether DeviceInfo lists DeleteObject (only with [mtp]). */
+    val cardDelete: Boolean = false,
+    /** Lists the focus-magnifier controls 0xD2CB/0xD2CC (libgphoto2-documented) in the SDIO control list. */
+    val magnifier: Boolean = false,
+    /** With [magnifier]: also lists the remote arrow keys 0xD2CD–0xD2D0. */
+    val magnifierKeys: Boolean = false,
+    /** PTP DeviceInfo model string and PTP/IP responder name (a persona; it does not make the simulator behave like that body). */
+    val model: String = "ILCE-7M4",
+    /** PTP DeviceInfo device version (the camera firmware on Sony bodies). */
+    val firmware: String = "3.00",
+    val serial: String = "SIM0001",
+) : AutoCloseable {
+    private val server = ServerSocket().apply { reuseAddress = true; bind(java.net.InetSocketAddress(listenPort)) }
     val port: Int get() = server.localPort
 
     data class StoredFile(val name: String, val bytes: ByteArray)
+
+    /** A file on the simulated memory card (MTP mode). */
+    class CardFile(val handle: Int, val name: String, val bytes: ByteArray, val date: String = "20261201T101500", @Volatile var protected: Boolean = false)
+    val card = CopyOnWriteArrayList<CardFile>()
+    /** DeleteObject answers OK but the file stays (a camera that does not really delete). */
+    @Volatile var deleteKeepsFile = false
+    val deleteCalls = java.util.concurrent.atomic.AtomicInteger(0)
 
     val pending = ConcurrentLinkedDeque<StoredFile>()
     val delivered = CopyOnWriteArrayList<StoredFile>()
     val setCalls = CopyOnWriteArrayList<Pair<Int, Long>>()
     val buttonCalls = CopyOnWriteArrayList<Pair<Int, Int>>()
-    @Volatile var iso = 400L
-    @Volatile var saveDest = 0x0010L
+    val stepCalls = CopyOnWriteArrayList<Pair<Int, Int>>()
+    /**
+     * One simulated device property. [enumVals] = enumeration form, [range] = (min, max, step),
+     * neither = form "none". [stepList] makes it a step-only property (SetControlDeviceB ±1), as on
+     * older bodies. [ignoreSets] accepts SetControlDeviceA but keeps the value (camera ignored it).
+     */
+    class SimProp(
+        val code: Int, val type: Int, @Volatile var current: Long,
+        val enumVals: List<Long>? = null, val range: Triple<Long, Long, Long>? = null,
+        @Volatile var writable: Boolean = true, @Volatile var enabled: Int = 1,
+        val stepList: List<Long>? = null, @Volatile var ignoreSets: Boolean = false,
+    )
+
+    val props: MutableList<SimProp> = CopyOnWriteArrayList(listOf(
+        SimProp(SonyCode.Iso, PtpType.UINT32, 400, listOf(100, 200, 400, 800, 1600, 0x00FFFFFF)),
+        SimProp(SonyCode.ShutterSpeed, PtpType.UINT32, (1L shl 16) or 125, listOf((1L shl 16) or 60, (1L shl 16) or 125, (1L shl 16) or 250)),
+        SimProp(SonyCode.FNumber, PtpType.UINT16, 400, listOf(280, 400, 560)),
+        SimProp(SonyCode.ObjectInMemory, PtpType.UINT16, 0, writable = false),
+        SimProp(SonyCode.BatteryLevel, PtpType.INT8, 77, writable = false),
+        SimProp(SonyCode.StillImageSaveDestination, PtpType.UINT16, 0x0010, listOf(0x0001, 0x0010, 0x0011)),
+        SimProp(SonyCode.ExposureBias, PtpType.INT16, 0, listOf(-1000L and 0xFFFF, -700L and 0xFFFF, -300L and 0xFFFF, 0, 300, 700, 1000)),
+    ) + (if (!photoProps) emptyList() else listOf(
+        SimProp(SonyCode.ExposureProgram, PtpType.UINT16, 0x0001, listOf(0x0002, 0x0003, 0x0004, 0x0001, 0x8000)),
+        SimProp(SonyCode.FocusMode, PtpType.UINT16, 0x0002, listOf(0x0002, 0x8005, 0x8004, 0x8006, 0x0001)),
+        SimProp(SonyCode.FocusArea, PtpType.UINT16, 0x0001, listOf(0x0001, 0x0002, 0x0003, 0x0101, 0x0102, 0x0103)),
+        SimProp(SonyCode.WhiteBalance, PtpType.UINT16, 0x0002, listOf(0x0002, 0x0004, 0x8011, 0x8010, 0x0006, 0x8001, 0x0007, 0x8012, 0x8020)),
+        SimProp(SonyCode.ColorTemp, PtpType.UINT16, 5500, range = Triple(2500L, 9900L, 100L)),
+        SimProp(SonyCode.AbFilter, PtpType.INT16, 0, listOf(-2L and 0xFFFF, -1L and 0xFFFF, 0, 1, 2)),
+        SimProp(SonyCode.CcFilter, PtpType.INT16, 0, listOf(-2L and 0xFFFF, -1L and 0xFFFF, 0, 1, 2)),
+        SimProp(SonyCode.MeteringMode, PtpType.UINT16, 0x8001, listOf(0x8001, 0x8002, 0x8003, 0x8004, 0x8006)),
+        SimProp(SonyCode.DRangeOptimize, PtpType.UINT8, 0x01, listOf(0x01, 0x1F, 0x11, 0x12, 0x13, 0x14, 0x15, 0x20)),
+        SimProp(SonyCode.DriveMode, PtpType.UINT16, 0x0001, listOf(0x0001, 0x0002, 0x8015, 0x8012, 0x8004, 0x8003, 0x8337, 0x8018, 0x8019, 0x9999)),
+    )) + (if (!recordingStateProp) emptyList() else listOf(
+        SimProp(SonyCode.MovieRecordingState, PtpType.UINT8, IDLE_VALUE, writable = false),
+    )) + (if (!videoProps) emptyList() else listOf(
+        SimProp(SonyCode.ExposureProgram, PtpType.UINT16, 0x8053, listOf(0x0002, 0x0003, 0x0004, 0x0001,
+            0x8050, 0x8051, 0x8052, 0x8053, 0x8084, 0x8085, 0x8086, 0x8087)),
+        SimProp(SonyCode.FocusMode, PtpType.UINT16, 0x8004, listOf(0x0002, 0x8004, 0x0001)),
+        SimProp(SonyCode.FileFormatMovie, PtpType.UINT8, 0x01, listOf(0x00, 0x01, 0x02)),
+        SimProp(SonyCode.RecordingSettingMovie, PtpType.UINT16, 0x0101, listOf(0x0101, 0x0102, 0x0201)),
+        SimProp(SonyCode.PictureProfile, PtpType.UINT8, 0x00, listOf(0x00, 0x01, 0x07, 0x0B)),
+        SimProp(SonyCode.AfTrackingSensitivity, PtpType.UINT8, 0x03, listOf(0x01, 0x02, 0x03, 0x04, 0x05)),
+    )))
+
+    fun prop(code: Int): SimProp = props.first { it.code == code }
+    var iso: Long get() = prop(SonyCode.Iso).current; set(v) { prop(SonyCode.Iso).current = v }
+    var saveDest: Long get() = prop(SonyCode.StillImageSaveDestination).current; set(v) { prop(SonyCode.StillImageSaveDestination).current = v }
+
+    /** Applies SetControlDeviceA like a camera: refuses read-only / unknown values, may ignore. */
+    private fun applySet(code: Int, raw: Long): Int {
+        val pr = props.firstOrNull { it.code == code } ?: return PtpRc.OK
+        if (!pr.writable || pr.enabled != 1) return PtpRc.AccessDenied
+        val v = when (PtpType.scalarSize(pr.type)) { 1 -> raw and 0xFF; 2 -> raw and 0xFFFF; else -> raw and 0xFFFFFFFFL }
+        val ok = pr.enumVals?.contains(v) ?: pr.range?.let { (lo, hi, st) -> v in lo..hi && (v - lo) % st == 0L } ?: true
+        if (!ok) return INVALID_VALUE
+        if (!pr.ignoreSets) pr.current = v
+        return PtpRc.OK
+    }
     @Volatile var recording = false
+        set(v) { field = v; props.firstOrNull { it.code == SonyCode.MovieRecordingState }?.current = if (v) REC_VALUE else IDLE_VALUE }
+    /** REC button semantics: false = level (2 starts, 1 stops, as libgphoto2 assumes); true = each press (2) toggles. */
+    @Volatile var movieButtonToggles = false
+
+    /** The REC button pressed on the camera body. */
+    fun cameraRec(on: Boolean) { recording = on }
     /** What the next shutter release produces. */
     @Volatile var produceRawPlusJpeg = true
+    /** Sizes of the RAW and JPEG files a shot produces. */
+    @Volatile var rawBytes = 250_000
+    @Volatile var jpegBytes = 180_000
+    /** > 0: the captured-object transfer (0xFFFFC001) is paced to this many bytes per second (a slower link). */
+    @Volatile var objectBytesPerSecond = 0L
+    /** Refuse the shutter button (e.g. camera busy / in a menu). */
+    @Volatile var refuseShutter = false
+    /** The next N GetObject requests for the in-memory object fail (object stays in the buffer). */
+    val failGetObject = java.util.concurrent.atomic.AtomicInteger(0)
+    val getObjectCalls = java.util.concurrent.atomic.AtomicInteger(0)
+    @Volatile var shutterHeld = false
+    /** Interval between frames of a multi-frame drive mode (camera writing its buffer). */
+    @Volatile var frameIntervalMs = 300L
+    private fun drive() = SonyDrive.plan(props.firstOrNull { it.code == SonyCode.DriveMode }?.current)
     private var shotNo = 1
-    val liveJpeg: ByteArray = fakeJpeg(3000)
+    /** Live-view JPEG the camera streams (tests may set a decodable image). */
+    @Volatile var liveJpeg: ByteArray = fakeJpeg(3000)
+    /** Test hook: time the "camera" needs to produce each live-view frame / answer each property-table read. */
+    @Volatile var liveFrameDelayMs = 0L
+    @Volatile var propertyDelayMs = 0L
+    /**
+     * Test hook modelling a camera that produces one new live-view frame every [liveNewFrameEveryMs] and answers a
+     * request made before the next frame is ready with [liveNotReadyCode] instead of data (0 = always answer).
+     */
+    @Volatile var liveNewFrameEveryMs = 0L
+    @Volatile var liveNotReadyCode = PtpRc.DeviceBusy
+    @Volatile private var liveLastFrameAt = 0L
+    val liveNotReadyCount = java.util.concurrent.atomic.AtomicInteger(0)
+    /** How an early request (before the next frame is ready) is answered. */
+    enum class LiveEarly { CODE, DUPLICATE, NO_JPEG }
+    @Volatile var liveEarly = LiveEarly.CODE
+    /** Stamp a frame counter into each new live-view JPEG (COM segment) so frames differ like real ones. */
+    @Volatile var liveUniqueFrames = false
+    /** Test hook: send a property-changed event on the event channel every N ms (0 = never). */
+    @Volatile var propertyEventEveryMs = 0L
+    /** ≥ 0: after an accepted SetControlDeviceA, send a property-changed event this many ms later (as bodies do). */
+    @Volatile var eventAfterSetMs = -1L
+    /** The next N SetControlDeviceA requests are answered DeviceBusy without applying the value. */
+    val busySets = java.util.concurrent.atomic.AtomicInteger(0)
+    /** The next N full property reads (0x9209) are answered GeneralError. */
+    val failPropertyReads = java.util.concurrent.atomic.AtomicInteger(0)
+    /** Drop the link as soon as a SetControlDeviceA arrives (disconnection while sending a command). */
+    @Volatile var dropLinkOnSet = false
+    val liveRequests = java.util.concurrent.atomic.AtomicInteger(0)
+    val eventsSent = java.util.concurrent.atomic.AtomicInteger(0)
+    @Volatile private var lastLiveObject: ByteArray? = null
+    @Volatile private var evtOut: OutputStream? = null
+    val liveFramesServed = java.util.concurrent.atomic.AtomicInteger(0)
+    val propertyPolls = java.util.concurrent.atomic.AtomicInteger(0)
     @Volatile private var running = true
 
+    /** When set, the PTP/IP handshake is refused with this InitFail reason (e.g. authentication required). */
+    @Volatile var rejectInitReason: Int? = null
+    /** Number of completed PTP/IP handshakes (each reconnection adds one). */
+    @Volatile var connections = 0
+    private val live = CopyOnWriteArrayList<Socket>()
+
+    /** PTP/IP Event packet (length, type 8, code 0xC203, transaction id, one parameter) on the event channel. */
+    private fun sendPropertyEvent(code: Int) {
+        val o = evtOut ?: return
+        val pkt = ByteBuffer.allocate(18).order(ByteOrder.LITTLE_ENDIAN).putInt(18).putInt(8).putShort(0xC203.toShort()).putInt(0).putInt(code).array()
+        runCatching { synchronized(o) { o.write(pkt); o.flush() } }.onSuccess { eventsSent.incrementAndGet() }
+    }
+
     init {
+        thread(isDaemon = true, name = "sim-events") {
+            while (running) {
+                val every = propertyEventEveryMs
+                if (every <= 0) { Thread.sleep(20); continue }
+                Thread.sleep(every)
+                sendPropertyEvent(SonyCode.Iso)
+            }
+        }
         thread(isDaemon = true, name = "sim-accept") {
-            runCatching {
-                val cmd = server.accept()
-                val cin = DataInputStream(cmd.getInputStream()); val cout = cmd.getOutputStream()
-                // Init Command Request
-                val len = le32(cin); val type = le32(cin)
-                check(type == 1) { "expected init command request" }
-                cin.skipBytes(len - 8)
-                val name = "ILCE-7M4\u0000".toByteArray(Charsets.UTF_16LE)
-                val ack = ByteBuffer.allocate(8 + 4 + 16 + name.size + 4).order(ByteOrder.LITTLE_ENDIAN)
-                ack.putInt(ack.capacity()).putInt(2).putInt(1).put(ByteArray(16)).put(name).putInt(0x00010000)
-                cout.write(ack.array()); cout.flush()
-                val evt = server.accept()
-                val ein = DataInputStream(evt.getInputStream())
-                val elen = le32(ein); le32(ein); ein.skipBytes(elen - 8)
-                evt.getOutputStream().apply { write(ByteBuffer.allocate(8).order(ByteOrder.LITTLE_ENDIAN).putInt(8).putInt(4).array()); flush() }
-                serve(cin, cout)
-                evt.close(); cmd.close()
+            while (running) {
+                val cmd = runCatching { server.accept() }.getOrNull() ?: break
+                runCatching { session(cmd) }
+                live.forEach { runCatching { it.close() } }; live.clear()
             }
         }
     }
+
+    private fun session(cmd: Socket) {
+        // Like a camera's network stack, send small PTP/IP packets immediately; with Nagle on, every
+        // data phase waited ~40 ms for the client's delayed ACK and capped simulated live view (~22 fps).
+        cmd.tcpNoDelay = true
+        live += cmd
+        val cin = DataInputStream(cmd.getInputStream()); val cout = cmd.getOutputStream()
+        // Init Command Request
+        val len = le32(cin); val type = le32(cin)
+        check(type == 1) { "expected init command request" }
+        cin.skipBytes(len - 8)
+        rejectInitReason?.let { reason ->
+            cout.write(ByteBuffer.allocate(12).order(ByteOrder.LITTLE_ENDIAN).putInt(12).putInt(5).putInt(reason).array()); cout.flush()
+            return
+        }
+        val name = "$model\u0000".toByteArray(Charsets.UTF_16LE)
+        val ack = ByteBuffer.allocate(8 + 4 + 16 + name.size + 4).order(ByteOrder.LITTLE_ENDIAN)
+        ack.putInt(ack.capacity()).putInt(2).putInt(1).put(ByteArray(16)).put(name).putInt(0x00010000)
+        cout.write(ack.array()); cout.flush()
+        val evt = server.accept()
+        evt.tcpNoDelay = true
+        live += evt
+        val ein = DataInputStream(evt.getInputStream())
+        val elen = le32(ein); le32(ein); ein.skipBytes(elen - 8)
+        evt.getOutputStream().apply { write(ByteBuffer.allocate(8).order(ByteOrder.LITTLE_ENDIAN).putInt(8).putInt(4).array()); flush() }
+        evtOut = evt.getOutputStream()
+        connections++
+        serve(cin, cout)
+    }
+
+    /** Sony live-view object: 16-byte header (offset, size, …) followed by the JPEG. */
+    private fun liveObject(jpeg: ByteArray) = PtpWriter().u32(16).u32(jpeg.size.toLong()).u32(0).u32(0).bytes(jpeg).toByteArray()
+
+    /** Inserts a COM segment with the frame number after SOI, so consecutive frames are not byte-identical. */
+    private fun stamp(jpeg: ByteArray, n: Int): ByteArray {
+        val com = byteArrayOf(0xFF.toByte(), 0xFE.toByte(), 0, 6, (n ushr 24).toByte(), (n ushr 16).toByte(), (n ushr 8).toByte(), n.toByte())
+        return jpeg.copyOfRange(0, 2) + com + jpeg.copyOfRange(2, jpeg.size)
+    }
+
+    /** Simulates the camera vanishing (power off, out of Wi-Fi range): the active link is cut. */
+    fun dropLink() { live.forEach { runCatching { it.close() } } }
 
     private fun serve(cin: DataInputStream, out: OutputStream) {
         while (running) {
@@ -91,20 +279,61 @@ class SimulatedSonyCamera(private val twoEnumLists: Boolean = false) : AutoClose
             PtpOp.SonySdioConnect -> sendData(out, tid, ByteArray(8))
             PtpOp.SonyGetSdioExtDeviceInfo -> sendData(out, tid, PtpWriter().u16(if (twoEnumLists) 300 else 200)
                 .u32(4).u16(SonyCode.Iso).u16(SonyCode.ShutterSpeed).u16(SonyCode.FNumber).u16(SonyCode.ObjectInMemory)
-                .u32(3).u16(SonyCode.ShutterButton).u16(SonyCode.AutoFocusButton).u16(SonyCode.MovieButton).toByteArray())
-            PtpOp.SonyGetAllDevicePropData -> sendData(out, tid, allProps())
+                .apply {
+                    val controls = mutableListOf(SonyCode.ShutterButton, SonyCode.AutoFocusButton, SonyCode.MovieButton)
+                    if (magnifier) controls += listOf(SonyCode.FocusMagnifier, SonyCode.FocusMagnifierCancel)
+                    if (magnifier && magnifierKeys) controls += listOf(SonyCode.RemoteKeyUp, SonyCode.RemoteKeyDown, SonyCode.RemoteKeyLeft, SonyCode.RemoteKeyRight)
+                    u32(controls.size.toLong()); controls.forEach { u16(it) }
+                }.toByteArray())
+            PtpOp.SonyGetAllDevicePropData -> { propertyPolls.incrementAndGet()
+                if (failPropertyReads.get() > 0 && failPropertyReads.getAndDecrement() > 0) return respond(out, tid, PtpRc.GeneralError)
+                if (propertyDelayMs > 0) Thread.sleep(propertyDelayMs); sendData(out, tid, allProps()) }
             PtpOp.SonySetControlDeviceA -> {
                 val v = ByteBuffer.wrap(data!!).order(ByteOrder.LITTLE_ENDIAN).let { b -> when (data.size) { 1 -> b.get().toLong(); 2 -> b.short.toLong() and 0xFFFF; else -> b.int.toLong() and 0xFFFFFFFFL } }
+                if (dropLinkOnSet) { dropLink(); return }
                 setCalls += p[0] to v
-                when (p[0]) { SonyCode.Iso -> iso = v; SonyCode.StillImageSaveDestination -> saveDest = v }
+                if (busySets.get() > 0 && busySets.getAndDecrement() > 0) return respond(out, tid, PtpRc.DeviceBusy)
+                val rc = applySet(p[0], v)
+                if (rc != PtpRc.OK) return respond(out, tid, rc)
+                val after = eventAfterSetMs
+                if (after >= 0) { val code = p[0]; thread(isDaemon = true) { Thread.sleep(after); sendPropertyEvent(code) } }
             }
             PtpOp.SonySetControlDeviceB -> {
+                props.firstOrNull { it.code == p[0] && it.stepList != null }?.let { pr ->
+                    // Step-only property: one byte +1 (0x01) or −1 (0xFF).
+                    val dir = if (data!![0].toInt() and 0xFF == 0x01) 1 else -1
+                    stepCalls += p[0] to dir
+                    val list = pr.stepList!!
+                    pr.current = list[(list.indexOf(pr.current) + dir).coerceIn(0, list.lastIndex)]
+                    return respond(out, tid, PtpRc.OK)
+                }
                 val v = ByteBuffer.wrap(data!!).order(ByteOrder.LITTLE_ENDIAN).short.toInt()
                 buttonCalls += p[0] to v
-                if (p[0] == SonyCode.ShutterButton && v == 1 && (saveDest and 0x0001L) != 0L) shoot()
-                if (p[0] == SonyCode.MovieButton) recording = v == 2
+                if (p[0] == SonyCode.ShutterButton && refuseShutter) return respond(out, tid, PtpRc.AccessDenied)
+                if (p[0] == SonyCode.ShutterButton) shutter(v == 2)
+                if (p[0] == SonyCode.MovieButton) {
+                    if (movieButtonToggles) { if (v == 2) recording = !recording } else recording = v == 2
+                }
+            }
+            PtpOp.GetStorageIDs -> sendData(out, tid, PtpWriter().u32(1).u32(0x00010001).toByteArray())
+            PtpOp.GetStorageInfo -> sendData(out, tid, PtpWriter().u16(4).u16(2).u16(0).u64(64L shl 30).u64(32L shl 30).u32(0xFFFFFFFFL)
+                .string("Memory Card").string("").toByteArray())
+            PtpOp.GetObjectHandles -> sendData(out, tid, PtpWriter().u32(card.size.toLong()).apply { card.forEach { u32(it.handle.toLong()) } }.toByteArray())
+            PtpOp.GetThumb -> card.firstOrNull { it.handle == p[0] }?.let { sendData(out, tid, fakeJpeg(2000)) } ?: return respond(out, tid, PtpRc.InvalidObjectHandle)
+            PtpOp.DeleteObject -> {
+                deleteCalls.incrementAndGet()
+                if (!cardDelete) return respond(out, tid, PtpRc.OperationNotSupported)
+                val f = card.firstOrNull { it.handle == p[0] } ?: return respond(out, tid, PtpRc.InvalidObjectHandle)
+                if (f.protected) return respond(out, tid, OBJECT_WRITE_PROTECTED)
+                if (!deleteKeepsFile) card.remove(f)
             }
             PtpOp.GetObjectInfo -> {
+                card.firstOrNull { it.handle == p[0] }?.let { f ->
+                    sendData(out, tid, PtpWriter().u32(0x00010001).u16(if (f.name.endsWith("ARW")) PtpFormat.SonyRaw else PtpFormat.ExifJpeg)
+                        .u16(if (f.protected) 1 else 0).u32(f.bytes.size.toLong()).u16(PtpFormat.ExifJpeg).u32(2000).u32(160).u32(120)
+                        .u32(6000).u32(4000).u32(0).u32(0).u16(0).u32(0).u32(0).string(f.name).string(f.date).string(f.date).toByteArray())
+                    return respond(out, tid, PtpRc.OK)
+                }
                 val f = pending.peekFirst()
                 if (p[0] != 0xFFFFC001.toInt() || f == null) return respond(out, tid, PtpRc.InvalidObjectHandle)
                 sendData(out, tid, PtpWriter().u32(0).u16(if (f.name.endsWith("ARW")) PtpFormat.SonyRaw else PtpFormat.ExifJpeg).u16(0)
@@ -113,57 +342,125 @@ class SimulatedSonyCamera(private val twoEnumLists: Boolean = false) : AutoClose
             }
             PtpOp.GetObject -> when (p[0]) {
                 0xFFFFC001.toInt() -> {
+                    getObjectCalls.incrementAndGet()
+                    if (failGetObject.get() > 0) { failGetObject.decrementAndGet(); return respond(out, tid, PtpRc.GeneralError) }
                     val f = pending.pollFirst() ?: return respond(out, tid, PtpRc.InvalidObjectHandle)
-                    sendData(out, tid, f.bytes, chunk = 4096)
+                    sendData(out, tid, f.bytes, chunk = if (objectBytesPerSecond > 0) 64 * 1024 else 4096, bytesPerSecond = objectBytesPerSecond)
                     delivered += f
                 }
-                0xFFFFC002.toInt() -> sendData(out, tid, PtpWriter().u32(16).u32(liveJpeg.size.toLong()).u32(0).u32(0).bytes(liveJpeg).toByteArray())
-                else -> return respond(out, tid, PtpRc.InvalidObjectHandle)
+                0xFFFFC002.toInt() -> {
+                    liveRequests.incrementAndGet()
+                    if (liveNewFrameEveryMs > 0 && System.nanoTime() - liveLastFrameAt < liveNewFrameEveryMs * 1_000_000L) {
+                        liveNotReadyCount.incrementAndGet()
+                        when (liveEarly) {
+                            LiveEarly.CODE -> return respond(out, tid, liveNotReadyCode)
+                            LiveEarly.DUPLICATE -> sendData(out, tid, lastLiveObject ?: liveObject(liveJpeg))
+                            LiveEarly.NO_JPEG -> sendData(out, tid, liveObject(ByteArray(64)))
+                        }
+                    } else {
+                        val n = liveFramesServed.incrementAndGet()
+                        liveLastFrameAt = System.nanoTime()
+                        if (liveFrameDelayMs > 0) Thread.sleep(liveFrameDelayMs)
+                        val obj = liveObject(if (liveUniqueFrames) stamp(liveJpeg, n) else liveJpeg)
+                        lastLiveObject = obj
+                        sendData(out, tid, obj)
+                    }
+                }
+                else -> {
+                    val f = card.firstOrNull { it.handle == p[0] } ?: return respond(out, tid, PtpRc.InvalidObjectHandle)
+                    sendData(out, tid, f.bytes, chunk = 64 * 1024)
+                }
             }
             else -> return respond(out, tid, PtpRc.OperationNotSupported)
         }
         respond(out, tid, PtpRc.OK)
     }
 
-    private fun shoot() {
-        val n = "DSC%05d".format(shotNo++)
-        if (produceRawPlusJpeg) pending += StoredFile("$n.ARW", fakeArw(250_000))
-        pending += StoredFile("$n.JPG", fakeJpeg(180_000))
+    /**
+     * Shutter semantics as documented for Sony bodies: a single frame on release; a continuous
+     * exposure bracket shoots its set only while the shutter is held and stops after the set;
+     * WB/DRO brackets and multi self-timers record several images for one press (written to the
+     * buffer one after another). Images reach the PC buffer only if the save destination includes it.
+     */
+    private fun shutter(down: Boolean) {
+        val plan = drive()
+        if (down) {
+            shutterHeld = true
+            if (plan.holdShutter) thread(isDaemon = true) {
+                var n = 0
+                while (shutterHeld && n < plan.frames) { Thread.sleep(frameIntervalMs); if (!shutterHeld) break; shoot(); n++ }
+            }
+            // Continuous drive: frames while the shutter is held.
+            if (plan.kind == DrivePlan.Kind.CONTINUOUS) thread(isDaemon = true) {
+                while (shutterHeld) { shoot(); Thread.sleep(frameIntervalMs) }
+            }
+            return
+        }
+        val wasHeld = shutterHeld
+        shutterHeld = false
+        if (!wasHeld || plan.holdShutter || plan.kind == DrivePlan.Kind.CONTINUOUS) return
+        if (plan.frames <= 1) shoot()
+        else thread(isDaemon = true) { repeat(plan.frames) { i -> if (i > 0) Thread.sleep(frameIntervalMs); shoot() } }
     }
 
-    private fun prop(w: PtpWriter, code: Int, type: Int, cur: Long, enumVals: List<Long>?, writable: Boolean = true) {
-        w.u16(code).u16(type).u8(if (writable) 1 else 0).u8(1)
-        w.value(PtpValue.Num(cur, type), type).value(PtpValue.Num(cur, type), type)
-        if (enumVals == null) { w.u8(0); return }
-        w.u8(2).u16(enumVals.size); enumVals.forEach { w.value(PtpValue.Num(it, type), type) }
-        if (twoEnumLists) { w.u16(enumVals.size); enumVals.forEach { w.value(PtpValue.Num(it, type), type) } }
+    /** The shutter button on the camera body (not through SCAI). */
+    fun bodyShutter() = shoot()
+
+    private fun shoot() {
+        if ((saveDest and 0x0001L) == 0L) return
+        val n = "DSC%05d".format(shotNo++)
+        if (produceRawPlusJpeg) pending += StoredFile("$n.ARW", fakeArw(rawBytes))
+        pending += StoredFile("$n.JPG", fakeJpeg(jpegBytes))
+    }
+
+    private fun write(w: PtpWriter, p: SimProp) {
+        val cur = if (p.code == SonyCode.ObjectInMemory) (if (pending.isEmpty()) 0 else 0x8000L + pending.size) else p.current
+        w.u16(p.code).u16(p.type).u8(if (p.writable) 1 else 0).u8(p.enabled)
+        w.value(PtpValue.Num(cur, p.type), p.type).value(PtpValue.Num(cur, p.type), p.type)
+        when {
+            p.enumVals != null -> {
+                w.u8(2).u16(p.enumVals.size); p.enumVals.forEach { w.value(PtpValue.Num(it, p.type), p.type) }
+                if (twoEnumLists) { w.u16(p.enumVals.size); p.enumVals.forEach { w.value(PtpValue.Num(it, p.type), p.type) } }
+            }
+            p.range != null -> {
+                w.u8(1)
+                listOf(p.range.first, p.range.second, p.range.third).forEach { w.value(PtpValue.Num(it, p.type), p.type) }
+            }
+            else -> w.u8(0)
+        }
     }
 
     private fun allProps(): ByteArray {
-        val w = PtpWriter().u32(7).u32(0)
-        prop(w, SonyCode.Iso, PtpType.UINT32, iso, listOf(100, 200, 400, 800, 1600, 0x00FFFFFF))
-        prop(w, SonyCode.ShutterSpeed, PtpType.UINT32, (1L shl 16) or 125, listOf((1L shl 16) or 60, (1L shl 16) or 125, (1L shl 16) or 250))
-        prop(w, SonyCode.FNumber, PtpType.UINT16, 400, listOf(280, 400, 560))
-        prop(w, SonyCode.ObjectInMemory, PtpType.UINT16, if (pending.isEmpty()) 0 else 0x8000L + pending.size, null, writable = false)
-        prop(w, SonyCode.BatteryLevel, PtpType.INT8, 77, null, writable = false)
-        prop(w, SonyCode.StillImageSaveDestination, PtpType.UINT16, saveDest, listOf(0x0001, 0x0010, 0x0011))
-        prop(w, SonyCode.ExposureBias, PtpType.INT16, 0, listOf(-1000L and 0xFFFF, 0, 1000))
+        val list = props.toList()
+        val w = PtpWriter().u32(list.size.toLong()).u32(0)
+        list.forEach { write(w, it) }
         return w.toByteArray()
     }
 
-    private fun deviceInfo(): ByteArray = PtpWriter().u16(100).u32(0x11).u16(100).string("").u16(0)
-        .u32(8).u16(PtpOp.GetDeviceInfo).u16(PtpOp.OpenSession).u16(PtpOp.GetObjectInfo).u16(PtpOp.GetObject)
-        .u16(PtpOp.SonySdioConnect).u16(PtpOp.SonyGetSdioExtDeviceInfo).u16(PtpOp.SonySetControlDeviceA).u16(PtpOp.SonySetControlDeviceB)
+    private fun deviceInfo(): ByteArray {
+        val ops = listOf(PtpOp.GetDeviceInfo, PtpOp.OpenSession, PtpOp.GetObjectInfo, PtpOp.GetObject,
+            PtpOp.SonySdioConnect, PtpOp.SonyGetSdioExtDeviceInfo, PtpOp.SonySetControlDeviceA, PtpOp.SonySetControlDeviceB) +
+            (if (mtp) listOf(PtpOp.GetStorageIDs, PtpOp.GetStorageInfo, PtpOp.GetObjectHandles, PtpOp.GetThumb) else emptyList()) +
+            (if (mtp && cardDelete) listOf(PtpOp.DeleteObject) else emptyList())
+        return PtpWriter().u16(100).u32(0x11).u16(100).string("").u16(0)
+        .u32(ops.size.toLong()).apply { ops.forEach { u16(it) } }
         .u32(1).u16(0xC201).u32(1).u16(SonyCode.MovieButton).u32(0).u32(0)
-        .string("Sony Corporation").string("ILCE-7M4").string("3.00").string("SIM0001").toByteArray()
+        .string("Sony Corporation").string(model).string(firmware).string(serial).toByteArray()
+    }
 
-    private fun sendData(out: OutputStream, tid: Int, payload: ByteArray, chunk: Int = payload.size.coerceAtLeast(1)) {
+    private fun sendData(out: OutputStream, tid: Int, payload: ByteArray, chunk: Int = payload.size.coerceAtLeast(1), bytesPerSecond: Long = 0) {
+        val t0 = System.nanoTime()
         val start = ByteBuffer.allocate(20).order(ByteOrder.LITTLE_ENDIAN).putInt(20).putInt(9).putInt(tid).putLong(payload.size.toLong())
         out.write(start.array())
         var off = 0
         while (payload.size - off > chunk) {
             val h = ByteBuffer.allocate(12).order(ByteOrder.LITTLE_ENDIAN).putInt(12 + chunk).putInt(10).putInt(tid)
             out.write(h.array()); out.write(payload, off, chunk); off += chunk
+            if (bytesPerSecond > 0) {
+                val due = t0 + off * 1_000_000_000L / bytesPerSecond
+                val wait = (due - System.nanoTime()) / 1_000_000L
+                if (wait > 0) Thread.sleep(wait)
+            }
         }
         val h = ByteBuffer.allocate(12).order(ByteOrder.LITTLE_ENDIAN).putInt(12 + payload.size - off).putInt(12).putInt(tid)
         out.write(h.array()); out.write(payload, off, payload.size - off)
@@ -174,9 +471,15 @@ class SimulatedSonyCamera(private val twoEnumLists: Boolean = false) : AutoClose
         out.write(b.array()); out.flush()
     }
 
-    override fun close() { running = false; runCatching { server.close() } }
+    override fun close() { running = false; runCatching { server.close() }; dropLink() }
 
     companion object {
+        const val IDLE_VALUE = 0x10L
+        const val REC_VALUE = 0x20L
+        /** PTP InvalidDevicePropValue. */
+        const val INVALID_VALUE = 0x201C
+        /** PTP ObjectWriteProtected. */
+        const val OBJECT_WRITE_PROTECTED = 0x200D
         private fun le32(i: DataInputStream) = Integer.reverseBytes(i.readInt())
         private fun le16(i: DataInputStream) = java.lang.Short.reverseBytes(i.readShort()).toInt() and 0xFFFF
 

@@ -1,0 +1,109 @@
+# Camera connectivity (STEP 2)
+
+Date: 2026-11-30 · Primary camera: **Sony FX30 (ILME-FX30)** · Platform: Android 10–16.
+
+> **Hardware status:** no FX30, Android phone or emulator was available while this was written.
+> Everything below is implemented and verified with **protocol-level tests** (scripted USB device,
+> simulated Sony PTP/IP camera over real TCP sockets). Nothing has been verified on the FX30 yet.
+> The checklist in section 6 is what still requires physical testing.
+
+## 1. What the protocols are and how far they can be trusted
+
+| Protocol | Source | Status in SCAI |
+|---|---|---|
+| USB Still Image class (PTP over USB bulk, Cancel / Get Device Status requests) | Official standards: PIMA 15740 / ISO 15740, USB Still Image Capture Device Definition 1.0 | Implemented; framing tested against a scripted device |
+| PTP/IP (TCP 15740) | Official standard: CIPA DC-005 | Implemented; tested against a simulator |
+| Sony PTP vendor extensions ("Remote Shooting"/PC Remote: SDIO connect, GetAllDevicePropData, SetControlDeviceA/B, in-memory capture object, live-view object) | **Not published by Sony.** Documented by libgphoto2 from protocol analysis; Sony's official route is the licensed Camera Remote SDK | Implemented following libgphoto2; **unverified on the FX30** |
+| Sony Camera Remote SDK | Official; lists the **ILME-FX30** as supported over USB, wired LAN and Wi-Fi ([Camera Remote Toolkit](https://pro.sony/en_IE/solutions/digital-imaging/sdk)) | **Not used.** Ships for Windows 11, macOS and 64-bit Linux on ARMv8, not Android; requires registration and licence terms. A possible future path (section 7) |
+| Sony Camera Remote API (Wi-Fi JSON-RPC) | Official but discontinued; 2013–2018 bodies | Kept for older bodies; **not offered by the FX30** |
+| Wi-Fi "Access Authen." (SSH-based) | FX30 Help Guide: on by default; with it Off "communication will be performed without authentication or encryption" | **Not supported** (needs Sony's SDK). SCAI works only with Access Authen. **Off** |
+| Creators' App smartphone connection | FX30 firmware 2.00+, Bluetooth pairing then Wi-Fi ([Help Guide](https://helpguide.sony.net/ilc/2220/v1/en/contents/TP1000887604.html)) | **Not supported** (proprietary, undocumented) |
+| Bluetooth remote commander | FX30 officially supports a "Bluetooth compatible remote commander" ([Help Guide](https://helpguide.sony.net/ilc/2220/v1/en/contents/TP1000884196.html)); the command protocol is **not published** | **Experimental**; uses community-documented commands; unverified |
+| USB Streaming (UVC/UAC) | Official: FX30 streams MJPEG/YUV420 video up to 4K 14.99p / 1080p 59.94p and PCM 48 kHz stereo audio ([Help Guide](https://helpguide.sony.net/ilc/2220/v1/en/contents/TP1000888924.html)) | Implemented through Android's external-camera API (handled in STEP 3/6) |
+
+## 2. FX30 camera settings (from Sony's FX30 Help Guide)
+
+| Goal | FX30 setting |
+|---|---|
+| **USB remote control + direct transfer** | MENU → Setup → USB → **USB Connection Mode → Remote Shooting** (or "Sel. When Connect" and choose **Remote Shooting** when asked) ([source](https://helpguide.sony.net/ilc/2220/v1/en/contents/TP1000843988.html)) |
+| Where captures are stored | Remote Shoot Setting → **Still Img. Save Dest.**: Destination Only / **Dest.+Camera** (default) / Camera Only ([source](https://helpguide.sony.net/ilc/2220/v1/en/contents/TP1000886882.html)). SCAI sets "phone + card" on connect; it never discards a file the camera did not keep |
+| USB card import | USB Connection Mode → **MTP** |
+| USB video monitoring | USB Connection Mode → **USB Streaming**. While streaming, the camera disables its network functions, Bluetooth, playback and Picture Profile; over USB 2.0 the output drops to 720p |
+| Not used by SCAI | **MassStorage(MSC)**: SCAI does not read the card as a USB drive. Some phones mount it in the system Files app; use MTP for SCAI's verified import |
+| **Wi-Fi remote control** | MENU → Network → Network Option → Access Authen. Settings → **Access Authen. Off**; MENU → Network → Cnct./Remote Sht. → Remote Shoot Function → **Remote Shooting On**, then **Pairing** (first time). Connect the phone to the camera's **Wi-Fi Direct** network (Remote Shoot Function → Wi-Fi Direct Info.) or to the same access point ([source](https://helpguide.sony.net/ilc/2220/v1/en/contents/TP1000884035.html)) |
+| Bluetooth remote | MENU → Network → Bluetooth → Bluetooth Function **On**, **Bluetooth Rmt Ctrl On**, then **Pairing** (defaults: both Off; with Rmt Ctrl On the camera does not enter power-saving mode) |
+| Limitation | "When the camera and a smartphone are connected, you cannot control the camera from a computer": a Creators' App connection blocks Remote Shooting |
+
+## 3. What each connection can do (FX30, expected)
+
+| | USB Remote Shooting | USB MTP | USB Streaming | Wi-Fi Remote Shooting (auth off) | Bluetooth (experimental) |
+|---|---|---|---|---|---|
+| Detect camera / model | ✔ USB product string + PTP DeviceInfo | ✔ | ✔ (USB descriptors) | ✔ PTP DeviceInfo (SSDP when advertised) | name only |
+| Live view | ✔ (JPEG, low resolution) | ✘ | ✔ (full video, via Android UVC support) | ✔ (JPEG) | ✘ |
+| Settings | ✔ | ✘ | ✘ | ✔ | ✘ |
+| Shutter / record | ✔ | ✘ | ✘ | ✔ | shutter / record / AF only |
+| Photos to phone | ✔ originals | ✔ import | ✘ | ✔ originals | ✘ |
+| Movies to phone | ✘ (stays on card) | ✔ import | ✘ | ✘ | ✘ |
+
+Every ✔ is **expected** from the protocol, not verified. At runtime, SCAI only offers what the
+camera actually reports (capability detection, STEP 1).
+
+## 4. What STEP 2 implemented
+
+| Requirement | Implementation |
+|---|---|
+| Detect Sony cameras | USB attach/detach broadcasts plus launch-on-attach (vendor 0x054C). The USB mode is read from interface descriptors: Remote Shooting/MTP, USB Streaming or MSC. Wi-Fi: SSDP (`ScalarWebAPI`, `MtpNullService`), plus a fallback probe of the gateway on ports 8080/10000/15740. Bluetooth: LE scan filtered on Sony manufacturer data |
+| Identify models | The USB product string and PTP DeviceInfo model are matched against `CameraDatabase` (for example `ILME-FX30` → FX30). The list shows the model, VID:PID and USB mode |
+| Establish and maintain | `UsbPtpTransport` (rewritten on a testable `UsbPipes` interface) and `PtpIpTransport` (TCP keep-alive added). The Sony session polls properties every 0.7 s; MTP sessions now run a heartbeat even with auto-import off |
+| Connection status | Connect tab: state, model, connection type, firmware, signal (Wi-Fi), battery, transfer speed, **time connected**, **reconnect count**; "Connected" badge on the USB device |
+| Disconnections | USB detach is handled immediately (no futile retries). Link loss is detected by the poll loop (4 failed polls) or the MTP heartbeat (3) and reported with a reason |
+| Reconnection | `ConnectionPolicy`: up to 6 attempts with exponential backoff (1, 2, 4, 8, 8, 8 s), only when it can succeed (not after user disconnect, not with the cable unplugged). Only one reconnect loop runs at a time. Re-plugging the cable reconnects automatically |
+| Diagnostics | Each failure gets a title and an explanation naming the **FX30 menu setting** to change (`ConnectionPolicy.diagnose`). The diagnostics report includes the USB interface list, capabilities with evidence, properties and a PTP trace (STEP 1) |
+| Permissions | `ConnectionPermissions` gives the runtime permissions per method and Android version (Wi-Fi: location ≤ 12, with coarse added for Android 12; NEARBY_WIFI_DEVICES on 13+; Bluetooth: SCAN/CONNECT on 12+, location on 10–11; USB: none, per-device dialog). USB permission dialogs are de-duplicated |
+| Duplicate connections | `ConnectionPolicy.onConnectRequest`: a request for the camera that is already connected or connecting is ignored. All connects are serialised by a mutex. The attach handler does not start a second connect while one is in progress |
+| Communication errors | **USB transport:** the data phase stops at the announced length, unknown-length (≥ 4 GB) objects end at a short packet or ZLP, stale responses from earlier transactions are discarded, events echoed on bulk-in are ignored, and after any failed or timed-out transaction the device is resynchronised with Cancel (0x64) + Get Device Status (0x67) so the next transaction does not read leftover data. All errors are mapped centrally (STEP 1) |
+
+### Bluetooth decisions
+* Bluetooth is a **remote button only** (shutter, record, AF, focus/zoom). The UI states it carries
+  no live view, images or settings, and labels it experimental.
+* The Wi-Fi-credential "handoff" read over Bluetooth was **disabled**, because Sony does not
+  document it for remote commanders. The code is kept, but it is not called.
+
+## 5. Tests (protocol level)
+
+`./gradlew testDebugUnitTest`: **105 tests, all passing.**
+
+| Suite | Covers |
+|---|---|
+| `UsbPtpTransportTest` (12) | Response without data; data phases of every alignment, incl. exact packet multiples with ZLP; 512 B (USB 2) and 1024 B (SuperSpeed) packets; unknown-length (≥ 4 GB) objects; data-out framing + ZLP; transaction ids and OpenSession reset; stale response discarded; **timeout → Cancel + Get Device Status → next transaction succeeds**; cancelled download resync; busy response passthrough; interrupt-endpoint events; closed transport |
+| `ConnectionStabilityTest` (5) | PTP/IP handshake rejected → Access Authen. explanation; camera not listening → "remote shooting not active"; **link drop detected and reported**; **5 connect/disconnect cycles** on one camera; handshake recorded in the protocol trace |
+| `ConnectionPolicyTest` (8) | Duplicate prevention; backoff; when to reconnect; USB/Wi-Fi diagnoses with FX30 menu names; permissions per API level; model identification; USB mode labels |
+| Existing suites | Sony session simulation, Remote API simulation, capability detection, error mapping, logging, transfer, domain modules, UI rendering |
+
+## 6. Requires physical testing (FX30 + Android phone)
+
+Send the exported diagnostics report (Connect → Info → Export) after each step.
+
+1. **USB Remote Shooting:** plug in; confirm the device shows as FX30 with mode "Remote Shooting or MTP"; connect; check the reported model and firmware. Check the capability evidence (shutter 0xD2C2, movie 0xD2C8, AF area 0xD2DC, focus 0xD2D1) and that properties load. *Verifies:* USB framing on real hardware, the SDIO handshake (and whether the FX30 expects ext-info version 0xC8 or 0x12C), and the vendor code lists.
+2. **USB stability:** leave connected 30 min with live view; check reconnect count 0. Then pull the cable, confirm "Camera disconnected" without retries, and re-plug to check automatic reconnection.
+3. **Camera sleep / power-off** while connected: reconnect behaviour.
+4. **USB MTP:** the mode is detected and the card is listed; with auto-import off, the heartbeat detects unplugging.
+5. **USB Streaming:** the device is detected as USB Streaming. Check whether this phone exposes external cameras.
+6. **MassStorage(MSC):** the explanation is shown.
+7. **Wi-Fi Direct**, Access Authen. Off: pairing prompt on the camera, connection, stability, and range loss and recovery.
+8. **Wi-Fi with Access Authen. On** (default): confirm the failure message explains the setting.
+9. **Bluetooth:** pair as a remote commander (Bluetooth Rmt Ctrl On); test shutter, record and AF. Record which commands work.
+10. **Permissions** on Android 10/11, 12 and 13+: grant/deny flows for Wi-Fi and Bluetooth.
+11. **Duplicate prevention:** tap Connect repeatedly; plug in while a connection is in progress.
+
+## 7. Remaining issues
+
+| # | Issue |
+|---|---|
+| C1 | No hardware verification (section 6). |
+| C2 | Wi-Fi with Access Authen. On (FX30 default) is not possible without Sony's Camera Remote SDK. A future option is an Android port of the SDK's Linux ARMv8 build: licence, native-code and USB-access questions would need investigating first. |
+| C3 | Whether the FX30 advertises itself over SSDP in Remote Shooting mode is unknown. Manual address and gateway probing cover the case where it does not. |
+| C4 | Bluetooth commands are community-documented, not Sony-documented; they are behind the "experimental" label. |
+| C5 | The SDIO ext-info request version (0xC8) may need 0x12C on Creators-generation bodies. To be checked from the first FX30 trace. |
+| C6 | Remaining lint items from STEP 1: `StateFlow.value` in composition, BOM character in `Lut.kt` (STEP 8). |
+| C7 | Only the new short labels were translated to Vietnamese. The new long explanatory texts fall back to English. |

@@ -5,6 +5,7 @@ import android.content.Context
 import android.database.Cursor
 import android.database.sqlite.SQLiteDatabase
 import android.database.sqlite.SQLiteOpenHelper
+import androidx.core.database.sqlite.transaction
 import app.scai.core.camera.MediaKind
 import app.scai.core.camera.TransferOrigin
 
@@ -45,7 +46,7 @@ data class TransferRecord(
 }
 
 /** Transfer history, favourites and albums. */
-class TransferDatabase(context: Context) : SQLiteOpenHelper(context, "scai_library.db", null, 1) {
+class TransferDatabase(context: Context) : SQLiteOpenHelper(context, "scai_library.db", null, DB_VERSION) {
 
     override fun onCreate(db: SQLiteDatabase) {
         db.execSQL(
@@ -55,7 +56,8 @@ class TransferDatabase(context: Context) : SQLiteOpenHelper(context, "scai_libra
                 camera_model TEXT, camera_serial TEXT, source_id TEXT,
                 expected_size INTEGER, bytes INTEGER, state TEXT NOT NULL, error TEXT,
                 dest_uri TEXT, dest_label TEXT, sha256 TEXT, reduced INTEGER, preview INTEGER,
-                attempts INTEGER, retryable INTEGER, created_at INTEGER, updated_at INTEGER)"""
+                attempts INTEGER, retryable INTEGER, created_at INTEGER, updated_at INTEGER,
+                hidden INTEGER NOT NULL DEFAULT 0)"""
         )
         db.execSQL("CREATE INDEX idx_transfers_hash ON transfers(sha256)")
         db.execSQL("CREATE INDEX idx_transfers_source ON transfers(camera_serial, name, expected_size)")
@@ -64,7 +66,21 @@ class TransferDatabase(context: Context) : SQLiteOpenHelper(context, "scai_libra
         db.execSQL("CREATE TABLE album_items(album_id INTEGER NOT NULL, uri TEXT NOT NULL, PRIMARY KEY(album_id, uri))")
     }
 
-    override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {}
+    /**
+     * Applies migrations one version at a time. Bump the version passed to the constructor and
+     * add a `from ->` branch for every schema change; a missing step fails loudly instead of
+     * silently running against an old schema.
+     */
+    override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
+        for (from in oldVersion until newVersion) {
+            when (from) {
+                // v2 (Phase 13, P12-K3): "Clear" hides saved transfers instead of deleting them, so the
+                // Library keeps their camera origin and duplicate detection keeps working.
+                1 -> db.execSQL("ALTER TABLE transfers ADD COLUMN hidden INTEGER NOT NULL DEFAULT 0")
+                else -> throw IllegalStateException("No migration for scai_library.db v$from → v${from + 1}")
+            }
+        }
+    }
 
     private fun values(r: TransferRecord) = ContentValues().apply {
         put("name", r.name); put("saved_name", r.savedName); put("kind", r.kind.name); put("origin", r.origin.name)
@@ -84,8 +100,16 @@ class TransferDatabase(context: Context) : SQLiteOpenHelper(context, "scai_libra
 
     @Synchronized fun delete(id: Long) { writableDatabase.delete("transfers", "id=?", arrayOf(id.toString())) }
 
+    /**
+     * Clears finished jobs from the transfer list. SAVED rows are only hidden: they are the record
+     * that a Library file came from the camera (origin badge, camera model) and the basis of
+     * duplicate detection. Rows that describe no saved file are deleted.
+     */
     @Synchronized fun clearFinished() {
-        writableDatabase.delete("transfers", "state IN ('SAVED','DUPLICATE','SKIPPED','CANCELLED')", null)
+        writableDatabase.transaction {
+            execSQL("UPDATE transfers SET hidden=1 WHERE state='SAVED'")
+            delete("transfers", "state IN ('DUPLICATE','SKIPPED','CANCELLED')", null)
+        }
     }
 
     private fun read(c: Cursor) = TransferRecord(
@@ -113,7 +137,7 @@ class TransferDatabase(context: Context) : SQLiteOpenHelper(context, "scai_libra
     )
 
     @Synchronized fun recent(limit: Int = 500): List<TransferRecord> =
-        readableDatabase.query("transfers", null, null, null, null, null, "id DESC", limit.toString()).use { c ->
+        readableDatabase.query("transfers", null, "hidden=0", null, null, null, "id DESC", limit.toString()).use { c ->
             buildList { while (c.moveToNext()) add(read(c)) }
         }
 
@@ -131,10 +155,10 @@ class TransferDatabase(context: Context) : SQLiteOpenHelper(context, "scai_libra
             if (c.moveToFirst()) read(c) else null
         }
 
-    /** Marks transfers interrupted by a crash or process death as failed on startup. */
-    @Synchronized fun failInterrupted() {
-        val cv = ContentValues().apply { put("state", TransferState.FAILED.name); put("error", "Interrupted (app was closed during transfer)") }
-        writableDatabase.update("transfers", cv, "state IN ('QUEUED','RECEIVING','VERIFYING')", null)
+    /** Marks transfers left unfinished by a previous run (created before [before]) as failed. */
+    @Synchronized fun failInterrupted(before: Long = System.currentTimeMillis(), reason: String = "Interrupted (app was closed during transfer)") {
+        val cv = ContentValues().apply { put("state", TransferState.FAILED.name); put("error", reason); put("bytes", 0) }
+        writableDatabase.update("transfers", cv, "state IN ('QUEUED','RECEIVING','VERIFYING') AND created_at < ?", arrayOf(before.toString()))
     }
 
     // ---- favourites & albums ----
@@ -181,10 +205,39 @@ class TransferDatabase(context: Context) : SQLiteOpenHelper(context, "scai_libra
         uris.forEach { writableDatabase.delete("album_items", "album_id=? AND uri=?", arrayOf(albumId.toString(), it)) }
     }
 
+    /** Phase 12: camera model per saved destination URI (files SCAI received from a camera). */
+    @Synchronized fun savedModelsByUri(): Map<String, String> =
+        readableDatabase.rawQuery("SELECT dest_uri, camera_model FROM transfers WHERE state='SAVED' AND dest_uri IS NOT NULL ORDER BY id", null).use { c ->
+            buildMap { while (c.moveToNext()) put(c.getString(0), c.getString(1) ?: "") }
+        }
+
+    /** Phase 12: the transfer record of a saved file, by its destination URI (latest first). */
+    @Synchronized fun findByUri(uri: String): TransferRecord? =
+        readableDatabase.query("transfers", null, "dest_uri=? AND state='SAVED'", arrayOf(uri), null, null, "id DESC", "1").use { c ->
+            if (c.moveToNext()) read(c) else null
+        }
+
+    /** Phase 12 rename: favourites, albums and the transfer record follow the file to its new URI. */
+    @Synchronized fun renameUri(old: String, new: String, newName: String) {
+        if (old == new) {
+            writableDatabase.execSQL("UPDATE transfers SET saved_name=? WHERE dest_uri=?", arrayOf(newName, old)); return
+        }
+        writableDatabase.transaction {
+            execSQL("UPDATE OR REPLACE favorites SET uri=? WHERE uri=?", arrayOf(new, old))
+            execSQL("UPDATE OR REPLACE album_items SET uri=? WHERE uri=?", arrayOf(new, old))
+            execSQL("UPDATE transfers SET dest_uri=?, saved_name=? WHERE dest_uri=?", arrayOf(new, newName, old))
+        }
+    }
+
     @Synchronized fun forgetUris(uris: Collection<String>) {
         uris.forEach {
             writableDatabase.delete("favorites", "uri=?", arrayOf(it))
             writableDatabase.delete("album_items", "uri=?", arrayOf(it))
         }
+    }
+
+    companion object {
+        /** v1: Phase 02–12. v2: Phase 13 `hidden` column (P12-K3). */
+        const val DB_VERSION = 2
     }
 }

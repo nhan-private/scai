@@ -1,0 +1,12 @@
+PHASE 14 PIPELINE BENCHMARK — median of 3 interleaved runs per scenario, host JVM (NOT a phone or camera)
+Source: in-process 1024×680 JPEG frames. Host: 4 cores. Paced = 33 ms source; max = unpaced.
+
+scenario                                 |    fps  p50ms  p95ms |   proc    p95 |  CPU% | max fps | proc of each run
+B0  no tools                             |   30.3    2.4    3.4 |    2.4    3.2 |     8 |   541.4 | 2.8 / 2.4 / 2.2
+S2  focus peaking (noise filter on)      |   30.3    6.3    7.8 |    6.4    7.7 |    24 |   204.0 | 7.0 / 6.4 / 6.1
+S12 display sharpening 50 %              |   30.0    6.8    8.7 |    7.0    8.5 |    28 |   176.0 | 8.5 / 7.0 / 7.0
+T1  S-Log3 view + sharpening 50 %        |   30.0   10.5   11.6 |   10.1   11.4 |    42 |   124.9 | 10.3 / 10.1 / 8.4
+T2  LUT 33³ + sharpening 50 %            |   30.0   12.5   15.7 |   12.8   15.5 |    62 |    81.5 | 12.8 / 13.6 / 12.3
+T3  peaking + zebra + sharpening 50 %    |   30.3    9.1   11.3 |    9.3   11.1 |    38 |   118.5 | 8.8 / 9.3 / 9.3
+H1  everything (Phase 09 H1)             |   30.0   12.7   15.3 |   12.9   15.2 |    73 |    79.0 | 13.2 / 12.9 / 12.8
+P9  everything + LUT (Phase 10 P9)       |   30.0   16.3   19.1 |   16.5   18.9 |    97 |    58.0 | 18.3 / 16.3 / 16.5

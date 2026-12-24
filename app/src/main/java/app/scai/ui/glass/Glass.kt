@@ -100,13 +100,21 @@ fun GlassSurface(
     tint: Color? = null,
     blur: Dp = 22.dp,
     elevation: Dp = 18.dp,
+    /**
+     * Whether this surface blurs what is behind it. Each blurring surface over live view costs a
+     * GPU blur pass per frame, so small controls (icon buttons) pass false and use a denser tint.
+     */
+    sampleBackdrop: Boolean = true,
     content: @Composable BoxScope.() -> Unit,
 ) {
     val ui = LocalScaiUi.current
     val bd = LocalGlassBackdrop.current
     val blurLayer = rememberGraphicsLayer()
     var pos by remember { mutableStateOf(Offset.Zero) }
-    val canBlur = Build.VERSION.SDK_INT >= 31 && bd?.layer != null && !ui.reduceTransparency && ui.glassIntensity > 0.05f
+    val canBlur = sampleBackdrop && Build.VERSION.SDK_INT >= 31 && bd?.layer != null && !ui.reduceTransparency && ui.glassIntensity > 0.05f
+    val blurRadiusPx = with(androidx.compose.ui.platform.LocalDensity.current) { blur.toPx() } * ui.glassIntensity.coerceIn(0.3f, 1f)
+    // One effect object per radius, not one per draw.
+    val blurEffect = remember(blurRadiusPx) { BlurEffect(blurRadiusPx, blurRadiusPx, TileMode.Clamp) }
     // Adaptive transparency: darker glass over bright footage so white text stays readable.
     val lum = bd?.luminance ?: 0.2f
     val baseAlpha = when (tone) {
@@ -118,7 +126,6 @@ fun GlassSurface(
         else -> (baseAlpha + (1f - ui.glassIntensity) * 0.4f).coerceIn(0.1f, 0.95f)
     }
     val fill = (tint ?: Color(0xFF16161B)).copy(alpha = fillAlpha)
-    val blurPx = blur
     Box(
         modifier
             .onGloballyPositioned { pos = it.positionInRoot() }
@@ -132,8 +139,7 @@ fun GlassSurface(
             .drawBehind {
                 val src = bd?.layer
                 if (canBlur && src != null && size.width > 0 && size.height > 0) {
-                    val r = blurPx.toPx() * ui.glassIntensity.coerceIn(0.3f, 1f)
-                    blurLayer.renderEffect = BlurEffect(r, r, TileMode.Clamp)
+                    blurLayer.renderEffect = blurEffect
                     val offset = pos - bd.origin
                     blurLayer.record(size = IntSize(size.width.toInt(), size.height.toInt())) {
                         translate(-offset.x, -offset.y) { drawLayer(src) }
@@ -174,7 +180,7 @@ fun Modifier.pressScale(source: MutableInteractionSource, pressed: Float = 0.94f
 
 /** Ambient backdrop for non-monitor screens: deep black with soft, slow colour fields. */
 @Composable
-fun AmbientBackground(modifier: Modifier = Modifier, accent: Color = ScaiColors.Rec) {
+fun AmbientBackground(modifier: Modifier = Modifier, accent: Color = Color(0xFF4A4A57)) {
     val a by animateColorAsState(accent.copy(alpha = 0.22f), Motion.gentle(), label = "ambient")
     Box(
         modifier

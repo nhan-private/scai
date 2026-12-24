@@ -1,0 +1,7 @@
+Frame-thread stage costs (host JVM + host Skia; relative only, not a phone):
+  JPEG decode 1024×680 (into reused bitmap)          2.17 ms
+  scale 1024→960 (Canvas.drawBitmap, filtered)       1.46 ms
+  getPixels 960 px wide                              1.85 ms
+  getPixels 1024 px wide (full frame)                0.74 ms
+  setPixels 960 px wide (overlay layer)              0.48 ms
+  copy to scope worker (System.arraycopy)            0.16 ms

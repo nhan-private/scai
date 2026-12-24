@@ -1,0 +1,8 @@
+SCAI Phase 12 library query benchmark (JVM/Robolectric on the build machine; not a phone)
+items: 50000 · retained heap ≈ 264 bytes per metadata row (measured, includes Uri)
+all · newest                       results  50000 · median    7.7 ms · max   10.9 ms
+photos · name                      results  37500 · median    2.8 ms · max    5.0 ms
+search 'DSC1' · size               results  10000 · median    3.5 ms · max    3.8 ms
+FX30 + 4K-up + 30 days · type      results   2124 · median    5.4 ms · max    5.6 ms
+favourites · oldest                results   1000 · median    2.4 ms · max    5.9 ms
+group by date: 365 sections · 24.3 ms

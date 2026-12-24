@@ -1,6 +1,5 @@
 package app.scai.core.remoteapi
 
-import android.util.Log
 import app.scai.core.camera.CameraIdentity
 import app.scai.core.camera.CameraProp
 import app.scai.core.camera.CameraSession
@@ -18,6 +17,10 @@ import app.scai.core.camera.RemoteMediaItem
 import app.scai.core.camera.SessionEvent
 import app.scai.core.camera.TransferOrigin
 import app.scai.core.camera.UnsupportedByCameraException
+import app.scai.core.camera.ValueTag
+import app.scai.core.live.FrameBufferPool
+import app.scai.core.live.LiveViewMetrics
+import app.scai.core.log.ScaiLog
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -80,7 +83,10 @@ class RemoteApiCamera(
     private var postviewOriginal = false
 
     suspend fun start() = withContext(Dispatchers.IO) {
-        apis = availableApis()
+        // The camera must answer before the session counts as connected: a failure here is thrown,
+        // not swallowed (an unreachable host previously attached as "connected" with no capabilities).
+        apis = parseApiList(client.camera("getAvailableApiList"))
+            ?: throw RemoteApiException(-1, "The camera answered getAvailableApiList without an API list")
         if ("startRecMode" in apis) {
             runCatching { client.camera("startRecMode", timeoutMs = 15_000) }
             for (i in 0 until 20) {
@@ -101,8 +107,10 @@ class RemoteApiCamera(
     }
 
     private fun availableApis(): Set<String> =
-        runCatching { client.camera("getAvailableApiList").optJSONArray(0) }.getOrNull()
-            ?.let { arr -> (0 until arr.length()).map { arr.getString(it) }.toSet() } ?: apis
+        runCatching { parseApiList(client.camera("getAvailableApiList")) }.getOrNull() ?: apis
+
+    private fun parseApiList(result: org.json.JSONArray): Set<String>? =
+        result.optJSONArray(0)?.let { arr -> (0 until arr.length()).map { arr.getString(it) }.toSet() }
 
     private fun recomputeCapabilities() {
         val c = mutableSetOf<Capability>()
@@ -162,12 +170,15 @@ class RemoteApiCamera(
                 val r = client.camera("getEvent", true, version = eventVersion, timeoutMs = 70_000)
                 ingest(r)
                 errors = 0
+                _status.update { it.copy(propertiesStale = false, propertiesReadAtMillis = System.currentTimeMillis()) }
             } catch (_: SocketTimeoutException) {
             } catch (e: RemoteApiException) {
                 // 40402 = "already polling"; 1 = not available now. Back off briefly.
                 delay(500)
             } catch (e: Exception) {
                 if (closed) break
+                // Settings shown are from the last good event; mark them as possibly out of date.
+                _status.update { it.copy(propertiesStale = true) }
                 if (++errors >= 3) {
                     _events.tryEmit(SessionEvent.Disconnected("Lost Wi-Fi connection: ${e.message}"))
                     break
@@ -177,7 +188,11 @@ class RemoteApiCamera(
         }
     }
 
-    /** Event results are a heterogeneous array; index by each element's "type". */
+    /**
+     * Event results are a heterogeneous array; index by each element's "type".
+     * Synchronised: called from the long-poll event loop and from command callers.
+     */
+    @Synchronized
     private fun ingest(result: JSONArray) {
         for (i in 0 until result.length()) {
             when (val el = result.opt(i)) {
@@ -217,6 +232,8 @@ class RemoteApiCamera(
                 remainingShots = storage?.optLong("numberOfRecordableImages", -1)?.takeIf { n -> n >= 0 },
                 remainingRecordSeconds = storage?.optLong("recordableTime", -1)?.takeIf { n -> n >= 0 }?.times(60),
                 recording = recording,
+                // cameraStatus is reported by the camera itself, so the recording state is confirmed.
+                recordingConfirmed = camStatus != null,
                 recordingSinceMillis = if (recording) it.recordingSinceMillis ?: System.currentTimeMillis() else null,
                 focus = focus,
                 busy = camStatus == "StillCapturing" || camStatus == "SavingPicture",
@@ -235,7 +252,8 @@ class RemoteApiCamera(
             if (current == null) return
             props += CameraProp(
                 id = id, code = "$type|$setter", label = label, valueLabel = current, currentKey = current,
-                options = candidates.map { PropOption(it, it) }, writable = setter in apis && candidates.isNotEmpty(), enabled = true,
+                options = candidates.map { PropOption(it, it, remoteTag(type, it)) }, writable = setter in apis && candidates.isNotEmpty(), enabled = true,
+                currentTag = remoteTag(type, current),
             )
         }
         state["shootMode"]?.let { add(PropId.SHOOT_MODE, "shootMode", "Shooting mode", it.optString("currentShootMode"), strings(it.optJSONArray("shootModeCandidates")), "setShootMode") }
@@ -270,6 +288,28 @@ class RemoteApiCamera(
         state["sceneSelection"]?.let { add(PropId.CREATIVE_LOOK, "sceneSelection", "Scene", it.optString("scene"), strings(it.optJSONArray("candidate")), "setSceneSelection") }
         _props.value = props
         postviewOriginal = state["postviewImageSize"]?.optString("currentPostviewImageSize")?.let { it == "Original" } ?: postviewOriginal
+    }
+
+    /** Value meanings for the strings defined in Sony's Camera Remote API reference. */
+    private fun remoteTag(type: String, v: String): String? = when (type) {
+        "isoSpeedRate" -> if (v == "AUTO") ValueTag.ISO_AUTO else null
+        "exposureMode" -> when (v) {
+            "Program Auto" -> ValueTag.EXPO_P; "Aperture" -> ValueTag.EXPO_A; "Shutter" -> ValueTag.EXPO_S; "Manual" -> ValueTag.EXPO_M
+            "Intelligent Auto", "Superior Auto" -> ValueTag.EXPO_AUTO; else -> null
+        }
+        "focusMode" -> when (v) { "AF-S" -> ValueTag.FOCUS_AFS; "AF-C" -> ValueTag.FOCUS_AFC; "DMF" -> ValueTag.FOCUS_DMF; "MF" -> ValueTag.FOCUS_MF; else -> null }
+        "whiteBalance" -> when {
+            v == "Auto WB" -> ValueTag.WB_AUTO; v == "Daylight" -> ValueTag.WB_DAYLIGHT; v == "Shade" -> ValueTag.WB_SHADE
+            v == "Cloudy" -> ValueTag.WB_CLOUDY; v == "Incandescent" -> ValueTag.WB_INCANDESCENT; v.startsWith("Fluorescent") -> ValueTag.WB_FLUORESCENT
+            v == "Flash" -> ValueTag.WB_FLASH; v == "Color Temperature" -> ValueTag.WB_COLOR_TEMP; v.startsWith("Custom") -> ValueTag.WB_CUSTOM
+            else -> null
+        }
+        "contShootingMode" -> when (v) {
+            "Single" -> ValueTag.DRIVE_SINGLE
+            "Continuous", "Spd Priority Cont.", "Burst", "MotionShot" -> ValueTag.DRIVE_CONTINUOUS
+            else -> null
+        }
+        else -> null
     }
 
     private fun evLabel(ev: Double) = when {
@@ -307,7 +347,7 @@ class RemoteApiCamera(
     // ---------------------------------------------------------------- shooting
 
     private suspend fun ensureShootMode(mode: String) {
-        val cur = state["shootMode"]?.optString("currentShootMode")
+        val cur = synchronized(this) { state["shootMode"]?.optString("currentShootMode") }
         if (cur != null && cur != mode && "setShootMode" in apis) {
             client.camera("setShootMode", mode)
             delay(400)
@@ -327,7 +367,12 @@ class RemoteApiCamera(
             urls = runCatching { client.camera("awaitTakePicture", timeoutMs = 40_000) }
         }
         val arr = urls.getOrThrow().optJSONArray(0) ?: JSONArray()
-        for (i in 0 until arr.length()) downloadPostview(arr.getString(i), TransferOrigin.REMOTE_CAPTURE)
+        // Download every image even if one fails (each failure is recorded in transfer history).
+        var firstError: Exception? = null
+        for (i in 0 until arr.length()) {
+            try { downloadPostview(arr.getString(i), TransferOrigin.REMOTE_CAPTURE) } catch (e: Exception) { if (firstError == null) firstError = e }
+        }
+        if (firstError != null) throw firstError
     }
 
     private fun downloadPostview(url: String, origin: TransferOrigin) {
@@ -339,7 +384,7 @@ class RemoteApiCamera(
                 if (it.contains('.')) it else "SCAI_${System.currentTimeMillis()}.JPG"
             }
             val reduced = !postviewOriginal
-            val handle = receiver.open(IncomingFile(name, len, MediaKind.fromName(name), origin, identity, "http:$url", reducedPostview = reduced))
+            val handle = receiver.open(IncomingFile(name, len, MediaKind.fromName(name), origin, identity, "http:$url", reducedPostview = reduced, connection = kind))
             try {
                 var written = 0L
                 c.inputStream.use { input ->
@@ -427,18 +472,50 @@ class RemoteApiCamera(
 
     // ---------------------------------------------------------------- live view
 
+    /** Live-view stream measurements (export v2 `loop.*` fields; Phase 06 closes known issue K-3 for Remote API). */
+    private val liveViewMetrics = LiveViewMetrics("Remote API live view", pushed = true)
+
+    override fun liveViewSummary(): String? = liveViewMetrics.summary()
+
+    override fun liveViewCounters(): app.scai.core.live.LiveViewCounters? = liveViewMetrics.counters()
+
     override fun liveView(): Flow<LiveFrame> = flow {
         val url = runCatching { client.camera("startLiveviewWithSize", "L").getString(0) }
             .recoverCatching { client.camera("startLiveview").getString(0) }.getOrThrow()
+        // Focus/face frames are optional; cameras without the method simply send none.
+        if ("setLiveviewFrameInfo" in apis) runCatching { client.camera("setLiveviewFrameInfo", JSONObject().put("frameInfo", true)) }
         val c = client.open(url)
         c.connectTimeout = 5000; c.readTimeout = 8000
         try {
             val parser = LiveviewStreamParser(c.inputStream.buffered(256 * 1024))
             var frames = 0; var t0 = System.nanoTime()
+            var focusFrames = emptyList<app.scai.core.camera.FocusFrame>()
+            var focusAt = 0L
+            // Phase 06: JPEG payloads are read into reused arrays; the pipeline releases each after decoding.
+            val pool = FrameBufferPool()
+            liveViewMetrics.reset()
+            liveViewMetrics.attachPool(pool)
             while (coroutineContext.isActive && !closed) {
-                val p = parser.next() ?: break
-                if (p.type != 0x01) continue
-                emit(LiveFrame(p.data, 0, p.size, System.nanoTime()))
+                val lease = pool.acquire()
+                var handedOn = false
+                try {
+                    val t0 = System.nanoTime()
+                    val p = parser.next { size -> lease.ensureCapacity(size) } ?: break
+                    // The camera pushes frames, so the "request" time is the wait for the next packet.
+                    liveViewMetrics.request(0, (System.nanoTime() - t0) / 1000)
+                    if (p.type == 0x02) {
+                        focusFrames = LiveviewFrameInfo.parse(p.header ?: ByteArray(0), p.data, p.size)
+                        focusAt = System.nanoTime()
+                        continue
+                    }
+                    if (p.type != 0x01) { liveViewMetrics.noJpeg(p.size); continue }
+                    liveViewMetrics.reply(app.scai.core.live.ReplyClass.FRAME_NEW, null)
+                    liveViewMetrics.frame(p.data, p.size, 0, p.size)
+                    // Frame info older than 1 s is stale (the camera stopped sending it).
+                    val ff = if (System.nanoTime() - focusAt < 1_000_000_000L) focusFrames else emptyList()
+                    handedOn = true
+                    emit(LiveFrame(p.data, 0, p.size, System.nanoTime(), ff, onRelease = lease::release))
+                } finally { if (!handedOn) lease.release() }
                 frames++
                 val now = System.nanoTime()
                 if (now - t0 > 1_000_000_000L) {
@@ -534,6 +611,6 @@ class RemoteApiCamera(
         closed = true
         eventJob?.cancel()
         withContext(Dispatchers.IO) { runCatching { if ("stopRecMode" in apis) client.camera("stopRecMode", timeoutMs = 3000) } }
-        Log.i("RemoteApiCamera", "closed")
+        ScaiLog.i("RemoteApiCamera", "closed")
     }
 }

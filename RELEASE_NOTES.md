@@ -1,3 +1,146 @@
+# SCAI 0.6.6-beta (versionCode 14) — 2026-12-16
+
+Fix release after a beta-test report: 0.6.5-beta installed but **closed immediately on opening**. The cause
+could not be reproduced here (no phone or emulator in the build environment). This release makes the cause
+visible. Updates in place over 0.6.5-beta (same signing key).
+
+* **Crash report screen:** if SCAI closed unexpectedly, the next launch shows the error report with
+  **Copy**, **Share** and **Open SCAI** buttons. It uses plain Android views, so it works even when the normal
+  UI is what fails. If start-up itself fails, SCAI no longer closes; it shows the report instead.
+* Release builds keep line numbers, so a report can be mapped back to the source exactly.
+
+# SCAI 0.6.5-beta (versionCode 13) — 2026-12-15
+
+Phase 17.5 research and implementation. **Not hardware-verified.** Updates in place over 0.6.4-beta
+(same signing key). Reports: `docs/phase17_5/`.
+
+* **AVCHD (.MTS / .M2TS) playback:** these files now open in the viewer. SCAI hands Android's own MPEG-TS
+  reader a repacked view of the file (192-byte AVCHD packets shown as standard 188-byte packets) without
+  copying or changing it. Whether a given phone decodes the video and AC-3 audio inside is NOT VERIFIED;
+  if it cannot, the viewer now says so instead of showing a blank screen.
+* **RAW (ARW) decoding:** a new button in the viewer decodes the RAW sensor data itself (uncompressed and
+  compressed ARW 2.x) into a basic picture with automatic white balance and uncalibrated colour. Lossless
+  compressed ARW (offered by newer bodies) is refused with a reason and the embedded preview stays.
+* **More camera settings named:** shutter type, silent mode, APS-C/Super 35 crop, JPEG quality, still file
+  format, PC save format and size, shutter lag timing and focus indication now show names instead of codes
+  (value tables from libgphoto2). Movie format, recording setting and picture profile remain codes.
+* **Diagnostics export:** lists the video profiles the phone's decoders declare (H.264 4:2:2, HEVC Main 10,
+  etc.), so one export shows whether the phone can play FX30 XAVC files.
+* **False colour on S-Log3 / HLG signals fixed:** when scopes measure the camera signal, the zones are now placed
+  in scene stops (18 % grey ± 1/6 stop, +1 stop, no light, clipped), following ARRI's published method. Before,
+  Rec.709 bands were applied to log codes, and "+1 stop" could be about 1.5 stops off. Rec.709 is unchanged.
+* MXF files and unplayable videos now show an explanation in the viewer.
+
+# SCAI 0.6.4-beta (versionCode 12) — 2026-12-15
+
+Phase 17 quality pass. **Not hardware-verified.** Updates in place over 0.6.3-beta (same signing key).
+Reports: `docs/phase17/`.
+
+* **Vietnamese:** 12 messages that still appeared in English (USB/Wi-Fi/Bluetooth setup help, live view
+  and recording notices) are now translated, and "Live View" is written the same way everywhere. A new
+  test fails the build if a screen text has no Vietnamese translation.
+* **LUT library preview:** with USB Streaming / a capture card and a LUT already on, the preview of
+  another LUT was drawn on top of the converted picture (two LUTs stacked). It now uses the reference
+  chart in that case.
+* **Privacy:** SCAI's private data (presets, transfer history, settings, crash log) is excluded from
+  Android 12+ phone-to-phone transfer as well as cloud backup.
+* No change to the screens' layout.
+
+# SCAI 0.6.3-beta (versionCode 11) — 2026-12-15
+
+Phase 16 security and reliability work. **Not hardware-verified.** Updates in place over 0.6.2-beta
+(same signing key). Reports: `docs/phase16/`.
+
+* **Wi-Fi Remote API cameras (older models):** Android 9+ blocks unencrypted HTTP by default, and these
+  cameras only speak HTTP. SCAI now allows HTTP but its code refuses any address that is not on the local
+  network, so the app cannot be used to talk HTTP to the internet. Before this, those cameras could not
+  have connected on a real phone.
+* **Disconnect really disconnects:** pressing Disconnect, or connecting another camera, while SCAI was
+  waiting to retry a dropped link could make it reconnect the old camera. Fixed.
+* **Diagnostics export:** the camera serial number is now masked (only the last 2 characters show).
+* **Camera replies are size-limited,** so a misbehaving device on the network cannot exhaust memory.
+* **Low memory:** when Android asks apps to free memory, SCAI drops its thumbnail caches (they reload when
+  needed). Files, LUTs and settings are never touched.
+* Fewer folders are shareable through SCAI's file provider.
+* No change to the screens.
+
+# SCAI 0.6.2-beta (versionCode 10) — 2026-12-15
+
+Phase 15 compatibility work. **Not hardware-verified: no camera has been tested with SCAI.** Updates in
+place over 0.6.1-beta (same signing key). Reports: `docs/phase15/`.
+
+* **Camera identification:** a model string that SCAI does not know is no longer matched to an older
+  model whose code starts the same way. Before, the α7 V ("ILCE-7M5") was shown as the 2013 α7, and
+  an unknown "ILCE-7S…" body as the α7S. Unknown models now show as unknown.
+* **α7 V (ILCE-7M5)** is listed, from Sony's Help Guide (USB remote shooting, MTP, USB Streaming,
+  Wi-Fi remote shooting with access authentication, Bluetooth remote). Not tested with SCAI.
+* No change to live view, controls, transfer or the screens.
+
+# SCAI 0.6.1-beta (versionCode 9) — 2026-12-14
+
+Phase 14 performance work. **Not hardware-verified.** Updates in place over 0.6.0-beta (same signing key).
+Reports: `docs/phase14/`.
+
+* **Live view with sharpening:** the picture is no longer read back from a bitmap before sharpening,
+  and a log/LUT view that sharpening replaces is no longer filled first. Same pixels on screen (tested);
+  in the build-computer benchmark (with the peaking change below), S-Log3 view + sharpening went from 18.0 to 13.2 ms per frame,
+  "everything on" from 28.6 to 20.9 ms and "everything + LUT" from 35.4 to 28.2 ms (medians of 5 runs; a phone will differ).
+* **Focus peaking:** the edge test no longer branches on the sign of each difference. Same marks; on
+  the build computer its speed stopped depending on what the JIT had seen before (9–12 ms → 2–4.5 ms
+  per frame in that case).
+* **Diagnostics:** a new "device health" block in the export — battery level and drain per hour,
+  battery temperature, Android thermal status and headroom, the app's CPU use, memory, threads and
+  open files since live view started. It lets the FX30 session measure battery and heat.
+
+# SCAI 0.6.0-beta (versionCode 8) — 2026-12-13
+
+Engine work of Phases 05–13. **Not hardware-verified.** Updates in place over 0.5.x (same signing
+key). Reports: `docs/phase05/` … `docs/phase13/`; decisions: `docs/phase13/PHASE_13_AUTONOMOUS_DECISION_LOG.md`.
+
+* **Live view (Phase 06):** removed the fixed 250 ms wait that capped live view at exactly 4 fps in
+  the simulator; adaptive request pacing; less allocation; recovery after repeated dropouts.
+* **Camera control (Phase 07, 11):** busy retries, out-of-date warnings, support classification,
+  photo/video workflow and presets that are checked against the camera before they are applied.
+* **Capture and transfer (Phase 08):** storage checks, date folders, card delete in MTP mode.
+* **Monitoring (Phases 09–10):** clipping warnings, peaking noise filter, sharpening, screen lock,
+  guides, waveform/vectorscope, a `.cube` LUT library.
+* **Library (Phase 12):** filters, sorting, metadata with its source, rename, storage panel.
+* **Phase 13:** camera focus magnifier when the camera lists its keys; a note while live view
+  pauses for a photo download; transfer history kept when the list is cleared; RAW previews upright.
+  Transfer database v2.
+
+# SCAI 0.5.1-beta (versionCode 6) — 2026-12-01
+
+Measuring build for FX30 testing (Phase 1 of the correction plan). **No camera behaviour changed.**
+Updates in place over 0.5.0-beta (same signing key).
+
+* Diagnostics report (Connect → Info → Copy/Export) now includes: USB link speed (SuperSpeed vs
+  USB 2.0), a camera probe (DeviceInfo, Sony SDIO version, operations, live-view status/quality
+  properties), live-view loop measurements (fps, lock wait, request time, JPEG size, non-JPEG/busy
+  replies), phone-side pipeline counters, and per-operation PTP statistics.
+* Info card shows link, live-view fps/size and request time without exporting.
+* Export now includes the last-crash section, like Copy.
+* Details: [docs/research/PHASE1_DIAGNOSTICS.md](docs/research/PHASE1_DIAGNOSTICS.md).
+
+# SCAI 0.5.0-beta (versionCode 5) — 2026-12-01
+
+Beta for testing with the FX30. **Not hardware-verified.** Full report:
+[docs/RELEASE.md](docs/RELEASE.md).
+
+* **Monitoring tools:** RGB histogram, waveform parade, false-colour legend, measuring the
+  displayed image or the camera signal, LUT delete; accuracy-tested modules (STEP 6).
+* **Remote shooting & media:** bracket hold, multi-image drive modes, ordered burst; captures never
+  lost when a destination fails; Auto Transfer per link; interrupted-transfer recovery; card
+  preview; Save to Gallery (STEP 7).
+* **UI:** monitor exposure strip, adjustment panels, record/shutter on the Monitor, lighter glass
+  rendering (STEP 8).
+* **Stability:** live view stops in the background; settings use a latest-wins queue; one
+  recording state; transfer states always published (STEP 9).
+* **Release fixes:** saving to Gallery failed on Android 10 because of the pending-item size
+  check (found by the emulator install test); audio meters request the microphone permission
+  and show their errors; slower background property polling for battery (STEP 10).
+* **Signed with a new key:** uninstall 0.4.0 / 0.3.0 first.
+
 # SCAI 0.4.0 (versionCode 4) — 2026-11-30
 
 A complete rebuild of SCAI as a Sony camera companion. Application id `app.scai` is unchanged;

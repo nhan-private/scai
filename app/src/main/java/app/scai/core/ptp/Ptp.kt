@@ -78,7 +78,7 @@ object PtpFormat {
     const val Undefined = 0x3000
     const val ExifJpeg = 0x3801
     const val Tiff = 0x380D
-    const val Mp4 = 0x300B // MTP "MP4 container"
+    const val Mp4 = 0xB982 // MTP "MP4 container" (0x300B is MPEG)
     const val Avi = 0x300A
     const val Mpeg = 0x300B
     const val SonyRaw = 0xB101

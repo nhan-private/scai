@@ -1,0 +1,124 @@
+package app.scai.domain
+
+import android.app.PendingIntent
+import app.scai.core.camera.Capability
+import app.scai.core.camera.RemoteMediaItem
+import app.scai.core.camera.TransferOrigin
+import app.scai.core.error.ErrorReporter
+import app.scai.core.media.LocalMedia
+import app.scai.core.media.LocalMediaRepository
+import app.scai.core.media.RenameResult
+import app.scai.core.transfer.TransferManager
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.launch
+
+/**
+ * Media management: camera card browsing/import (through the verifying [TransferManager]) and the
+ * phone-side library ([LocalMediaRepository]).
+ */
+class MediaController(
+    private val store: CameraStateStore,
+    private val transfers: TransferManager,
+    private val library: LocalMediaRepository,
+    private val errors: ErrorReporter,
+    private val scope: CoroutineScope,
+) {
+    private val _cardItems = MutableStateFlow<List<RemoteMediaItem>>(emptyList())
+    val cardItems: StateFlow<List<RemoteMediaItem>> = _cardItems
+    private val _cardLoading = MutableStateFlow(false)
+    val cardLoading: StateFlow<Boolean> = _cardLoading
+
+    init {
+        // Card listings belong to one session; never show another camera's files.
+        scope.launch { store.session.collect { _cardItems.value = emptyList() } }
+    }
+
+    fun loadCard(): Job = scope.launch {
+        _cardLoading.value = true
+        try {
+            errors.guard("Reading card") {
+                _cardItems.value = store.requireCapability(Capability.CONTENT_BROWSE, "Card browsing").listMedia()
+            }
+        } finally { _cardLoading.value = false }
+    }
+
+    /** Card thumbnails are cached per camera so scrolling does not re-read them over USB/Wi-Fi. */
+    private val thumbCache = object : android.util.LruCache<String, ByteArray>(8 * 1024 * 1024) {
+        override fun sizeOf(key: String, value: ByteArray) = value.size
+    }
+
+    /** Phase 16: drops the in-memory card thumbnails under memory pressure; they are re-read on demand. */
+    fun trimMemory() { thumbCache.evictAll() }
+
+    suspend fun cardThumb(item: RemoteMediaItem): ByteArray? {
+        val s = store.session.value ?: return null
+        val key = "${s.identity.serial}/${TransferManager.cardSourceId(item)}"
+        thumbCache.get(key)?.let { return it }
+        return s.thumbnail(item)?.also { thumbCache.put(key, it) }
+    }
+
+    /** True when this card file was already saved and the saved copy still exists. */
+    suspend fun cardItemSaved(item: RemoteMediaItem): Boolean = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+        val serial = store.session.value?.identity?.serial ?: return@withContext false
+        transfers.wasSaved(serial, item)
+    }
+
+    /** Queues card files for verified import. Returns how many were queued (duplicates excluded). */
+    fun importFromCard(items: List<RemoteMediaItem>): Int = transfers.enqueue(items, TransferOrigin.CARD_IMPORT)
+
+    /** Outcome of deleting card files: names deleted (confirmed by the camera) and failures with reasons. */
+    data class CardDeleteResult(val deleted: List<String>, val failed: List<String>)
+
+    /**
+     * Deletes card files one by one, only after the user confirmed in the UI. Each deletion is
+     * confirmed by the camera no longer listing the file; the list shows only confirmed removals.
+     */
+    fun deleteFromCard(items: List<RemoteMediaItem>, onResult: (CardDeleteResult) -> Unit): Job = scope.launch {
+        val deleted = ArrayList<String>(); val failed = ArrayList<String>()
+        errors.guard("Delete from camera") {
+            val s = store.requireCapability(Capability.CONTENT_DELETE, "Deleting files on the camera")
+            for (item in items) {
+                runCatching { s.deleteMedia(item) }
+                    .onSuccess { deleted += item.name; _cardItems.value = _cardItems.value.filterNot { it.id == item.id } }
+                    .onFailure { failed += "${item.name}: ${it.message}" }
+            }
+        }
+        onResult(CardDeleteResult(deleted, failed))
+    }
+
+    fun refreshLibrary(all: Boolean): Job = scope.launch { errors.guard("Library") { library.refresh(all) } }
+
+    /** Copies private-library / folder items into the Gallery (verified). Reports the outcome. */
+    fun saveToGallery(items: Collection<LocalMedia>, onResult: (LocalMediaRepository.SaveResult) -> Unit): Job = scope.launch {
+        errors.guard("Save to Gallery") {
+            val r = library.saveToGallery(items)
+            onResult(r)
+        }
+    }
+
+    suspend fun thumbnail(uri: android.net.Uri, kind: app.scai.core.camera.MediaKind?) = library.thumbnail(uri, kind)
+
+    /** Phase 12: renames one library file in place (extension and bytes kept). */
+    fun rename(m: LocalMedia, newBase: String, onResult: (RenameResult) -> Unit): Job = scope.launch {
+        errors.guard("Rename") { onResult(library.rename(m, newBase)) }
+    }
+
+    fun storageReport() = library.storageReport().copy(cardThumbBytes = thumbCache.size().toLong())
+
+    /**
+     * Phase 12: clears thumbnail caches (phone and camera card) and SCAI's cache folder, keeping the
+     * transfer folder. User media, LUTs, presets and settings are never touched. Reports bytes freed on disk.
+     */
+    fun clearCaches(onResult: (Long) -> Unit): Job = scope.launch {
+        val freed = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { library.clearCaches() }
+        thumbCache.evictAll()
+        onResult(freed)
+    }
+
+    fun deleteMedia(items: Collection<LocalMedia>, onConfirmNeeded: (PendingIntent) -> Unit): Job = scope.launch {
+        errors.guard("Delete") { library.delete(items)?.let(onConfirmNeeded) }
+    }
+}

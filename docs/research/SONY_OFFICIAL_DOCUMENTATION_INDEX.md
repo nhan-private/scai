@@ -1,0 +1,70 @@
+# Sony official documentation index
+
+Research date: 2026-12-01. Research-only phase: no application code was changed.
+
+**How to read this index.** "Read" means the page text was retrieved and read in this session.
+"Partial" means only part of it could be read. "Search snippet" means only a web-search result
+summary was seen (lower quality: treat as a lead, not as evidence). Anything that could not be
+opened is listed in [Not accessible](#not-accessible). See
+[RESEARCH_LIMITATIONS_AND_UNVERIFIED_FEATURES.md](RESEARCH_LIMITATIONS_AND_UNVERIFIED_FEATURES.md).
+
+Source labels used in all reports: **S1–S9** Sony, **A1–A8** Android, **C1–C5** community.
+
+## Sony — primary sources
+
+| ID | Document | URL | Status | What it confirms | Limits |
+|---|---|---|---|---|---|
+| S1 | Camera Remote SDK (Camera Remote Toolkit) | https://support.d-imaging.sony.co.jp/app/sdk/en/index.html | Read | Ver. **2.02.00** (2026-Jun-10). Supported models incl. **ILME-FX30**. Interfaces "USB / Wired LAN / Wireless LAN (Wi-Fi)", listed once for the whole SDK. Host OS: macOS 14.1+/15.1+/26.0+, Windows 11 (Intel/AMD only), Linux 64-bit ARMv8, 32-bit ARMv7, 64-bit x86. **Android and iOS are not mentioned.** Overview: "changing the camera settings, shutter release and live view monitoring". FAQ: free of charge; apps built on it may be sold. FX30 release-note footnotes: Ver. 1.06.00 added FX30; Ver. 1.13.00 lists FX30 for absolute optical-zoom position, remote emulation, background file transfer, recorded-video preview | Per-model interface/function tables are in the API reference / README, which need an application and were **not accessible**. "Update each camera to the latest firmware" |
+| S1b | SDK license agreement | https://support.d-imaging.sony.co.jp/app/sdk/licenseagreement/en.html | Partial (first ~39.9k of ~48.9k chars verbatim) | Limited, non-exclusive, non-transferable licence to build an application and **distribute the library inside it to third parties**; no reverse engineering; Japanese law, Tokyo District Court | Remaining text was only a model summary; registration/commercial-use clauses are unverified |
+| S2 | Camera Remote Command (PTP command reference) | https://support.d-imaging.sony.co.jp/app/cameraremotecommand/en/index.html | Read | "Sony's proprietary extension of the ISO standard PTP". Control via PTP, and **PTP-IP since 2024.1.0**. FX30 listed with FX3/FX3A/FX2/FX6/ZV/Alpha/RX models. "Only supports the latest firmware version." **"Camera Control PTP 2 commands may become unusable on some models from 2027, so their use is not recommended"** (2026-Jun-10 notice). "On some models live view monitoring is not supported" (2025-Jun-23 notice). **"Only available for corporate customers."** Free of charge | Command Reference, Example Code and per-model README were not reachable. Host OS not stated; Android not mentioned |
+| S2b | Command license agreement | https://support.d-imaging.sony.co.jp/app/cameraremotecommand/licenseagreement/en.html | Partial (~39.9k of 49.6k chars) | Same style of licence; developers must tell users that using a camera through a third-party app can end the manufacturer warranty (in some jurisdictions) | End of text summarised only |
+| S3 | **ILME-FX30 Help Guide** (guide id 2220) | https://helpguide.sony.net/ilc/2220/v1/en/ | Read (pages below) | The camera's own connection menus; see rows below | Firmware version current at the time of reading is unknown (Version page not read) |
+| S3a | – USB Connection Mode | https://helpguide.sony.net/ilc/2220/v1/en/contents/TP1000843988.html | Read | MENU → Setup → USB → USB Connection Mode: **Sel. When Connect**, **USB Streaming**, **MassStorage (MSC)**, **MTP**, **Remote Shooting**. Slot 1 card is the target for MSC/MTP. Remote Shooting: "control the camera from a computer with Imaging Edge Desktop (Remote)"; Creators' App can also shoot remotely and transfer images over USB | No computer/firmware requirements stated |
+| S3b | – Remote Shoot Function | https://helpguide.sony.net/ilc/2220/v1/en/contents/TP1000884035.html | Read | Wi-Fi (access point or Wi-Fi Direct) or USB. **"When the camera and a smartphone are connected, you cannot control the camera from a computer."** Credentials ("Access Authen. Info") are entered in Imaging Edge Desktop (Remote). If **[Access Authen.] is [Off]**, communication runs "without authentication or encryption via SSH connection" (wording as read) | Linked Imaging Edge connection page not opened |
+| S3c | – Smartphone Connection / pairing | https://helpguide.sony.net/ilc/2220/v1/en/contents/TP1000887604.html | Read | Bluetooth pairing path; Creators' App needs camera firmware **Ver. 2.00 or later**; Bluetooth and 2.4 GHz Wi-Fi share a band and may interfere; **up to 2 Bluetooth devices** at once; not available in Airplane Mode | – |
+| S3d | – USB Streaming | https://helpguide.sony.net/ilc/2220/v1/en/contents/TP1000888924.html | Read | Output: 4K(2160p) 14.99p/12.5p; HD(1080p) 59.94p/50p/29.97p/25p; HD(720p) 29.97p/25p. Video **MJPEG or YUV420**; audio PCM 48 kHz 16-bit 2 ch. **USB 2.0 forces HD(720p) 29.97p/25p.** While streaming, **playback and network functions (Remote Shooting, FTP, smartphone operation, Bluetooth) are unavailable** | Page does not use the words UVC/UAC (S5 links USB Streaming to UVC) |
+| S3e | – Select on Cam & Send / Creators' App | https://helpguide.sony.net/ilc/2220/v1/en/contents/TP1000886881.html and https://helpguide.sony.net/ilc/2220/v1/en/contents/TP1000868316.html | Read | Transfer to smartphone chosen on the camera; Original or 2M size; movies Proxy/Original/both; **transfers started from the smartphone cannot be paused or cancelled on the camera**; firmware 5.00+/6.00+ for some selection features | – |
+| S3f | – Lens Compensation / SteadyShot focal length / Mount Adaptor | https://helpguide.sony.net/ilc/2220/v1/en/contents/TP1000882810.html , …/TP1000885415.html , …/TP1000844054.html | Read | Lens-dependent body functions and their caveats (see lens report) | – |
+| S4 | Creators' App Help Guide | https://helpguide.sony.net/di-app/ca/v1/en/ (pages: CA_connect_camera, CA_usb_connect, CA_remote_shooting, CA_camera_screen, CA_ap_connect, CA_install, CA_introduction) | Read (HTML); the PDF was unreadable | Pairing must be done from Creators' App ("not possible… by configuring the pairing settings on the smartphone"); Wi-Fi is established automatically via Bluetooth; **USB: "more stable communication than with a Wi-Fi connection"**, USB Type-C cable **without an adapter**, USB 3.2 (camera, phone and cable) for high speed; remote shooting shows the camera's live view; **"Videos captured via remote shooting are not transferred"**; "Depending on the camera, some items may not be supported"; "Connection with Camera in Background" is Android only | The supported-camera list and Android versions are on www.sony.net/ca/… (**not accessible**). FX30 is not named in the pages read |
+| S5 | Monitor & Control (Sony's own monitoring app) | https://helpguide.sony.net/promobile/mc/v1/en/ , …/contents/supported_camera.html , …/contents/connecting_hdmi_uvc.html | Read | **ILME-FX30 listed.** FX30 recommended connections: Bluetooth pairing, Wi-Fi Direct, Wired LAN, USB, HDMI/UVC. **"For HDMI output, remote control is supported using Wi-Fi connection or USB connection. For UVC output, remote control is not supported."** Live view shown in HD (1080p) even for 4K output. UVC needs USB Connection Mode = USB Streaming. Devices named: Xperia PRO, PDT-FP1 (HDMI); Xperia 1/5/PRO, PDT-FP1, iPad USB-C, macOS (UVC) | No Android version requirement stated. Different app from Creators' App |
+| S6 | Imaging Edge Desktop/Mobile Supported Devices | https://support.d-imaging.sony.co.jp/app/imagingedge/l/devices/ | Read | Long model list (Alpha, NEX, A-mount, compacts, ILME). **ILME-FX30** row present (footnote about XAVC S-I DCI 4K / 24p). Columns: RAW Development, Remote Shooting, Live View Display, Focus Frame Display in Viewer; USB / Wi-Fi / Wired LAN | The ✓ marks could not be mapped to columns reliably, so per-model function claims are **not used** |
+| S7 | Sony press: Camera Remote SDK, 2020 | https://sony.mediaroom.com/2020-02-12-Sony-Electronics-Announces-New-Camera-Software-Development-Kit-for-Third-party-Developers-and-Integrators | Search snippet | The SDK was announced for α7R IV and α9 II, with live view monitoring in its features | Not read |
+| S8 | Camera Remote API (legacy, Wi-Fi JSON, Android/iOS) | https://developer.sony.com/camera-remote-api (archived) | **Not accessible** (fetch blocked); search snippets only | Snippets: announced 2013, Android/iOS apps, QX10/QX100/AS series; later bodies to 2015; **closure and "support will be terminated" statement** after the new SDK | Everything about the legacy API in these reports is **unverified** |
+| S9 | Sony press: PTP remote control (EU) / SDK updates (pro.sony) | https://www.sony.eu/presscentre/sony-enables-remote-control-of-a-wide-camera-range-through-iso-ptp-protocol-through-proprietary-extension , https://pro.sony/ue_US/press/sdk-updates-remote-functions-compatibility-support | **Not accessible** (HTTP 403); search snippets only | Snippet: PTP proprietary extension, "29 cameras" at April 2024 release | Not read |
+
+## Android — official sources (read)
+
+| ID | URL | Confirms |
+|---|---|---|
+| A1 | https://developer.android.com/develop/connectivity/usb/host | USB host API: attach intent filter, per-device permission (automatic if the user accepts the attach dialog, else `requestPermission`), claim interface, `bulkTransfer`/`UsbRequest`, do transfers off the UI thread, detach broadcast |
+| A2 | https://developer.android.com/develop/connectivity/wifi/wifi-bootstrap | `WifiNetworkSpecifier` (Android 10+) peer-to-peer connection with **no internet access**; user approval dialog; `requestNetwork` + `NetworkCallback` |
+| A3 | https://developer.android.com/develop/connectivity/bluetooth/ble/ble-overview | BLE overview; data on a BLE link is readable by all apps on the phone |
+| A4 | https://developer.android.com/develop/connectivity/bluetooth/bt-permissions | Android 12+: `BLUETOOTH_SCAN` / `BLUETOOTH_CONNECT` runtime permissions; `neverForLocation`; Companion Device Manager needs no location permission |
+| A5 | https://developer.android.com/training/data-storage/shared/media | MediaStore; own media needs no permission on Android 10+; `IS_PENDING` hides a file until published (tail of page was summarised) |
+| A6 | https://developer.android.com/training/data-storage/use-cases | App-specific storage and saving media without storage permissions |
+| A7 | https://developer.android.com/develop/background-work/services/fgs/restrictions-bg-start | Android 12+: foreground services cannot be started from the background (exemptions listed) |
+| A8 | https://developer.android.com/develop/background-work/services/fgs/service-types | Android 14: service type required; `connectedDevice` prerequisites include `CHANGE_WIFI_STATE`, Bluetooth runtime permissions, or a `UsbManager.requestPermission()` call |
+
+## Community / third party (not Sony documentation)
+
+| ID | URL | Status | Evidence |
+|---|---|---|---|
+| C1 | https://raw.githubusercontent.com/gphoto/libgphoto2/master/camlibs/ptp2/ptp.h | Partial (first 39,913 of 240,900 chars verbatim) | `PTP_VENDOR_SONY 0x00000011`; `SDIO_Connect 0x9201`, `GetExtDeviceInfo 0x9202`, `GetDevicePropdesc 0x9203`, `GetDevicePropertyValue 0x9204`, `SetExtDevicePropValue 0x9205`, `GetControlDeviceDesc 0x9206`, `ControlDevice 0x9207`, `GetAllExtDevicePropInfo 0x9209`, `SDIO_OpenSession 0x9210`, `GetPartialLargeObject 0x9211`, `SetContentsTransferMode 0x9212`, `GetDisplayStringList 0x9215`, **`GetLensInformation 0x9223`**. The comment on 0x9201 shows the phases (1,0,0 / 2,0,0 / 3,0,0). Live view object, ObjectInMemory and config.c were **not** seen |
+| C1b | https://github.com/gphoto/libgphoto2/issues (search "sony") | Titles only | Active Sony issues on ILCE-7M4, ZV-E10, ZV-E1, FX3 over USB and PTP/IP (2025–2026). No FX30 issue on page 1 |
+| C2 | https://github.com/watsonmw/alphawire | README | C library for Alpha cameras over USB **and TCP/IP**, "pre-2020 and post-2020", real-time live view, "PTPIP backend doesnt support SSL". No tested-camera list |
+| C3 | https://github.com/jakkuh/sony-alpha-python | README | Camera Control PTP over IP; "**This is using the SSH authentication method, not the pairing method**"; prerequisites "A camera compatible with Sony's PTP 3 protocol (**FX30**, A6700 are examples)", "Remote Shoot Function" enabled, camera credentials. Author wrote it "for controlling my FX30's zoom" |
+| C4 | https://github.com/coral/freemote | README | BLE remote protocol: service `8000FF00-FF00-FFFF-FFFF-FFFFFFFFFFFF`, characteristics `FF01` (commands) / `FF02` (replies); Sony company id 0x012D; shutter must follow half-down → full-down → half-up → full-up. Tried on A7 III only |
+
+## Not accessible
+
+| URL / host | Failure | Effect |
+|---|---|---|
+| developer.sony.com (all paths) | fetch tool blocks the host | Legacy Camera Remote API and Sony Developer pages unread |
+| www.sony.com/electronics/support/… | fetch tool blocks the host | Sony support articles unread |
+| www.sony.net (Creators' App model list `/ca/help/camera/`, `/ca/help/mobile/`, `/support/ILME-FX30/`, `/ccmc/help/`) | DNS failure | Creators' App supported cameras and Android versions unread |
+| imagingedge.sony.net, alphauniverse.com, gethypoxic.com | DNS failure | Imaging Edge Mobile page, E-mount licensing posts, BLE write-up unread |
+| pro.sony press pages, sony.eu press page | HTTP 403 | Press statements unread |
+| support.d-imaging.sony.co.jp/app/cameraremoteapi/en/ | HTTP 404 | Legacy API docs not at that address |
+| developer.android.com/media/camera/camera2/external-cameras | HTTP 404 | Android external (UVC) camera documentation unread |
+| raw.githubusercontent.com …/camlibs/ptp2/config.c | HTTP 429 | libgphoto2 Sony config unread |
+| Sony SDK API reference, README, Command Reference, example code | need a Sony application / not linked | Per-model interface and command support unread |

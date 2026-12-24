@@ -38,7 +38,16 @@ enum class Capability {
     MANUAL_FOCUS_DRIVE,
     CONTENT_BROWSE,
     CONTENT_TRANSFER,
+    /** Files on the card can be deleted (the camera lists PTP DeleteObject on this connection). */
+    CONTENT_DELETE,
     ZOOM,
+    /**
+     * The camera lists its focus-magnifier controls (Sony 0xD2CB/0xD2CC). The camera itself
+     * magnifies its live view; SCAI only presses its magnifier keys.
+     */
+    FOCUS_MAGNIFY,
+    /** The camera also lists the remote arrow keys that move the magnified area (0xD2CD–0xD2D0). */
+    FOCUS_MAGNIFY_MOVE,
     CONTINUOUS_SHOOTING,
     BATTERY_INFO,
     STORAGE_INFO,
@@ -46,25 +55,70 @@ enum class Capability {
 
 /** Unified property identifiers so the UI can lay out common controls. */
 enum class PropId {
-    SHOOT_MODE, EXPOSURE_MODE, ISO, SHUTTER, APERTURE, EXPOSURE_COMP, WHITE_BALANCE, COLOR_TEMP,
-    METERING, FOCUS_MODE, FOCUS_AREA, DRIVE_MODE, SELF_TIMER, IMAGE_QUALITY, IMAGE_SIZE,
+    SHOOT_MODE, EXPOSURE_MODE, ISO, SHUTTER, APERTURE, EXPOSURE_COMP, EXPOSURE_INDEX, WHITE_BALANCE, COLOR_TEMP,
+    WB_SHIFT_AB, WB_SHIFT_GM, METERING, FOCUS_MODE, FOCUS_AREA, AF_TRACKING, DRIVE_MODE, SELF_TIMER, IMAGE_QUALITY, IMAGE_SIZE,
     ASPECT_RATIO, MOVIE_FORMAT, MOVIE_QUALITY, PICTURE_PROFILE, CREATIVE_LOOK, SAVE_DESTINATION,
     POSTVIEW_SIZE, DRO, FLASH_MODE, ZOOM, OTHER;
 
     val group: PropGroup
         get() = when (this) {
-            EXPOSURE_MODE, ISO, SHUTTER, APERTURE, EXPOSURE_COMP, METERING, DRO, FLASH_MODE -> PropGroup.EXPOSURE
-            WHITE_BALANCE, COLOR_TEMP, PICTURE_PROFILE, CREATIVE_LOOK -> PropGroup.COLOR
-            FOCUS_MODE, FOCUS_AREA -> PropGroup.FOCUS
+            EXPOSURE_MODE, ISO, SHUTTER, APERTURE, EXPOSURE_COMP, EXPOSURE_INDEX, METERING, DRO, FLASH_MODE -> PropGroup.EXPOSURE
+            WHITE_BALANCE, COLOR_TEMP, WB_SHIFT_AB, WB_SHIFT_GM, PICTURE_PROFILE, CREATIVE_LOOK -> PropGroup.COLOR
+            FOCUS_MODE, FOCUS_AREA, AF_TRACKING -> PropGroup.FOCUS
             SHOOT_MODE, DRIVE_MODE, SELF_TIMER -> PropGroup.SHOOTING
             IMAGE_QUALITY, IMAGE_SIZE, ASPECT_RATIO, MOVIE_FORMAT, MOVIE_QUALITY, SAVE_DESTINATION, POSTVIEW_SIZE -> PropGroup.FILE
             ZOOM, OTHER -> PropGroup.ADVANCED
         }
+
+    /** Whether the setting belongs to stills, movies, or both (exposure, colour, focus…). */
+    val domain: ControlDomain
+        get() = when (this) {
+            IMAGE_QUALITY, IMAGE_SIZE, ASPECT_RATIO, DRIVE_MODE, SELF_TIMER, FLASH_MODE, DRO,
+            SAVE_DESTINATION, POSTVIEW_SIZE -> ControlDomain.PHOTO
+            MOVIE_FORMAT, MOVIE_QUALITY, PICTURE_PROFILE -> ControlDomain.VIDEO
+            else -> ControlDomain.SHARED
+        }
 }
+
+enum class ControlDomain { PHOTO, VIDEO, SHARED }
 
 enum class PropGroup { EXPOSURE, COLOR, FOCUS, SHOOTING, FILE, ADVANCED }
 
-data class PropOption(val key: String, val label: String)
+/**
+ * A value the camera offers. [tag] is a protocol-independent meaning set by the backend when the
+ * value is known (e.g. [ValueTag.ISO_AUTO], [ValueTag.WB_COLOR_TEMP]); null when unknown. Tags
+ * never add values: only what the camera reports is listed.
+ */
+data class PropOption(val key: String, val label: String, val tag: String? = null)
+
+/** Protocol-independent meanings of camera values (used for Auto toggles, Kelvin, groupings). */
+object ValueTag {
+    const val ISO_AUTO = "iso.auto"
+    const val EXPO_P = "expo.P"; const val EXPO_A = "expo.A"; const val EXPO_S = "expo.S"; const val EXPO_M = "expo.M"
+    const val EXPO_AUTO = "expo.auto"
+    const val EXPO_MOVIE_P = "expo.movie.P"; const val EXPO_MOVIE_A = "expo.movie.A"; const val EXPO_MOVIE_S = "expo.movie.S"
+    const val EXPO_MOVIE_M = "expo.movie.M"; const val EXPO_MOVIE_OTHER = "expo.movie.other"
+    const val EXPO_SQ_P = "expo.sq.P"; const val EXPO_SQ_A = "expo.sq.A"; const val EXPO_SQ_S = "expo.sq.S"
+    const val EXPO_SQ_M = "expo.sq.M"; const val EXPO_SQ_OTHER = "expo.sq.other"
+    const val EXPO_HFR = "expo.hfr"
+    fun isMovieMode(tag: String?) = tag?.startsWith("expo.movie.") == true
+    fun isSqMode(tag: String?) = tag?.startsWith("expo.sq.") == true
+    /** P/A/S/M letter of a still, movie or S&Q exposure mode tag, or null. */
+    fun exposureLetter(tag: String?): String? = tag?.substringAfterLast('.')?.takeIf { it in setOf("P", "A", "S", "M") }
+    const val FOCUS_MF = "focus.mf"; const val FOCUS_AFS = "focus.afs"; const val FOCUS_AFA = "focus.afa"
+    const val FOCUS_AFC = "focus.afc"; const val FOCUS_DMF = "focus.dmf"
+    const val WB_AUTO = "wb.auto"; const val WB_DAYLIGHT = "wb.daylight"; const val WB_SHADE = "wb.shade"
+    const val WB_CLOUDY = "wb.cloudy"; const val WB_INCANDESCENT = "wb.incandescent"; const val WB_FLUORESCENT = "wb.fluorescent"
+    const val WB_FLASH = "wb.flash"; const val WB_COLOR_TEMP = "wb.colortemp"; const val WB_CUSTOM = "wb.custom"
+    const val WB_UNDERWATER = "wb.underwater"
+    const val METER_MULTI = "meter.multi"; const val METER_CENTER = "meter.center"; const val METER_SPOT = "meter.spot"
+    const val METER_ENTIRE = "meter.entire"; const val METER_HIGHLIGHT = "meter.highlight"; const val METER_AVERAGE = "meter.average"
+    const val DRO_OFF = "dro.off"; const val DRO_AUTO = "dro.auto"; const val DRO_LEVEL = "dro.level" // + digit, e.g. dro.level3
+    const val HDR = "dro.hdr"
+    const val DRIVE_SINGLE = "drive.single"; const val DRIVE_CONTINUOUS = "drive.continuous"; const val DRIVE_SELF_TIMER = "drive.selftimer"
+    const val DRIVE_BRACKET_EXPOSURE = "drive.bracket.exposure"; const val DRIVE_BRACKET_WB = "drive.bracket.wb"
+    const val DRIVE_BRACKET_DRO = "drive.bracket.dro"
+}
 
 /**
  * A camera setting as reported by the camera. [key]s are opaque, session-specific values.
@@ -81,6 +135,8 @@ data class CameraProp(
     val enabled: Boolean,
     val stepOnly: Boolean = false,
     val numericRange: IntRange? = null,
+    /** Tag of the current value (see [ValueTag]); null when unknown. */
+    val currentTag: String? = null,
 )
 
 enum class FocusState { IDLE, FOCUSING, FOCUSED, FAILED }
@@ -92,7 +148,16 @@ data class CameraStatus(
     val storageFreeBytes: Long? = null,
     val storageCapacityBytes: Long? = null,
     val recording: Boolean = false,
+    /**
+     * True only when [recording] was reported by the camera itself. False means SCAI inferred it
+     * from a command it sent (the camera did not report its recording state over this protocol).
+     */
+    val recordingConfirmed: Boolean = false,
     val recordingSinceMillis: Long? = null,
+    /** True when the camera reports a recording-state property on this connection. */
+    val recordingStateReported: Boolean = false,
+    /** Problem with the last recording command (e.g. not confirmed by the camera); null when fine. */
+    val recordingIssue: String? = null,
     val focus: FocusState = FocusState.IDLE,
     val busy: Boolean = false,
     val cameraState: String? = null,
@@ -102,6 +167,13 @@ data class CameraStatus(
     val liveViewHeight: Int = 0,
     val liveViewFps: Float = 0f,
     val lastError: String? = null,
+    /**
+     * True when the latest attempt to read the camera's settings failed: the property values shown
+     * are the last ones read and may no longer match the camera. Cleared by the next good read.
+     */
+    val propertiesStale: Boolean = false,
+    /** Wall-clock time of the last successful settings read; null before the first one. */
+    val propertiesReadAtMillis: Long? = null,
 )
 
 enum class MediaKind { PHOTO, RAW, VIDEO, OTHER;
@@ -145,6 +217,9 @@ sealed interface SessionEvent {
 }
 
 /** Origin of a captured/transferred file, recorded in transfer history. */
+/** Focus-magnifier keys: [STEP] enters / steps the camera's magnification, [EXIT] leaves it, arrows move the area. */
+enum class MagnifierAction { STEP, EXIT, UP, DOWN, LEFT, RIGHT }
+
 enum class TransferOrigin { REMOTE_CAPTURE, CARD_IMPORT, AUTO_IMPORT, RECORDED_MOVIE }
 
 /**
@@ -164,6 +239,13 @@ data class IncomingFile(
     val sourceId: String,
     /** True when the camera supplied a reduced postview instead of the original. */
     val reducedPostview: Boolean = false,
+    /**
+     * True when the camera keeps no copy of this file (e.g. Sony save destination "PC only").
+     * Such a file must never be discarded by transfer filters: it would be lost.
+     */
+    val onlyCopy: Boolean = false,
+    /** Link the file arrives over; Auto Transfer can be limited to USB or Wi-Fi. Null = unknown. */
+    val connection: ConnectionKind? = null,
 )
 
 interface IncomingHandle {
@@ -176,13 +258,42 @@ interface IncomingHandle {
     fun fail(reason: String)
 }
 
-/** One decoded-or-raw live view frame. JPEG bytes for PTP/Remote API backends. */
-class LiveFrame(val jpeg: ByteArray, val offset: Int, val length: Int, val timestampNanos: Long)
+enum class FocusFrameKind { CONTRAST_AF, PHASE_AF, FACE, TRACKING, OTHER }
+
+/** A focus/face/tracking frame reported by the camera, in normalised (0..1) frame coordinates. */
+data class FocusFrame(
+    val left: Float, val top: Float, val right: Float, val bottom: Float,
+    val kind: FocusFrameKind,
+    val focused: Boolean,
+    val main: Boolean,
+)
+
+/**
+ * One live view frame: JPEG bytes for PTP/Remote API backends, plus any focus frames the camera
+ * reported with it (empty when the protocol provides none).
+ */
+class LiveFrame(
+    val jpeg: ByteArray,
+    val offset: Int,
+    val length: Int,
+    val timestampNanos: Long,
+    val focusFrames: List<FocusFrame> = emptyList(),
+    /**
+     * Returns [jpeg] to its receive pool. Called once by the consumer after the bytes are decoded or
+     * the frame is dropped; [jpeg] must not be read afterwards. Null for unpooled frames. A consumer
+     * that never calls [release] is safe (the pool allocates a new buffer instead).
+     */
+    private val onRelease: (() -> Unit)? = null,
+) {
+    fun release() { onRelease?.invoke() }
+}
 
 interface CameraSession {
     val kind: ConnectionKind
     val identity: CameraIdentity
     val capabilities: StateFlow<Set<Capability>>
+    /** Why each capability was granted or withheld (Diagnostics). Empty if the backend gives none. */
+    val capabilityEvidence: Map<Capability, String> get() = emptyMap()
     val status: StateFlow<CameraStatus>
     val properties: StateFlow<List<CameraProp>>
     val events: SharedFlow<SessionEvent>
@@ -203,14 +314,50 @@ interface CameraSession {
     suspend fun touchFocus(x: Float, y: Float)
     /** Manual focus drive: negative = near, positive = far. Magnitude 1..7. */
     suspend fun driveFocus(step: Int)
+    /** Presses one of the camera's focus-magnifier keys (only with [Capability.FOCUS_MAGNIFY]). */
+    suspend fun focusMagnifier(action: MagnifierAction): Unit =
+        throw UnsupportedByCameraException("This camera/connection does not offer focus magnifier control.")
 
     suspend fun listMedia(): List<RemoteMediaItem> = emptyList()
     suspend fun thumbnail(item: RemoteMediaItem): ByteArray? = null
+
+    /**
+     * Deletes [item] from the camera's card. Only for sessions reporting [Capability.CONTENT_DELETE];
+     * returns normally only when the camera no longer lists the file.
+     */
+    suspend fun deleteMedia(item: RemoteMediaItem): Unit =
+        throw UnsupportedByCameraException("Deleting files on the camera is not supported on this connection.")
     /** Streams a card file to [out]; returns bytes written. */
     suspend fun download(item: RemoteMediaItem, out: OutputStream, onProgress: (Long, Long) -> Unit): Long =
         throw UnsupportedOperationException("This connection cannot transfer files from the card")
 
     suspend fun close()
+
+    /**
+     * Protocol-level diagnostics for the support report (what the camera reported at connect,
+     * link details, live-view measurements). Read-only; empty when the backend has none.
+     */
+    fun diagnostics(): String = ""
+
+    /** Short link description (e.g. USB speed) for the Info card; null when unknown. */
+    val linkInfo: String? get() = null
+
+    /** Structured link class for the capability profile and diagnostics. */
+    val linkSpeed: app.scai.core.ptp.LinkSpeed get() = when {
+        kind == ConnectionKind.USB_STREAMING || kind.isUsb -> app.scai.core.ptp.LinkSpeed.USB_UNKNOWN
+        kind.isWifi -> app.scai.core.ptp.LinkSpeed.WIFI
+        kind == ConnectionKind.BLUETOOTH -> app.scai.core.ptp.LinkSpeed.BLUETOOTH
+        else -> app.scai.core.ptp.LinkSpeed.UNKNOWN
+    }
+
+    /** Protocol level the camera reported at connect (Sony SDIO, e.g. 300); null when not reported. */
+    val protocolLevel: Int? get() = null
+
+    /** One-line live-view measurement summary for the Info card; null when not measured. */
+    fun liveViewSummary(): String? = null
+
+    /** Request-loop counters for telemetry; null when this backend does not measure its loop. */
+    fun liveViewCounters(): app.scai.core.live.LiveViewCounters? = null
 }
 
 class UnsupportedByCameraException(message: String) : Exception(message)

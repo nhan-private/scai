@@ -1,5 +1,7 @@
 package app.scai.core.compat
 
+import app.scai.core.camera.Verification
+
 /**
  * Sony camera compatibility knowledge base.
  *
@@ -7,8 +9,10 @@ package app.scai.core.compat
  * "Bluetooth Rmt Ctrl"), Sony's Camera Remote API supported-model list (legacy Wi-Fi API),
  * Sony Camera Remote SDK supported-model list, and libgphoto2's Sony PTP support.
  *
- * IMPORTANT: SCAI 0.4.0 has not been verified on physical cameras. Every entry is therefore a
- * documented/expected capability, not a tested one; the UI says so.
+ * IMPORTANT: SCAI has not been verified on physical cameras. [Support] is therefore the
+ * documented/expected support, and every row's [FeatureRow.verification] is
+ * [Verification.NOT_VERIFIED] unless the row is documented as unsupported. Only a recorded hardware
+ * result ([CompatibilityRegistry]) can raise a row to FULL or PARTIAL.
  */
 enum class Family(val label: String) {
     ALPHA_FF("Alpha full-frame"), ALPHA_APSC("Alpha APS-C"), ALPHA_A_MOUNT("Alpha A-mount (SLT/DSLR)"),
@@ -32,7 +36,20 @@ enum class Support(val label: String) {
     PLATFORM("Unsupported by Android or the protocol"),
 }
 
-data class FeatureRow(val feature: String, val support: Support, val via: String, val note: String = "")
+/** Expected support from documentation ([support]) and the verified state ([verification]). */
+data class FeatureRow(
+    val feature: String,
+    val support: Support,
+    val via: String,
+    val note: String = "",
+    val verification: Verification = defaultVerification(support),
+    /** Where [verification] comes from: documentation, or a hardware evidence file. */
+    val source: String = if (verification == Verification.UNSUPPORTED) "Sony documentation / protocol" else "Sony documentation; no hardware test",
+)
+
+/** Documented support never counts as verified: only unsupported rows have a definite state. */
+fun defaultVerification(support: Support): Verification =
+    if (support == Support.CAMERA || support == Support.PLATFORM) Verification.UNSUPPORTED else Verification.NOT_VERIFIED
 
 data class CameraModel(
     val code: String,
@@ -57,8 +74,8 @@ object CameraDatabase {
     private val U = Conn.USB_PC_REMOTE; private val M = Conn.USB_MTP; private val S = Conn.USB_STREAMING
     private val W = Conn.WIFI_REMOTE_API; private val P = Conn.WIFI_PTP_IP; private val B = Conn.BLE_REMOTE; private val H = Conn.HDMI
 
-    private fun m(code: String, name: String, f: Family, y: Int, g: Generation, vararg c: Conn, notes: List<String> = emptyList(), fw: List<String> = emptyList()) =
-        CameraModel(code, name, f, y, g, c.toSet(), notes = notes, firmware = fw)
+    private fun m(code: String, name: String, f: Family, y: Int, g: Generation, vararg c: Conn, notes: List<String> = emptyList(), fw: List<String> = emptyList(), helpGuide: String? = null) =
+        CameraModel(code, name, f, y, g, c.toSet(), helpGuide = helpGuide, notes = notes, firmware = fw)
 
     val models: List<CameraModel> = listOf(
         // ---------------- Creators' App era
@@ -66,6 +83,8 @@ object CameraDatabase {
         m("ILCE-1", "α1", Family.ALPHA_FF, 2021, Generation.CREATORS, U, M, S, P, B, H, fw = listOf("USB Streaming: 2.00")),
         m("ILCE-9M3", "α9 III", Family.ALPHA_FF, 2023, Generation.CREATORS, U, M, S, P, B, H),
         m("ILCE-7RM5", "α7R V", Family.ALPHA_FF, 2022, Generation.CREATORS, U, M, S, P, B, H),
+        m("ILCE-7M5", "α7 V", Family.ALPHA_FF, 2025, Generation.CREATORS, U, M, S, P, B, H,
+            helpGuide = "https://helpguide.sony.net/ilc/2540/v1/en/"),
         m("ILCE-7M4", "α7 IV", Family.ALPHA_FF, 2021, Generation.CREATORS, U, M, S, P, B, H),
         m("ILCE-7SM3", "α7S III", Family.ALPHA_FF, 2020, Generation.CREATORS, U, M, S, P, B, H, fw = listOf("USB Streaming: 2.00")),
         m("ILCE-7CM2", "α7C II", Family.ALPHA_FF, 2023, Generation.CREATORS, U, M, S, P, B, H),
@@ -152,10 +171,19 @@ object CameraDatabase {
     /** Model codes reported over USB/PTP may be the marketing name; normalise both. */
     fun find(model: String): CameraModel? {
         val n = model.trim().uppercase().replace("Α", "A").replace("α", "A")
+        if (n.isEmpty()) return null
         return models.firstOrNull { it.code.equals(n, true) }
-            ?: models.firstOrNull { n.startsWith(it.code) }
+            ?: models.filter { prefixMatches(n, it.code) }.maxByOrNull { it.code.length }
             ?: models.firstOrNull { it.name.uppercase().replace("Α", "A").replace(" ", "") == n.replace(" ", "") }
     }
+
+    /**
+     * [code] is a prefix of the reported string [n] followed by a separator ("ILCE-7M4 (2)", "ILCE-7M4_V2").
+     * A code followed by a letter or digit is a different model: "ILCE-7M5" must not be read as "ILCE-7" (α7, 2013),
+     * which is what the earlier first-prefix rule did (Phase 15 defect P15-D1).
+     */
+    private fun prefixMatches(n: String, code: String): Boolean =
+        n.length > code.length && n.startsWith(code.uppercase()) && !n[code.length].isLetterOrDigit()
 
     /** Feature classification for a model (or a generic Sony camera when unknown). */
     fun features(m: CameraModel?): List<FeatureRow> {
@@ -179,7 +207,7 @@ object CameraDatabase {
         rows += FeatureRow("Live view",
             if (has(Conn.USB_PC_REMOTE) || has(Conn.WIFI_REMOTE_API) || has(Conn.WIFI_PTP_IP) || has(Conn.USB_STREAMING)) Support.FULL else Support.CAMERA,
             listOfNotNull("USB".takeIf { has(Conn.USB_PC_REMOTE) }, "Wi-Fi".takeIf { has(Conn.WIFI_REMOTE_API) || has(Conn.WIFI_PTP_IP) }, "USB Streaming".takeIf { has(Conn.USB_STREAMING) }).joinToString(", ").ifEmpty { "—" },
-            "Remote live view is ~VGA–XGA JPEG; USB Streaming gives up to 4K/1080p video")
+            "Remote live view is a JPEG preview whose size and frame rate depend on the camera and are only known once measured; USB Streaming is video without camera control")
         rows += FeatureRow("Monitoring scopes / peaking / zebra / false colour / LUT",
             if (has(Conn.USB_STREAMING) || has(Conn.HDMI)) Support.FULL else if (has(Conn.USB_PC_REMOTE) || has(Conn.WIFI_REMOTE_API)) Support.PARTIAL else Support.CAMERA,
             if (has(Conn.USB_STREAMING)) "USB Streaming / HDMI capture" else "Remote live view",

@@ -116,7 +116,12 @@ enum class Tab(val label: String, val icon: ImageVector) {
 
 @Composable
 fun ScaiRoot(graph: AppGraph, onLanguageChanged: () -> Unit) {
-    val vm: AppViewModel = viewModel()
+    // Explicit factory bound to this Application: the default AndroidViewModelFactory is a
+    // process-wide singleton that keeps the first Application it saw.
+    val app = LocalContext.current.applicationContext as android.app.Application
+    val vm: AppViewModel = viewModel(factory = androidx.lifecycle.viewmodel.viewModelFactory {
+        addInitializer(AppViewModel::class) { AppViewModel(app) }
+    })
     val settings by vm.settings.collectAsState()
     val ui = ScaiUi(settings.ui.reduceMotion, settings.ui.reduceTransparency, settings.ui.glassIntensity, settings.ui.haptics)
     val lang = I18n.resolve(settings.language)
@@ -137,7 +142,8 @@ fun ScaiRoot(graph: AppGraph, onLanguageChanged: () -> Unit) {
             val accent = when {
                 vm.status.collectAsState().value.recording -> ScaiColors.Rec
                 link is LinkState.Connected -> Color(0xFF2F6BFF)
-                else -> ScaiColors.Rec
+                // Neutral when idle: red is reserved for the recording tally.
+                else -> Color(0xFF4A4A57)
             }
 
             Box(Modifier.fillMaxSize().background(ScaiColors.Black)) {
@@ -150,9 +156,18 @@ fun ScaiRoot(graph: AppGraph, onLanguageChanged: () -> Unit) {
                             AnimatedContent(
                                 targetState = tab,
                                 transitionSpec = {
+                                    // Shared-axis motion: the new screen comes from the side of the tab
+                                    // that was chosen (tab bar order), so navigation has a direction.
+                                    val forward = targetState.ordinal > initialState.ordinal
+                                    val dir = if (forward) 1 else -1
                                     if (ui.reduceMotion) fadeIn(spring()) togetherWith fadeOut(spring())
-                                    else (fadeIn(spring(stiffness = Spring.StiffnessMediumLow)) + scaleIn(spring(0.85f, Spring.StiffnessMediumLow), initialScale = 0.97f)) togetherWith
-                                        (fadeOut(spring(stiffness = Spring.StiffnessMedium)) + scaleOut(spring(stiffness = Spring.StiffnessMedium), targetScale = 1.02f))
+                                    else if (landscape) (fadeIn(spring(stiffness = Spring.StiffnessMediumLow)) +
+                                        slideInVertically(spring(0.86f, Spring.StiffnessMediumLow)) { h -> dir * h / 14 }) togetherWith
+                                        (fadeOut(spring(stiffness = Spring.StiffnessMedium)) + slideOutVertically(spring(stiffness = Spring.StiffnessMedium)) { h -> -dir * h / 20 })
+                                    else (fadeIn(spring(stiffness = Spring.StiffnessMediumLow)) +
+                                        slideInHorizontally(spring(0.86f, Spring.StiffnessMediumLow)) { w -> dir * w / 10 } +
+                                        scaleIn(spring(0.85f, Spring.StiffnessMediumLow), initialScale = 0.985f)) togetherWith
+                                        (fadeOut(spring(stiffness = Spring.StiffnessMedium)) + slideOutHorizontally(spring(stiffness = Spring.StiffnessMedium)) { w -> -dir * w / 16 })
                                 },
                                 label = "tabs",
                                 modifier = Modifier.fillMaxSize(),
@@ -272,11 +287,7 @@ private fun CaptureConfirmation(vm: AppViewModel, modifier: Modifier) {
             val r = fb.record ?: return@collect
             rec = r; thumb = null
             scope.launch {
-                thumb = runCatching {
-                    kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-                        context.contentResolver.loadThumbnail(android.net.Uri.parse(r.destUri), android.util.Size(160, 160), null)
-                    }
-                }.getOrNull()
+                thumb = r.destUri?.let { vm.thumbnail(android.net.Uri.parse(it), r.kind) }
             }
             delay(3500)
             if (rec?.id == r.id) rec = null

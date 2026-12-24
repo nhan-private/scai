@@ -22,16 +22,137 @@ class Lut(
     private val domainMax: FloatArray,
 ) {
     val kindLabel get() = if (is3d) "3D" else "1D"
+    /** Input domain (DOMAIN_MIN / DOMAIN_MAX), per channel. */
+    val domainLow: List<Float> get() = domainMin.toList()
+    val domainHigh: List<Float> get() = domainMax.toList()
+    /** Number of table entries (size³ for 3D). */
+    val entries: Int get() = data.size / 3
+
+    /**
+     * 1D LUTs act per channel on 8-bit input, so the whole LUT reduces to three 256-entry tables
+     * (computed with exactly the same interpolation and rounding); cached per intensity.
+     */
+    private class Tables(val k: Float, val t: Array<IntArray>)
+    // One volatile reference holding the intensity together with its tables, so a band running on the
+    // helper thread can never pair one intensity's key with another intensity's tables.
+    @Volatile private var cached: Tables? = null
+
+    private fun tables1d(k: Float): Array<IntArray> {
+        cached?.takeIf { it.k == k }?.let { return it.t }
+        val t = Array(3) { IntArray(256) }
+        val probe = IntArray(256) { v -> (0xFF shl 24) or (v shl 16) or (v shl 8) or v }
+        applyExact(probe, 256, k)
+        for (v in 0 until 256) {
+            val c = probe[v]
+            t[0][v] = (c shr 16) and 0xFF; t[1][v] = (c shr 8) and 0xFF; t[2][v] = c and 0xFF
+        }
+        cached = Tables(k, t)
+        return t
+    }
 
     /** Applies the LUT to packed ARGB pixels in place, blended by [intensity] (0..1). */
-    fun apply(px: IntArray, count: Int, intensity: Float) {
+    fun apply(px: IntArray, count: Int, intensity: Float) = apply(px, 0, count, intensity)
+
+    /**
+     * Pixels [from] until [to] only (Phase 10: two row bands run on two threads). Thread-safe for
+     * disjoint ranges once [prepare] has run for this intensity (the 1D tables are built there).
+     */
+    fun apply(px: IntArray, from: Int, to: Int, intensity: Float) {
+        if (intensity <= 0f) return
+        if (!is3d) {
+            val (tr, tg, tb) = tables1d(intensity.coerceAtMost(1f))
+            for (i in from until to) {
+                val c = px[i]
+                px[i] = (c and -0x1000000) or (tr[(c shr 16) and 0xFF] shl 16) or (tg[(c shr 8) and 0xFF] shl 8) or tb[c and 0xFF]
+            }
+            return
+        }
+        val f = fast3d() ?: return applyExact(px, from, to, intensity)
+        applyFast(f, px, from, to, intensity.coerceAtMost(1f))
+    }
+
+    /**
+     * Fixed-point 3D path (Phase 10). Input is always 8-bit, so for each channel and each of the 256 codes
+     * the grid offset and the interpolation fraction are precomputed once (exactly as [applyExact] computes
+     * them, then quantised to 1/4096 of a cell); table values are stored as integers in 1/4096 units.
+     * Trilinear interpolation then needs no float maths, clamping or division per pixel. Within 1 code of
+     * [applyExact] (tested). Only built for LUTs up to [FAST_MAX_SIZE] points (memory); larger ones use
+     * [applyExact].
+     */
+    private class Fast(val d: IntArray, val offR: IntArray, val offG: IntArray, val offB: IntArray,
+                       val frR: IntArray, val frG: IntArray, val frB: IntArray, val sG: Int, val sB: Int)
+    @Volatile private var fast: Fast? = null
+
+    private fun fast3d(): Fast? {
+        if (!is3d || size > FAST_MAX_SIZE) return null
+        fast?.let { return it }
+        synchronized(this) {
+            fast?.let { return it }
+            val n = size; val nm1 = (n - 1).toFloat()
+            val d = IntArray(data.size) { i -> (data[i].coerceIn(-4f, 4f) * ONE + 0.5f).toInt() }
+            val off = Array(3) { IntArray(256) }; val fr = Array(3) { IntArray(256) }
+            val stride = intArrayOf(3, 3 * n, 3 * n * n)
+            for (c in 0..2) {
+                val sc = nm1 / (domainMax[c] - domainMin[c])
+                for (v in 0 until 256) {
+                    val fv = ((v * (1f / 255f) - domainMin[c]) * sc).coerceIn(0f, nm1)
+                    val i = fv.toInt().coerceAtMost(n - 2)
+                    off[c][v] = i * stride[c]
+                    fr[c][v] = ((fv - i) * ONE + 0.5f).toInt().coerceIn(0, ONE)
+                }
+            }
+            return Fast(d, off[0], off[1], off[2], fr[0], fr[1], fr[2], stride[1], stride[2]).also { fast = it }
+        }
+    }
+
+    private fun applyFast(f: Fast, px: IntArray, from: Int, to: Int, intensity: Float) {
+        val d = f.d; val sG = f.sG; val sB = f.sB
+        val k = (intensity * 256f + 0.5f).toInt() // 0..256
+        for (i in from until to) {
+            val c = px[i]
+            val r0 = (c shr 16) and 0xFF; val g0 = (c shr 8) and 0xFF; val b0 = c and 0xFF
+            val base = f.offR[r0] + f.offG[g0] + f.offB[b0]
+            val dr = f.frR[r0]; val dg = f.frG[g0]; val db = f.frB[b0]
+            var r = lerp3(d, base, sG, sB, dr, dg, db)
+            var g = lerp3(d, base + 1, sG, sB, dr, dg, db)
+            var b = lerp3(d, base + 2, sG, sB, dr, dg, db)
+            if (k < 256) {
+                // Blend before clamping, as [applyExact] does (LUT values may lie outside 0..1).
+                val sr = TO_UNITS[r0]; val sg = TO_UNITS[g0]; val sb = TO_UNITS[b0]
+                r = sr + (((r - sr) * k) shr 8); g = sg + (((g - sg) * k) shr 8); b = sb + (((b - sb) * k) shr 8)
+            }
+            px[i] = (c and -0x1000000) or (to8(r) shl 16) or (to8(g) shl 8) or to8(b)
+        }
+    }
+
+    /** Trilinear interpolation in 1/4096 units; [p] = index of corner 000 for this channel. */
+    private fun lerp3(d: IntArray, p: Int, sG: Int, sB: Int, dr: Int, dg: Int, db: Int): Int {
+        val p010 = p + sG; val p001 = p + sB; val p011 = p001 + sG
+        val c00 = d[p] + (((d[p + 3] - d[p]) * dr) shr 12)
+        val c10 = d[p010] + (((d[p010 + 3] - d[p010]) * dr) shr 12)
+        val c01 = d[p001] + (((d[p001 + 3] - d[p001]) * dr) shr 12)
+        val c11 = d[p011] + (((d[p011 + 3] - d[p011]) * dr) shr 12)
+        val c0 = c00 + (((c10 - c00) * dg) shr 12)
+        val c1 = c01 + (((c11 - c01) * dg) shr 12)
+        return c0 + (((c1 - c0) * db) shr 12)
+    }
+
+    private fun to8(v: Int): Int { val x = (v * 255 + ONE / 2) shr 12; return if (x < 0) 0 else if (x > 255) 255 else x }
+
+    /** Builds the cached 1D tables / 3D fixed-point tables before banded use. */
+    @Synchronized fun prepare(intensity: Float) { if (intensity <= 0f) return; if (is3d) fast3d() else tables1d(intensity.coerceAtMost(1f)) }
+
+    /** Reference implementation (per-pixel interpolation); used for 3D LUTs and to build 1D tables. */
+    internal fun applyExact(px: IntArray, count: Int, intensity: Float) = applyExact(px, 0, count, intensity)
+
+    internal fun applyExact(px: IntArray, from: Int, to: Int, intensity: Float) {
         if (intensity <= 0f) return
         val n = size
         val nm1 = (n - 1).toFloat()
         val sr = nm1 / (domainMax[0] - domainMin[0]); val sg = nm1 / (domainMax[1] - domainMin[1]); val sb = nm1 / (domainMax[2] - domainMin[2])
         val inv255 = 1f / 255f
         val k = intensity
-        for (i in 0 until count) {
+        for (i in from until to) {
             val c = px[i]
             val r0 = ((c shr 16) and 0xFF) * inv255
             val g0 = ((c shr 8) and 0xFF) * inv255
@@ -84,13 +205,18 @@ class Lut(
 
     companion object {
         const val MAX_BYTES = 64 * 1024 * 1024
+        /** Largest 3D LUT given the fixed-point path (65³ × 3 ints ≈ 3.3 MB); larger ones use the float path. */
+        const val FAST_MAX_SIZE = 65
+        private const val ONE = 4096
+        /** 8-bit code → 1/4096 units. */
+        private val TO_UNITS = IntArray(256) { (it * ONE + 127) / 255 }
         private const val MAX_LINE = 1024
 
         /** Parses a .cube file. Strict: refuses anything it cannot apply exactly. */
         fun parse(bytes: ByteArray): Lut {
             if (bytes.isEmpty()) throw LutException(LutErrorKind.Empty)
             if (bytes.size > MAX_BYTES) throw LutException(LutErrorKind.TooLarge)
-            val text = String(bytes, Charsets.UTF_8).removePrefix("﻿")
+            val text = String(bytes, Charsets.UTF_8).removePrefix("\uFEFF") // UTF-8 byte-order mark
             var title = ""
             var titleSeen = false
             var size1 = 0; var size3 = 0

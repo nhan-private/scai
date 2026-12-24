@@ -134,6 +134,7 @@ fun GlassIconButton(
     GlassSurface(
         modifier = modifier.size(size).pressScale(src, 0.88f).graphicsLayer { alpha = if (enabled) 1f else 0.4f },
         shape = CircleShape, tone = if (active) GlassTone.Tinted else GlassTone.Regular, elevation = 8.dp,
+        sampleBackdrop = false, // many of these sit over live view; see GlassSurface
     ) {
         Box(
             Modifier.fillMaxSizeCompat().clickable(src, null, enabled = enabled, role = Role.Button) { tap(); onClick() }

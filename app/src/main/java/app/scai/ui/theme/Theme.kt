@@ -7,6 +7,7 @@ import androidx.compose.animation.core.snap
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.remember
@@ -48,6 +49,13 @@ val LocalScaiUi = staticCompositionLocalOf { ScaiUi() }
 
 /** Motion: physically based springs; collapse to snaps when the user prefers reduced motion. */
 object Motion {
+    /**
+     * Effective "reduce motion" (in-app option or the system's Remove animations), published by
+     * [ScaiTheme] so specs created outside composition (transition lambdas, [plain]) respect it too.
+     */
+    @Volatile var reduced: Boolean = false
+        internal set
+
     @Composable
     fun <T> spring(stiffness: Float = Spring.StiffnessMediumLow, damping: Float = 0.78f): FiniteAnimationSpec<T> =
         if (LocalScaiUi.current.reduceMotion) snap() else androidx.compose.animation.core.spring(damping, stiffness)
@@ -58,7 +66,7 @@ object Motion {
     @Composable
     fun <T> gentle(): FiniteAnimationSpec<T> = spring(Spring.StiffnessLow, 0.9f)
 
-    fun <T> plain(): FiniteAnimationSpec<T> = androidx.compose.animation.core.spring(0.85f, Spring.StiffnessMediumLow)
+    fun <T> plain(): FiniteAnimationSpec<T> = if (reduced) snap() else androidx.compose.animation.core.spring(0.85f, Spring.StiffnessMediumLow)
 }
 
 object ScaiType {
@@ -87,6 +95,7 @@ fun ScaiTheme(ui: ScaiUi, content: @Composable () -> Unit) {
         surfaceVariant = ScaiColors.Graphite, onSurfaceVariant = ScaiColors.TextSecondary,
         error = ScaiColors.Rec, outline = ScaiColors.Line,
     )
+    SideEffect { Motion.reduced = effective.reduceMotion }
     CompositionLocalProvider(LocalScaiUi provides effective) {
         MaterialTheme(colorScheme = scheme, content = content)
     }

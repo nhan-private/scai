@@ -1,6 +1,5 @@
 package app.scai.core.sony
 
-import android.util.Log
 import app.scai.core.camera.CameraIdentity
 import app.scai.core.camera.CameraProp
 import app.scai.core.camera.CameraSession
@@ -11,18 +10,27 @@ import app.scai.core.camera.ConnectionKind
 import app.scai.core.camera.FocusState
 import app.scai.core.camera.IncomingFile
 import app.scai.core.camera.LiveFrame
+import app.scai.core.camera.MagnifierAction
 import app.scai.core.camera.MediaKind
+import app.scai.core.camera.MovieStateTracker
 import app.scai.core.camera.PropId
 import app.scai.core.camera.PropOption
 import app.scai.core.camera.SessionEvent
 import app.scai.core.camera.TransferOrigin
 import app.scai.core.camera.UnsupportedByCameraException
+import app.scai.core.live.FrameBufferPool
+import app.scai.core.live.FrameFingerprint
+import app.scai.core.live.LiveViewMetrics
+import app.scai.core.live.PtpPullScheduler
+import app.scai.core.live.ReplyClass
+import app.scai.core.log.ScaiLog
 import app.scai.core.ptp.ByteArraySink
 import app.scai.core.ptp.JpegLocator
 import app.scai.core.ptp.PtpException
 import app.scai.core.ptp.PtpOp
 import app.scai.core.ptp.PtpPropDesc
 import app.scai.core.ptp.PtpRc
+import app.scai.core.ptp.PtpResponse
 import app.scai.core.ptp.PtpReader
 import app.scai.core.ptp.PtpSession
 import app.scai.core.ptp.PtpType
@@ -71,6 +79,11 @@ class SonyPtpCamera(
     private val scope: CoroutineScope,
     /** 0x0011 = phone + card, 0x0001 = phone only. */
     private val saveDestination: () -> Int,
+    /**
+     * Property poll interval. The poll is a backup to the camera's events, so it is slower while
+     * SCAI is in the background (battery); captures and changes still arrive through events.
+     */
+    private val pollIntervalMs: () -> Long = { POLL_FOREGROUND_MS },
 ) : CameraSession {
 
     override var identity = CameraIdentity("Sony", "")
@@ -86,8 +99,30 @@ class SonyPtpCamera(
     override val events = _events.asSharedFlow()
 
     private var protocolVersion = 0
+    private var vendor = SonyVendorInfo.EMPTY
+    @Volatile private var report = CapabilityReport(emptySet(), emptyMap())
+    override val capabilityEvidence: Map<Capability, String> get() = report.evidence
     private var descs: Map<Int, PtpPropDesc> = emptyMap()
+    private var movieTracker = MovieStateTracker()
+    @Volatile private var unknownChangeReported = false
     private val refreshSignal = Channel<Unit>(Channel.CONFLATED)
+    /** Set by user actions (half-press, record) whose result should not wait for coalescing. */
+    private val urgentRefresh = java.util.concurrent.atomic.AtomicBoolean(false)
+    /** Number of live-view streams currently running (property refreshes are coalesced meanwhile). */
+    private val liveStreams = java.util.concurrent.atomic.AtomicInteger(0)
+
+    /** When the newest refresh request was raised (System.nanoTime). */
+    @Volatile private var refreshRequestedNs = 0L
+    /** Start time of the newest property read that completed successfully. */
+    @Volatile private var lastReadStartNs = 0L
+    /** Setting changes from SCAI between their request and their read-back. */
+    private val settingsInFlight = java.util.concurrent.atomic.AtomicInteger(0)
+
+    private fun requestRefresh(urgent: Boolean) {
+        if (urgent) urgentRefresh.set(true)
+        refreshRequestedNs = System.nanoTime()
+        refreshSignal.trySend(Unit)
+    }
     private val objectSignal = Channel<Unit>(Channel.CONFLATED)
     private val drainMutex = Mutex()
     private var jobs = mutableListOf<Job>()
@@ -97,13 +132,16 @@ class SonyPtpCamera(
     suspend fun start() {
         val info = session.open()
         identity = CameraIdentity(info.manufacturer.ifBlank { "Sony" }, info.model, info.deviceVersion, info.serialNumber)
+        movieTracker = MovieStateTracker(cameraKey = "${info.model}#${info.serialNumber}")
         if (!info.supports(PtpOp.SonySdioConnect)) {
             throw UnsupportedByCameraException("Camera is not in PC Remote mode (Sony remote operations missing).")
         }
         session.exclusive {
             sdio(1); sdio(2)
             val ext = txData(PtpOp.SonyGetSdioExtDeviceInfo, 0xC8L)
-            if (ext.size >= 2) protocolVersion = PtpReader(ext).u16()
+            vendor = SonyVendorInfo.parse(ext)
+            protocolVersion = vendor.protocolVersion
+            ScaiLog.i(TAG, "SDIO protocol ${protocolVersion / 100.0}, ${vendor.propertyCodes.size} property codes, ${vendor.controlCodes.size} control codes")
             var ok = false
             for (attempt in 0 until 10) {
                 val r = tx(PtpOp.SonySdioConnect, 3L, 0L, 0L, sink = ByteArraySink())
@@ -120,7 +158,8 @@ class SonyPtpCamera(
             delay(150)
         }
         applySaveDestination()
-        _capabilities.value = computeCapabilities()
+        updateCapabilities()
+        ScaiLog.i(TAG, "Capabilities: ${_capabilities.value.sorted().joinToString()}")
         jobs += scope.launch(Dispatchers.IO) { pollLoop() }
         jobs += scope.launch(Dispatchers.IO) { eventLoop() }
         jobs += scope.launch(Dispatchers.IO) { drainLoop() }
@@ -130,18 +169,15 @@ class SonyPtpCamera(
         tx(PtpOp.SonySdioConnect, phase, 0L, 0L, sink = ByteArraySink())
     }
 
-    private fun computeCapabilities(): Set<Capability> {
-        val caps = mutableSetOf(
-            Capability.LIVE_VIEW, Capability.STILL_CAPTURE, Capability.HALF_PRESS,
-            Capability.DIRECT_TRANSFER_ORIGINAL, Capability.PROPERTY_CONTROL,
-            Capability.CONTINUOUS_SHOOTING,
-        )
-        val all = descs.keys + session.deviceInfo.properties
-        if (SonyCode.MovieButton in all) caps += Capability.MOVIE_RECORD
-        if (SonyCode.AfAreaPosition in all) caps += Capability.TOUCH_AF
-        if (SonyCode.FocusNearFar in all) caps += Capability.MANUAL_FOCUS_DRIVE
-        if (SonyCode.BatteryLevel in descs) caps += Capability.BATTERY_INFO
-        return caps
+    private var reportedTable: Set<Int> = emptySet()
+
+    /** Recomputed whenever the camera's property table changes (e.g. still ↔ movie mode). */
+    private fun updateCapabilities() {
+        val table = descs.keys
+        if (table == reportedTable && report.capabilities.isNotEmpty()) return
+        reportedTable = table
+        report = SonyCapabilityDetector.detect(session.deviceInfo.operations, session.deviceInfo.properties, vendor, table)
+        _capabilities.value = report.capabilities
     }
 
     private suspend fun applySaveDestination() {
@@ -150,43 +186,105 @@ class SonyPtpCamera(
         if (d.current.asLong == want) return
         if (d.choices.isNotEmpty() && d.choices.none { it.asLong == want }) return
         runCatching { setRaw(SonyCode.StillImageSaveDestination, PtpValue.Num(want, d.dataType), d.dataType) }
-            .onFailure { Log.w(TAG, "Save destination not applied", it) }
+            .onFailure { ScaiLog.w(TAG, "Save destination not applied", it) }
         refreshProperties()
     }
 
     // ---------------------------------------------------------------- properties
 
     private suspend fun refreshProperties() {
-        val data = session.exclusive { txData(PtpOp.SonyGetAllDevicePropData, timeoutMs = 5000) }
+        val started = System.nanoTime()
+        val data = try {
+            session.exclusive { txData(PtpOp.SonyGetAllDevicePropData, timeoutMs = 5000) }
+        } catch (e: Exception) {
+            // The values on screen are the last ones read; say so instead of showing them as current.
+            _status.update { it.copy(propertiesStale = true) }
+            throw e
+        }
+        lastReadStartNs = started
+        _status.update { it.copy(propertiesStale = false, propertiesReadAtMillis = System.currentTimeMillis()) }
         descs = SonyPropParser.parseAll(data, preferTwoLists = protocolVersion >= 300)
         publishProperties()
     }
 
     private fun publishProperties() {
         val list = descs.values
-            .filter { it.code !in SonyCode.buttons && it.code != SonyCode.ObjectInMemory && it.code != SonyCode.FocusFound }
+            .filter { it.code !in SonyCode.buttons && it.code != SonyCode.ObjectInMemory && it.code != SonyCode.FocusFound &&
+                it.code != SonyCode.MovieRecordingState }
             .map { d -> toCameraProp(d) }
             .sortedWith(compareBy({ it.id.group.ordinal }, { it.id.ordinal }, { it.code }))
         _properties.value = list
+        if (vendor !== SonyVendorInfo.EMPTY || reportedTable.isNotEmpty()) updateCapabilities()
 
         val battery = descs[SonyCode.BatteryLevel]?.current?.asLong?.toInt()?.toByte()?.toInt()
         val focus = when (descs[SonyCode.FocusFound]?.current?.asLong) {
-            2L, 6L -> FocusState.FOCUSED
-            3L -> FocusState.FAILED
+            2L, 6L -> FocusState.FOCUSED          // libgphoto2: focus locked / tracking focused
+            3L, 7L -> FocusState.FAILED           // no focus / tracking no focus (low contrast)
+            5L -> FocusState.FOCUSING             // tracking acquire
             else -> _status.value.focus.takeIf { it == FocusState.FOCUSING } ?: FocusState.IDLE
         }
         _status.update { it.copy(batteryPercent = battery?.takeIf { b -> b in 0..100 }, focus = focus) }
+        updateMovieState()
+    }
+
+    /** Recording state from the camera's own property (0xD21D), interpreted by [MovieStateTracker]. */
+    private fun updateMovieState() {
+        val value = descs[SonyCode.MovieRecordingState]?.current?.asLong
+        val now = System.currentTimeMillis()
+        val event = movieTracker.observe(value, now)
+        _status.update { it.copy(recordingStateReported = value != null) }
+        when (event) {
+            MovieStateTracker.Event.CONFIRMED_START -> {
+                _status.update { it.copy(recording = true, recordingConfirmed = true, recordingIssue = null, recordingSinceMillis = it.recordingSinceMillis ?: now) }
+                ScaiLog.i(TAG, "Recording confirmed by the camera")
+            }
+            MovieStateTracker.Event.CONFIRMED_STOP -> {
+                _status.update { it.copy(recording = false, recordingConfirmed = true, recordingIssue = null, recordingSinceMillis = null) }
+                ScaiLog.i(TAG, "Recording stop confirmed by the camera")
+            }
+            MovieStateTracker.Event.CAMERA_STARTED -> {
+                _status.update { it.copy(recording = true, recordingConfirmed = true, recordingIssue = null, recordingSinceMillis = now) }
+                _events.tryEmit(SessionEvent.RecordingChanged(true))
+                _events.tryEmit(SessionEvent.Message("Recording started on the camera"))
+            }
+            MovieStateTracker.Event.CAMERA_STOPPED -> {
+                _status.update { it.copy(recording = false, recordingConfirmed = true, recordingIssue = null, recordingSinceMillis = null) }
+                _events.tryEmit(SessionEvent.RecordingChanged(false))
+                _events.tryEmit(SessionEvent.Message("Recording stopped on the camera. $MOVIE_TRANSFER_NOTE"))
+            }
+            MovieStateTracker.Event.NOT_CONFIRMED -> {
+                val issue = "The camera did not confirm the recording change. Check the camera's REC indicator."
+                // If the camera's state is known (learned mapping), show what it actually does.
+                val actual = movieTracker.recordingNow
+                _status.update { it.copy(recording = actual ?: it.recording, recordingConfirmed = actual != null, recordingIssue = issue,
+                    recordingSinceMillis = if (actual == false) null else it.recordingSinceMillis) }
+                ScaiLog.w(TAG, issue)
+                _events.tryEmit(SessionEvent.Message(issue))
+            }
+            MovieStateTracker.Event.UNKNOWN_CHANGE -> if (!unknownChangeReported) {
+                unknownChangeReported = true
+                ScaiLog.w(TAG, "Movie recording state changed on the camera (0x%X); meaning learned after the first REC from SCAI".format(value ?: 0))
+                _events.tryEmit(SessionEvent.Message("The camera's recording state changed. Start or stop recording once from SCAI so it can follow the camera's REC button."))
+            }
+            null -> {
+                // A known mapping (learned earlier this run, e.g. before a reconnection) tells the state at connect.
+                val rec = movieTracker.recordingNow
+                if (rec != null && rec != _status.value.recording && !_status.value.recordingConfirmed) {
+                    _status.update { it.copy(recording = rec, recordingConfirmed = true, recordingSinceMillis = if (rec) it.recordingSinceMillis ?: now else null) }
+                }
+            }
+        }
     }
 
     private fun toCameraProp(d: PtpPropDesc): CameraProp {
         val id = SonyCode.propId(d.code)
         val opts = when {
-            d.isEnum -> SonyFormat.options(d).map { PropOption(it.first, it.second) }
+            d.isEnum -> SonyFormat.optionsTagged(d)
             d.isRange && d.rangeMin != null && d.rangeMax != null -> {
                 val min = d.rangeMin.asLong; val max = d.rangeMax.asLong
                 val step = (d.rangeStep?.asLong ?: 1L).coerceAtLeast(1L)
                 if ((max - min) / step <= 400) (min..max step step).map {
-                    val v = PtpValue.Num(it, d.dataType); PropOption(SonyFormat.key(v), SonyFormat.format(d.code, v))
+                    val v = PtpValue.Num(it, d.dataType); PropOption(SonyFormat.key(v), SonyFormat.format(d.code, v), SonyFormat.tag(d.code, v))
                 } else emptyList()
             }
             else -> emptyList()
@@ -203,6 +301,7 @@ class SonyPtpCamera(
             enabled = d.enabled != 0,
             stepOnly = writable && d.formFlag == PtpPropDesc.FORM_NONE && d.dataType != PtpType.STR,
             numericRange = if (d.isRange) d.rangeMin!!.asInt..d.rangeMax!!.asInt else null,
+            currentTag = SonyFormat.tag(d.code, d.current),
         )
     }
 
@@ -212,28 +311,52 @@ class SonyPtpCamera(
         val c = codeOf(code)
         val d = descs[c] ?: throw UnsupportedByCameraException("Camera does not report ${SonyCode.name(c)}")
         val value = SonyFormat.parseKey(key, d.dataType)
-        setRaw(c, value, d.dataType)
-        delay(80)
-        refreshProperties()
+        settingsInFlight.incrementAndGet()
+        try {
+            setRaw(c, value, d.dataType)
+            delay(80)
+            refreshProperties()
+        } finally { settingsInFlight.decrementAndGet() }
     }
 
     private suspend fun setRaw(code: Int, value: PtpValue, type: Int) {
         val payload = PtpWriter().value(value, type).toByteArray()
-        val r = session.exclusive { tx(PtpOp.SonySetControlDeviceA, code.toLong(), dataOut = payload) }
+        val r = busyRetry { tx(PtpOp.SonySetControlDeviceA, code.toLong(), dataOut = payload) }
         if (!r.ok) throw PtpException("Camera refused ${SonyCode.name(code)}: ${PtpRc.name(r.code)}", r.code)
+    }
+
+    /** Setting changes answered DeviceBusy and retried (diagnostics). */
+    @Volatile var busyRetries = 0L; private set
+
+    /**
+     * Runs a setting change; when the camera answers DeviceBusy (still applying an earlier change),
+     * retries at most [BUSY_RETRIES] times, [BUSY_RETRY_MS] × attempt apart. The session lock is
+     * released between attempts, so live view keeps running. Any other answer is returned as is.
+     */
+    private suspend fun busyRetry(block: PtpSession.() -> PtpResponse): PtpResponse {
+        var attempt = 0
+        while (true) {
+            val r = session.exclusive { block() }
+            if (r.code != PtpRc.DeviceBusy || attempt >= BUSY_RETRIES) return r
+            attempt++; busyRetries++
+            delay(BUSY_RETRY_MS * attempt)
+        }
     }
 
     /** Relative change for bodies that only accept +1/-1 steps (form = none). */
     override suspend fun stepProperty(id: PropId, code: String, delta: Int) {
         val c = codeOf(code)
         val steps = kotlin.math.abs(delta).coerceAtMost(30)
-        repeat(steps) {
-            val b = PtpWriter().u8(if (delta > 0) 0x01 else 0xFF).toByteArray()
-            val r = session.exclusive { tx(PtpOp.SonySetControlDeviceB, c.toLong(), dataOut = b) }
-            if (!r.ok) throw PtpException("Camera refused step on ${SonyCode.name(c)}: ${PtpRc.name(r.code)}", r.code)
-            delay(60)
-        }
-        refreshProperties()
+        settingsInFlight.incrementAndGet()
+        try {
+            repeat(steps) {
+                val b = PtpWriter().u8(if (delta > 0) 0x01 else 0xFF).toByteArray()
+                val r = busyRetry { tx(PtpOp.SonySetControlDeviceB, c.toLong(), dataOut = b) }
+                if (!r.ok) throw PtpException("Camera refused step on ${SonyCode.name(c)}: ${PtpRc.name(r.code)}", r.code)
+                delay(60)
+            }
+            refreshProperties()
+        } finally { settingsInFlight.decrementAndGet() }
     }
 
     private fun PtpSession.button(code: Int, value: Int) {
@@ -241,24 +364,76 @@ class SonyPtpCamera(
         if (!r.ok) throw PtpException("Control 0x%04X refused: %s".format(code, PtpRc.name(r.code)), r.code)
     }
 
+    /**
+     * Presses and releases one focus-magnifier key, as libgphoto2 does (SetControlDeviceB, u16
+     * 2 then 1). The camera decides what happens (magnification steps, area movement); the result
+     * is visible in its live view and in the magnifier status properties it reports. Arrow keys
+     * are only sent when the camera lists them.
+     */
+    override suspend fun focusMagnifier(action: MagnifierAction) {
+        if (Capability.FOCUS_MAGNIFY !in _capabilities.value) throw UnsupportedByCameraException("The camera did not report focus magnifier controls")
+        val code = when (action) {
+            MagnifierAction.STEP -> SonyCode.FocusMagnifier
+            MagnifierAction.EXIT -> SonyCode.FocusMagnifierCancel
+            MagnifierAction.UP -> SonyCode.RemoteKeyUp
+            MagnifierAction.DOWN -> SonyCode.RemoteKeyDown
+            MagnifierAction.LEFT -> SonyCode.RemoteKeyLeft
+            MagnifierAction.RIGHT -> SonyCode.RemoteKeyRight
+        }
+        if (code !in vendor.allCodes && code !in session.deviceInfo.properties) throw UnsupportedByCameraException("The camera did not report control ${SonyCode.name(code)}")
+        settingsInFlight.incrementAndGet()
+        try {
+            val r = busyRetry {
+                val press = tx(PtpOp.SonySetControlDeviceB, code.toLong(), dataOut = PtpWriter().u16(2).toByteArray())
+                if (!press.ok) press
+                else tx(PtpOp.SonySetControlDeviceB, code.toLong(), dataOut = PtpWriter().u16(1).toByteArray())
+            }
+            if (!r.ok) throw PtpException("Camera refused ${SonyCode.name(code)}: ${PtpRc.name(r.code)}", r.code)
+        } finally { settingsInFlight.decrementAndGet() }
+        requestRefresh(urgent = true)
+    }
+
     // ---------------------------------------------------------------- shooting
 
     override suspend fun halfPress(pressed: Boolean) {
         session.exclusive { button(SonyCode.AutoFocusButton, if (pressed) 2 else 1) }
         if (pressed) _status.update { it.copy(focus = FocusState.FOCUSING) }
-        refreshSignal.trySend(Unit)
+        requestRefresh(urgent = true)
     }
+
+    /** Best-effort release of shutter and AF, so a failed command never leaves the shutter pressed. */
+    private suspend fun releaseButtons() {
+        runCatching {
+            session.exclusive {
+                runCatching { button(SonyCode.ShutterButton, 1) }
+                runCatching { button(SonyCode.AutoFocusButton, 1) }
+            }
+        }.onFailure { ScaiLog.w(TAG, "Could not release the shutter buttons", it) }
+    }
+
+    /** What one press does in the camera's current drive mode (only the camera's own value is used). */
+    internal fun drivePlan(): DrivePlan = SonyDrive.plan(descs[SonyCode.DriveMode]?.current?.asLong)
+
+    private fun quietMs(): Long = SonyDrive.quietMs(SonyDrive.exposureMs(descs[SonyCode.ShutterSpeed]?.current?.asLong))
 
     override suspend fun capture() {
         captureInProgress = true
         try {
-            session.exclusive {
-                button(SonyCode.AutoFocusButton, 2)
-                button(SonyCode.ShutterButton, 2)
-                button(SonyCode.ShutterButton, 1)
-                button(SonyCode.AutoFocusButton, 1)
+            val plan = drivePlan()
+            try {
+                session.exclusive {
+                    button(SonyCode.AutoFocusButton, 2)
+                    button(SonyCode.ShutterButton, 2)
+                    if (!plan.holdShutter) {
+                        button(SonyCode.ShutterButton, 1)
+                        button(SonyCode.AutoFocusButton, 1)
+                    }
+                }
+            } catch (e: Exception) {
+                releaseButtons(); throw e
             }
             _events.tryEmit(SessionEvent.ShutterReleased)
+            if (plan.holdShutter) holdUntilSetComplete(plan.frames)
             // Long exposures can take a while; wait for the first object then drain everything.
             val first = withTimeoutOrNull(CAPTURE_TIMEOUT_MS) {
                 while (isActive) {
@@ -270,29 +445,68 @@ class SonyPtpCamera(
             if (!first) {
                 _events.tryEmit(SessionEvent.Message("The camera did not deliver an image. Check that the save destination includes the phone (PC) and that a card/RAM buffer is available."))
             }
-            drain(TransferOrigin.REMOTE_CAPTURE)
+            // Multi-frame drive modes (multi self-timer, WB/DRO bracket) deliver several images.
+            drain(TransferOrigin.REMOTE_CAPTURE, expectFrames = plan.frames, quietMs = if (plan.frames > 1) quietMs() else 250)
         } finally {
             captureInProgress = false
         }
     }
 
+    /**
+     * Continuous exposure bracket: the camera completes the set only while the shutter is held.
+     * Holds until at least [frames] images are waiting and no new image arrived for [quietMs]
+     * (RAW+JPEG gives two per frame, so the count alone is not enough), then releases. Holding a
+     * little longer than needed is harmless: the camera stops after the set.
+     */
+    private suspend fun holdUntilSetComplete(frames: Int) {
+        try {
+            val quiet = quietMs()
+            val t0 = System.currentTimeMillis()
+            var last = 0; var lastChange = t0
+            while (System.currentTimeMillis() - t0 < BRACKET_HOLD_MAX_MS) {
+                val n = pendingObjects()
+                val now = System.currentTimeMillis()
+                if (n != last) { last = n; lastChange = now }
+                val idle = now - lastChange
+                if (n >= frames && idle >= quiet) break
+                if (n > 0 && idle >= 4 * quiet) break // the camera stopped early (e.g. buffer full)
+                if (n == 0 && now - t0 >= CAPTURE_TIMEOUT_MS) break
+                objectSignalOrDelay(150)
+            }
+        } finally {
+            releaseButtons()
+        }
+    }
+
     override suspend fun startContinuous() {
         captureInProgress = true
-        session.exclusive {
-            button(SonyCode.AutoFocusButton, 2)
-            button(SonyCode.ShutterButton, 2)
+        try {
+            session.exclusive {
+                button(SonyCode.AutoFocusButton, 2)
+                button(SonyCode.ShutterButton, 2)
+            }
+        } catch (e: Exception) {
+            // Without this the poll/auto-transfer loops stayed paused for the rest of the session.
+            releaseButtons()
+            captureInProgress = false
+            throw e
         }
         _events.tryEmit(SessionEvent.ShutterReleased)
     }
 
     override suspend fun stopContinuous() {
         try {
-            session.exclusive {
-                button(SonyCode.ShutterButton, 1)
-                button(SonyCode.AutoFocusButton, 1)
+            try {
+                session.exclusive {
+                    button(SonyCode.ShutterButton, 1)
+                    button(SonyCode.AutoFocusButton, 1)
+                }
+            } catch (e: Exception) {
+                releaseButtons(); throw e
             }
             delay(300)
-            drain(TransferOrigin.REMOTE_CAPTURE)
+            // The camera keeps writing its buffer after the shutter is released.
+            drain(TransferOrigin.REMOTE_CAPTURE, expectFrames = 1, quietMs = quietMs())
         } finally {
             captureInProgress = false
         }
@@ -309,16 +523,24 @@ class SonyPtpCamera(
         return if (v > 0x8000L) (v - 0x8000L).toInt() else 0
     }
 
-    /** Downloads every object waiting in the camera's transfer buffer. */
-    private suspend fun drain(origin: TransferOrigin) = drainMutex.withLock {
+    /**
+     * Downloads every object waiting in the camera's transfer buffer. When the buffer is empty it
+     * waits up to [quietMs] for more (RAW+JPEG's second object, the next frame of a multi-frame
+     * drive mode) until at least [expectFrames] objects were downloaded, then 250 ms.
+     */
+    private suspend fun drain(origin: TransferOrigin, expectFrames: Int = 1, quietMs: Long = 250) = drainMutex.withLock {
         var guard = 0
-        while (guard++ < 64 && !closed) {
+        var downloaded = 0
+        while (guard++ < MAX_DRAIN_OBJECTS && !closed) {
             if (pendingObjects() <= 0) {
-                // RAW+JPEG: the second object may appear a moment later.
-                delay(250)
-                if (pendingObjects() <= 0) break
+                val wait = if (downloaded < expectFrames) quietMs else 250L
+                val end = System.currentTimeMillis() + wait
+                var more = false
+                while (!more && System.currentTimeMillis() < end) { delay(minOf(250L, wait)); more = pendingObjects() > 0 }
+                if (!more) break
             }
             downloadInMemoryObject(origin)
+            downloaded++
         }
         publishProperties()
     }
@@ -327,8 +549,11 @@ class SonyPtpCamera(
         session.exclusive {
             val info = objectInfo(IN_MEMORY_HANDLE)
             val name = info.filename.ifBlank { "SCAI_%d.JPG".format(System.currentTimeMillis()) }
+            // With save destination "PC only" (0x0001) the camera keeps no copy on its card.
+            val onlyCopy = descs[SonyCode.StillImageSaveDestination]?.current?.asLong == SAVE_PHONE_ONLY
             val handle = receiver.open(
-                IncomingFile(name, info.compressedSize, MediaKind.fromName(name), origin, identity, "ptp:$IN_MEMORY_HANDLE:$name:${info.captureDate}")
+                IncomingFile(name, info.compressedSize, MediaKind.fromName(name), origin, identity,
+                    "ptp:$IN_MEMORY_HANDLE:$name:${info.captureDate}", onlyCopy = onlyCopy, connection = kind)
             )
             val out = if (handle.keep) handle.output else NullOutput
             val sink = StreamSink(out, onProgress = { w, t -> handle.progress(w, if (t > 0) t else info.compressedSize) })
@@ -342,17 +567,29 @@ class SonyPtpCamera(
         }
     }
 
+    /**
+     * Movie REC via MovieRecButtonHold (0xD2C8): 2 = on, 1 = off, as libgphoto2 does. Whether the
+     * camera actually started is confirmed from its recording-state property when reported.
+     */
     override suspend fun startRecording() {
+        // Fresh baseline: the confirmation compares against the value right before the command.
+        if (descs.containsKey(SonyCode.MovieRecordingState)) runCatching { refreshProperties() }
+        movieTracker.commandSent(true, System.currentTimeMillis())
         session.exclusive { button(SonyCode.MovieButton, 2) }
-        _status.update { it.copy(recording = true, recordingSinceMillis = System.currentTimeMillis()) }
+        _status.update { it.copy(recording = true, recordingConfirmed = false, recordingIssue = null, recordingSinceMillis = System.currentTimeMillis()) }
         _events.tryEmit(SessionEvent.RecordingChanged(true))
+        requestRefresh(urgent = true)
     }
 
     override suspend fun stopRecording() {
+        // Fresh baseline: the confirmation compares against the value right before the command.
+        if (descs.containsKey(SonyCode.MovieRecordingState)) runCatching { refreshProperties() }
+        movieTracker.commandSent(false, System.currentTimeMillis())
         session.exclusive { button(SonyCode.MovieButton, 1) }
-        _status.update { it.copy(recording = false, recordingSinceMillis = null) }
+        _status.update { it.copy(recording = false, recordingConfirmed = false, recordingIssue = null, recordingSinceMillis = null) }
         _events.tryEmit(SessionEvent.RecordingChanged(false))
         _events.tryEmit(SessionEvent.Message(MOVIE_TRANSFER_NOTE))
+        requestRefresh(urgent = true)
     }
 
     override suspend fun touchFocus(x: Float, y: Float) {
@@ -390,53 +627,165 @@ class SonyPtpCamera(
 
     // ---------------------------------------------------------------- live view
 
+    /** Live-view loop measurements (diagnostics only). */
+    val liveViewMetrics = LiveViewMetrics()
+
+    /**
+     * PTP live view: one GetObject(0xFFFFC002) per frame, paced by [PtpPullScheduler] from the
+     * classified reply (new frame, duplicate, no JPEG, busy, other code, transport failure).
+     * The camera decides the frame rate; SCAI only decides when to ask again.
+     */
     override fun liveView(): Flow<LiveFrame> = flow {
         var frames = 0
         var windowStart = System.nanoTime()
-        var failures = 0
-        while (coroutineContext.isActive && !closed) {
-            val sink = ByteArraySink()
+        val scheduler = PtpPullScheduler()
+        var lastFingerprint = 0L
+        var lastEmitNs = 0L
+        var lastRequestNs = 0L
+        // Receive buffers are reused across frames; the pipeline releases each after decoding it.
+        val pool = FrameBufferPool()
+        liveViewMetrics.reset()
+        liveViewMetrics.attachPool(pool)
+        liveStreams.incrementAndGet()
+        try { while (coroutineContext.isActive && !closed) {
+            // Minimum spacing between request starts (≤ 200 requests/s), measured separately from retries.
+            if (lastRequestNs != 0L) {
+                val early = PtpPullScheduler.MIN_INTERVAL_NS - (System.nanoTime() - lastRequestNs)
+                if (early > 0) {
+                    val w0 = System.nanoTime()
+                    delay((early + 999_999) / 1_000_000)
+                    liveViewMetrics.pacingWait((System.nanoTime() - w0) / 1000)
+                }
+            }
+            val sink = pool.acquire()
+            // Ownership: this loop releases the lease unless it handed the frame on with emit().
+            var handedOn = false
+            var wait = 0L
+            try {
+            val asked = System.nanoTime()
+            lastRequestNs = asked
+            var locked = 0L
             val r = runCatching {
-                session.exclusive { tx(PtpOp.GetObject, LIVE_VIEW_HANDLE, sink = sink, timeoutMs = 3000) }
+                session.exclusive {
+                    locked = System.nanoTime()
+                    tx(PtpOp.GetObject, LIVE_VIEW_HANDLE, sink = sink, timeoutMs = 3000)
+                }
             }
+            r.exceptionOrNull()?.let { if (it is kotlinx.coroutines.CancellationException) throw it }
+            val done = System.nanoTime()
+            if (locked == 0L) locked = done
+            liveViewMetrics.request((locked - asked) / 1000, (done - locked) / 1000)
             val resp = r.getOrNull()
-            if (resp == null || !resp.ok) {
-                failures++
-                if (failures > 50 && r.isFailure) throw r.exceptionOrNull()!!
-                delay(if (resp?.code == PtpRc.DeviceBusy) 60 else 250)
-                continue
+            var bytes: ByteArray? = null
+            var range: IntRange? = null
+            var fingerprint = 0L
+            val cls = when {
+                resp == null -> { liveViewMetrics.exception(); ReplyClass.HARD }
+                !resp.ok -> { liveViewMetrics.notOk(resp.code); ReplyClass.ofCode(resp.code) }
+                else -> {
+                    val b = sink.bytes; bytes = b
+                    range = JpegLocator.locate(b, sink.length)
+                    val rg = range
+                    if (rg == null) { liveViewMetrics.noJpeg(sink.length); ReplyClass.NO_JPEG }
+                    else {
+                        fingerprint = FrameFingerprint.of(b, rg.first, rg.last - rg.first + 1)
+                        if (fingerprint == lastFingerprint) ReplyClass.FRAME_DUP else ReplyClass.FRAME_NEW
+                    }
+                }
             }
-            failures = 0
-            val bytes = sink.bytes()
-            val range = JpegLocator.locate(bytes) ?: continue
-            emit(LiveFrame(bytes, range.first, range.last - range.first + 1, System.nanoTime()))
-            frames++
             val now = System.nanoTime()
-            if (now - windowStart > 1_000_000_000L) {
-                val fps = frames * 1e9f / (now - windowStart)
-                _status.update { it.copy(liveViewFps = fps) }
-                frames = 0; windowStart = now
+            wait = scheduler.onReply(cls, now, lockWaitNs = locked - asked)
+            liveViewMetrics.reply(cls, scheduler.tcamMs)
+            when (cls) {
+                ReplyClass.FRAME_NEW -> {
+                    val b = bytes!!; val rg = range!!
+                    lastFingerprint = fingerprint
+                    liveViewMetrics.frame(b, sink.length, rg.first, rg.last - rg.first + 1)
+                    handedOn = true
+                    emit(LiveFrame(b, rg.first, rg.last - rg.first + 1, now, onRelease = sink::release))
+                    lastEmitNs = now
+                    frames++
+                    if (now - windowStart > 1_000_000_000L) {
+                        val fps = frames * 1e9f / (now - windowStart)
+                        _status.update { it.copy(liveViewFps = fps) }
+                        frames = 0; windowStart = now
+                    }
+                }
+                // A static picture must not look like a stall: re-show the same frame now and then.
+                ReplyClass.FRAME_DUP -> if (now - lastEmitNs > PtpPullScheduler.DUP_KEEPALIVE_NS) {
+                    val b = bytes!!; val rg = range!!
+                    handedOn = true
+                    emit(LiveFrame(b, rg.first, rg.last - rg.first + 1, now, onRelease = sink::release))
+                    lastEmitNs = now
+                }
+                ReplyClass.HARD -> if (!session.transport.isOpen || scheduler.consecutiveHard >= PtpPullScheduler.MAX_HARD) {
+                    throw r.exceptionOrNull() ?: PtpException("Live view: session not open", resp?.code ?: 0)
+                }
+                else -> {}
             }
-        }
+            } finally { if (!handedOn) sink.release() }
+            if (wait > 0) {
+                val w0 = System.nanoTime()
+                delay(wait)
+                liveViewMetrics.retryWait((System.nanoTime() - w0) / 1000)
+            }
+        } } finally { liveStreams.decrementAndGet() }
     }.flowOn(Dispatchers.IO)
 
     // ---------------------------------------------------------------- background loops
 
+    /**
+     * Property refresh: on a property-changed event, after a user action, or on a backup timer.
+     * While live view runs, event-driven refreshes are coalesced to at most one per
+     * max([LIVE_MIN_REFRESH_GAP_MS], 3 × the last table-read time), so full 0x9209 reads hold the
+     * session for at most about a quarter of the time, and the backup poll slows to
+     * [LIVE_BACKUP_POLL_MS] (decision D3 default). User actions are never delayed by coalescing.
+     */
     private suspend fun pollLoop() {
         var errors = 0
+        var lastRefreshEndNs = 0L
+        var lastReadMs = 0L
         while (scope.isActive && !closed) {
-            withTimeoutOrNull(700) { refreshSignal.receive() }
+            val interval = if (liveStreams.get() > 0) maxOf(pollIntervalMs(), LIVE_BACKUP_POLL_MS) else pollIntervalMs()
+            val signalled = withTimeoutOrNull(interval) { refreshSignal.receive() } != null
             if (closed) break
+            if (liveStreams.get() > 0 && !urgentRefresh.getAndSet(false) && lastRefreshEndNs != 0L) {
+                val gapMs = maxOf(LIVE_MIN_REFRESH_GAP_MS, 3 * lastReadMs)
+                val sinceMs = (System.nanoTime() - lastRefreshEndNs) / 1_000_000L
+                if (sinceMs < gapMs) {
+                    // Wait out the gap, but let a user action cut it short.
+                    val until = System.nanoTime() + (gapMs - sinceMs) * 1_000_000L
+                    while (System.nanoTime() < until && !urgentRefresh.get() && !closed) delay(minOf(20L, (until - System.nanoTime()) / 1_000_000L + 1))
+                    urgentRefresh.set(false)
+                    liveViewMetrics.propertyRefreshDeferred()
+                }
+            } else urgentRefresh.set(false)
+            if (closed) break
+            // A camera event (e.g. the one that follows SCAI's own setting change) needs no extra read
+            // when a read that started after the event has completed meanwhile: that read saw the change.
+            if (signalled) {
+                // SCAI's own change is being applied: its read-back follows within ~0.1–0.3 s.
+                var waited = 0
+                while (settingsInFlight.get() > 0 && waited < 1000 && !closed) { delay(10); waited += 10 }
+            }
+            if (signalled && lastReadStartNs > refreshRequestedNs) {
+                liveViewMetrics.propertyRefreshDeferred()
+                continue
+            }
             try {
                 if (!captureInProgress) {
+                    val t0 = System.nanoTime()
                     refreshProperties()
+                    lastRefreshEndNs = System.nanoTime()
+                    lastReadMs = (lastRefreshEndNs - t0) / 1_000_000L
+                    if (liveStreams.get() > 0) liveViewMetrics.propertyRead((lastRefreshEndNs - t0) / 1000)
                     val pending = (descs[SonyCode.ObjectInMemory]?.current?.asLong ?: 0L)
                     if (pending > 0x8000L) objectSignal.trySend(Unit)
                 }
                 errors = 0
             } catch (e: Exception) {
                 errors++
-                Log.w(TAG, "Property poll failed", e)
+                ScaiLog.w(TAG, "Property poll failed (${errors}/4)", e)
                 if (errors >= 4 || !session.transport.isOpen) {
                     fail("Lost connection: ${e.message}")
                     break
@@ -445,12 +794,28 @@ class SonyPtpCamera(
         }
     }
 
-    /** Drains photos taken with the camera's own shutter button while tethered. */
+    /**
+     * Drains photos taken with the camera's own shutter button while tethered. A download that
+     * keeps failing is retried with a growing pause (instead of every poll, which created a new
+     * failed transfer every 0.7 s), and the user is told once.
+     */
     private suspend fun drainLoop() {
+        var failures = 0
         while (scope.isActive && !closed) {
             objectSignal.receive()
             if (captureInProgress) continue
-            runCatching { drain(TransferOrigin.AUTO_IMPORT) }.onFailure { Log.w(TAG, "Auto drain failed", it) }
+            runCatching { drain(TransferOrigin.AUTO_IMPORT) }
+                .onSuccess { failures = 0 }
+                .onFailure {
+                    failures++
+                    ScaiLog.w(TAG, "Auto drain failed ($failures)", it)
+                    if (failures == DRAIN_FAILURES_BEFORE_BACKOFF) {
+                        _events.tryEmit(SessionEvent.Message("A photo could not be downloaded from the camera (${it.message}). SCAI keeps retrying; it stays in the camera's buffer until then."))
+                    }
+                    if (failures >= DRAIN_FAILURES_BEFORE_BACKOFF) {
+                        delay(minOf(5_000L shl minOf(failures - DRAIN_FAILURES_BEFORE_BACKOFF, 6), 300_000L))
+                    }
+                }
         }
     }
 
@@ -460,13 +825,14 @@ class SonyPtpCamera(
             if (ev == null) { if (!session.transport.isOpen) break; delay(10); continue }
             when (ev.code) {
                 PtpEvent.SonyObjectAdded, PtpEvent.ObjectAdded -> objectSignal.trySend(Unit)
-                PtpEvent.SonyPropertyChanged, PtpEvent.DevicePropChanged -> refreshSignal.trySend(Unit)
+                PtpEvent.SonyPropertyChanged, PtpEvent.DevicePropChanged -> requestRefresh(urgent = false)
             }
         }
     }
 
     private fun fail(reason: String) {
         if (closed) return
+        ScaiLog.w(TAG, "Session failed: $reason")
         _status.update { it.copy(lastError = reason) }
         _events.tryEmit(SessionEvent.Disconnected(reason))
     }
@@ -475,6 +841,45 @@ class SonyPtpCamera(
         closed = true
         jobs.forEach { it.cancel() }
         session.close()
+    }
+
+    override val linkInfo: String? get() = session.transport.linkInfo
+    override val protocolLevel: Int? get() = protocolVersion.takeIf { it > 0 }
+    override val linkSpeed: app.scai.core.ptp.LinkSpeed get() = session.transport.linkSpeed
+
+    override fun liveViewSummary(): String? = liveViewMetrics.summary()
+
+    override fun liveViewCounters(): app.scai.core.live.LiveViewCounters? = liveViewMetrics.counters()
+
+    override fun diagnostics(): String = buildString {
+        fun hx(v: Int) = "0x%04X".format(v)
+        fun hexList(codes: Collection<Int>) = codes.sorted().joinToString(" ") { hx(it) }
+        val t = session.transport
+        appendLine("Transport: ${t.description}")
+        t.linkInfo?.let { appendLine("Link: $it") }
+        appendLine("Setting changes: DeviceBusy retries $busyRetries; property reads stale ${_status.value.propertiesStale}")
+        val di = runCatching { session.deviceInfo }.getOrNull()
+        if (di != null) {
+            appendLine("DeviceInfo: PTP ${di.standardVersion / 100.0} · vendor ext 0x%08X v%d \"%s\" · functional mode %d"
+                .format(di.vendorExtensionId, di.vendorExtensionVersion, di.vendorExtensionDesc, di.functionalMode))
+            appendLine("  model ${di.model} · firmware ${di.deviceVersion}")
+            appendLine("  operations (${di.operations.size}): ${hexList(di.operations)}")
+            appendLine("  events (${di.events.size}): ${hexList(di.events)}")
+            appendLine("  device properties (${di.properties.size}): ${hexList(di.properties)}")
+            appendLine("  capture formats: ${hexList(di.captureFormats)} · image formats: ${hexList(di.imageFormats)}")
+        }
+        appendLine("Sony SDIO: protocol ${protocolVersion / 100.0} (host sent 0xC8) · ${vendor.propertyCodes.size} property codes · controls: ${hexList(vendor.controlCodes)}")
+        val table = descs
+        appendLine("Property table: ${table.size} entries")
+        for (code in listOf(SonyCode.LiveViewStatus, SonyCode.LiveViewImageQuality, SonyCode.ObjectInMemory, SonyCode.StillImageSaveDestination)) {
+            val d = table[code]
+            if (d == null) { appendLine("  ${hx(code)} ${SonyCode.name(code)}: not reported"); continue }
+            val opts = d.enumValues.joinToString(",") { "0x%X".format(it.asLong) }
+            appendLine("  ${hx(code)} ${SonyCode.name(code)}: current 0x%X · type 0x%X · writable %s · enabled %d%s"
+                .format(d.current.asLong, d.dataType, d.writable, d.enabled, if (opts.isNotEmpty()) " · options [$opts]" else ""))
+        }
+        appendLine("Live-view loop (GetObject 0x%08X):".format(LIVE_VIEW_HANDLE))
+        append(liveViewMetrics.report())
     }
 
     private object NullOutput : java.io.OutputStream() {
@@ -486,7 +891,20 @@ class SonyPtpCamera(
         private const val TAG = "SonyPtpCamera"
         const val IN_MEMORY_HANDLE = 0xFFFFC001L
         const val LIVE_VIEW_HANDLE = 0xFFFFC002L
+        const val SAVE_PHONE_ONLY = 0x0001L
+        const val POLL_FOREGROUND_MS = 700L
+        const val POLL_BACKGROUND_MS = 2500L
+        /** Backup property poll while live view runs (events drive refreshes in between). [EST] */
+        const val LIVE_BACKUP_POLL_MS = 2000L
+        /** DeviceBusy retries for a setting change (bounded: at most 0.6 s of waiting) [EST]. */
+        const val BUSY_RETRIES = 3
+        const val BUSY_RETRY_MS = 100L
+        /** Minimum gap between event-driven property refreshes while live view runs. [EST] */
+        const val LIVE_MIN_REFRESH_GAP_MS = 300L
         private const val CAPTURE_TIMEOUT_MS = 35_000L
+        private const val BRACKET_HOLD_MAX_MS = 90_000L
+        private const val MAX_DRAIN_OBJECTS = 256
+        private const val DRAIN_FAILURES_BEFORE_BACKOFF = 3
         const val MOVIE_TRANSFER_NOTE =
             "Movie saved to the camera card. Sony PC Remote mode cannot transfer movies; switch the camera's USB mode to MTP (or use Wi-Fi contents transfer) and SCAI will import it with verification."
     }

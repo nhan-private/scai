@@ -1,5 +1,6 @@
 package app.scai.ui.screens
 
+import app.scai.ui.HoldLiveView
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.spring
@@ -41,11 +42,15 @@ import androidx.compose.material.icons.rounded.CenterFocusStrong
 import androidx.compose.material.icons.rounded.ChevronLeft
 import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.FilterCenterFocus
+import androidx.compose.material.icons.rounded.KeyboardArrowDown
+import androidx.compose.material.icons.rounded.KeyboardArrowUp
 import androidx.compose.material.icons.rounded.KeyboardDoubleArrowLeft
 import androidx.compose.material.icons.rounded.KeyboardDoubleArrowRight
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.Remove
 import androidx.compose.material.icons.rounded.Tune
+import androidx.compose.material.icons.rounded.ZoomIn
+import androidx.compose.material.icons.rounded.ZoomOut
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -74,11 +79,13 @@ import androidx.compose.ui.unit.dp
 import app.scai.core.camera.CameraProp
 import app.scai.core.camera.Capability
 import app.scai.core.camera.FocusState
+import app.scai.core.camera.MagnifierAction
 import app.scai.core.camera.PropGroup
 import app.scai.core.camera.PropId
 import app.scai.core.connection.LinkState
 import app.scai.ui.AppViewModel
 import app.scai.ui.components.EmptyState
+import app.scai.ui.components.GlassButton
 import app.scai.ui.components.GlassIconButton
 import app.scai.ui.components.GlassSegmented
 import app.scai.ui.components.OptionPicker
@@ -101,7 +108,7 @@ private fun groupLabel(g: PropGroup) = when (g) {
 
 @Composable
 fun ControlScreen(vm: AppViewModel, contentPadding: Modifier) {
-    DisposableEffect(Unit) { vm.acquireLiveView(); onDispose { vm.releaseLiveView() } }
+    HoldLiveView(vm)
     val props by vm.props.collectAsState()
     val caps by vm.caps.collectAsState()
     val link by vm.link.collectAsState()
@@ -120,10 +127,11 @@ fun ControlScreen(vm: AppViewModel, contentPadding: Modifier) {
             }
             return@Box
         }
-        val tabs = listOf(t("All"), t("Exposure"), t("Focus"), t("Colour"), t("File"))
+        val tabs = listOf(t("Photo"), t("Video"), t("All"), t("Exposure"), t("Focus"), t("Colour"), t("File"))
         val visibleGroups = when (filter) {
-            1 -> listOf(PropGroup.EXPOSURE); 2 -> listOf(PropGroup.FOCUS); 3 -> listOf(PropGroup.COLOR)
-            4 -> listOf(PropGroup.FILE, PropGroup.SHOOTING); else -> groupOrder
+            0, 1 -> emptyList()
+            3 -> listOf(PropGroup.EXPOSURE); 4 -> listOf(PropGroup.FOCUS); 5 -> listOf(PropGroup.COLOR)
+            6 -> listOf(PropGroup.FILE, PropGroup.SHOOTING); else -> groupOrder
         }
         LazyVerticalGrid(
             columns = GridCells.Adaptive(150.dp),
@@ -135,8 +143,23 @@ fun ControlScreen(vm: AppViewModel, contentPadding: Modifier) {
             item(span = { GridItemSpan(maxLineSpan) }) {
                 Column(Modifier.windowInsetsPadding(WindowInsets.statusBars)) {
                     ControlHeader(vm)
+                    StaleSettingsNote(vm)
                     Spacer(Modifier.height(10.dp))
                     GlassSegmented(tabs, filter, { filter = it }, Modifier.fillMaxWidth())
+                }
+            }
+            if (filter == 0) item(span = { GridItemSpan(maxLineSpan) }) {
+                Column {
+                    WorkflowCard(vm, app.scai.core.camera.Workflow.PHOTO)
+                    PhotoControlsPanel(vm) { FocusPanel(vm, caps) }
+                    ColourWorkflowCard(vm)
+                }
+            }
+            if (filter == 1) item(span = { GridItemSpan(maxLineSpan) }) {
+                Column {
+                    WorkflowCard(vm, app.scai.core.camera.Workflow.VIDEO)
+                    VideoControlsPanel(vm) { FocusPanel(vm, caps) }
+                    ColourWorkflowCard(vm)
                 }
             }
             for (g in visibleGroups) {
@@ -157,6 +180,15 @@ fun ControlScreen(vm: AppViewModel, contentPadding: Modifier) {
         OptionPicker(t(p.label), p.options.map { it.key to it.label }, p.currentKey,
             onPick = { k -> vm.setProperty(p, k); picking = null }, onDismiss = { picking = null })
     }
+}
+
+/** Shown only while the camera's settings could not be read: the values are the last ones read. */
+@Composable
+private fun StaleSettingsNote(vm: AppViewModel) {
+    val status by vm.status.collectAsState()
+    if (!status.propertiesStale) return
+    UnavailableNote(t("Could not read the camera's settings. The values shown are the last ones read and may be out of date."),
+        Modifier.padding(top = 10.dp))
 }
 
 @Composable
@@ -262,7 +294,35 @@ private fun FocusPanel(vm: AppViewModel, caps: Set<Capability>) {
                 Spacer(Modifier.height(8.dp))
                 UnavailableNote(t("Touch AF is not reported for this camera/connection."))
             }
+            if (Capability.FOCUS_MAGNIFY in caps) FocusMagnifierRow(vm, Capability.FOCUS_MAGNIFY_MOVE in caps)
         }
+    }
+}
+
+/**
+ * Phase 13: the camera's own focus magnifier (shown only when the camera lists its magnifier
+ * controls). SCAI presses the camera's keys; the camera magnifies its live view itself.
+ */
+@Composable
+private fun FocusMagnifierRow(vm: AppViewModel, canMove: Boolean) {
+    Column(Modifier.padding(top = 14.dp)) {
+        Text(t("Camera focus magnifier").uppercase(), style = ScaiType.label, color = ScaiColors.TextTertiary)
+        Spacer(Modifier.height(8.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+            GlassButton(t("Magnify"), { vm.focusMagnifier(MagnifierAction.STEP) }, icon = Icons.Rounded.ZoomIn)
+            GlassButton(t("Exit"), { vm.focusMagnifier(MagnifierAction.EXIT) }, icon = Icons.Rounded.ZoomOut)
+        }
+        if (canMove) {
+            Spacer(Modifier.height(8.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                GlassIconButton(Icons.Rounded.ChevronLeft, t("Move magnified area left"), { vm.focusMagnifier(MagnifierAction.LEFT) }, size = 36.dp)
+                GlassIconButton(Icons.Rounded.KeyboardArrowUp, t("Move magnified area up"), { vm.focusMagnifier(MagnifierAction.UP) }, size = 36.dp)
+                GlassIconButton(Icons.Rounded.KeyboardArrowDown, t("Move magnified area down"), { vm.focusMagnifier(MagnifierAction.DOWN) }, size = 36.dp)
+                GlassIconButton(Icons.Rounded.ChevronRight, t("Move magnified area right"), { vm.focusMagnifier(MagnifierAction.RIGHT) }, size = 36.dp)
+            }
+        }
+        Text(t("The camera magnifies its own live view; each press steps its magnification. Not yet verified on a real camera."),
+            style = ScaiType.caption, color = ScaiColors.TextTertiary, modifier = Modifier.padding(top = 6.dp))
     }
 }
 
