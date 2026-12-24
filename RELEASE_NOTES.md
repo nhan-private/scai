@@ -1,8 +1,22 @@
+# SCAI 0.6.7-beta (versionCode 15) — 2026-12-24
+
+**Fixes the crash that closed SCAI on every launch.** Every version from 0.6.0-beta to 0.6.6-beta had it, on
+every Android phone. Updates in place over any earlier 0.6.x (same signing key).
+
+* **Cause:** the code that translates messages used a text pattern with an unescaped `}`. Android's pattern
+  engine refuses it; the desktop Java that runs the unit tests accepts it. So all tests passed while the app
+  closed as soon as the first text was drawn. Found by installing the released APK on an Android 10 emulator.
+* **Checked:** the signed release APK was installed over 0.6.6-beta on the emulator, opened, and every tab was
+  opened without a crash.
+* **Prevention:** a new test (`AndroidRegexTest`) applies Android's stricter rule to every pattern in the source,
+  and opening the signed APK on an emulator is now a release step (`docs/RELEASE.md`).
+
 # SCAI 0.6.6-beta (versionCode 14) — 2026-12-16
 
-Fix release after a beta-test report: 0.6.5-beta installed but **closed immediately on opening**. The cause
-could not be reproduced here (no phone or emulator in the build environment). This release makes the cause
-visible. Updates in place over 0.6.5-beta (same signing key).
+**This version still crashes on opening; use 0.6.7-beta or later.** It was released after a beta-test report that
+0.6.5-beta installed but **closed immediately on opening**, before the cause was known, to make the cause
+visible. (Correction, 2026-12-24: an earlier text here said the problem could not be reproduced in the build
+environment. It could: an emulator works there, and it had not been tried.) Updates in place over 0.6.5-beta (same signing key).
 
 * **Crash report screen:** if SCAI closed unexpectedly, the next launch shows the error report with
   **Copy**, **Share** and **Open SCAI** buttons. It uses plain Android views, so it works even when the normal

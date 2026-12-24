@@ -1,3 +1,15 @@
+# Release steps (every version)
+
+The unit tests run on the desktop Java, which is not Android: 0.6.0–0.6.6-beta passed all of them and closed on
+every launch. So a version is released only after these steps, in this order:
+
+1. Full build: `./gradlew assembleDebug assembleRelease testDebugUnitTest lintDebug`, no failures.
+2. `apksigner verify` and `zipalign -c -P 16` on the signed APK; the certificate must be the one below.
+3. **Install the signed release APK (not the debug build) on an emulator, once fresh and once over the previous
+   version, open it, open every tab, and read logcat.** Any `FATAL EXCEPTION` stops the release. The emulator also
+   works without KVM (`-accel off`), only slowly.
+4. Store the R8 mapping file in `docs/release-mapping/`, so a crash report from this version can be read.
+
 # SCAI 0.5.0-beta — final build & test report (STEP 10)
 
 > **Not production-ready.** SCAI builds, installs and runs, and its workflows pass end to end

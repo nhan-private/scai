@@ -34,7 +34,9 @@ object I18n {
         return text
     }
 
-    private val PLACEHOLDER = Regex("\\{(t?)(\\d)}")
+    // Android's regex engine (ICU) rejects a bare "}": it must be escaped. The desktop JVM accepts it, so
+    // unit tests alone cannot catch this (it crashed every launch in 0.6.0–0.6.6); see AndroidRegexTest.
+    private val PLACEHOLDER = Regex("\\{(t?)(\\d)\\}")
     private val SENTENCE = Regex("(?<=\\.) (?=[A-Z0-9])")
 }
 
