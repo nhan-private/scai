@@ -54,8 +54,8 @@ export const MOTION = {
 
 /** Type scale in sp: [size, weight, line height, letter spacing em]. */
 export const TYPE = {
-  hero: [31, 750, 37, -.026], display: [28, 740, 34, -.024], title: [20, 680, 26, -.014], headline: [16, 620, 22, -.008],
-  body: [15, 420, 21.5, -.004], caption: [13, 440, 18.5, 0], label: [11.5, 580, 15, .005], value: [17, 640, 22, -.01], mono: [12.5, 540, 17, 0],
+  hero: [31, 700, 37, -.026], display: [28, 700, 34, -.024], title: [20, 600, 26, -.014], headline: [16, 600, 22, -.008],
+  body: [15, 400, 21.5, -.004], caption: [13, 400, 18.5, 0], label: [11.5, 600, 15, .005], value: [17, 600, 22, -.01], mono: [12.5, 500, 17, 0],
 }
 
 export const parse = (v) => {
