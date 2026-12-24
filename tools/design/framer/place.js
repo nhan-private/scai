@@ -5,13 +5,13 @@ const { tree } = api;
 const base = "https://raw.githubusercontent.com/nhan-private/scai/REF/tools/design/framer/boards/";
 const get = async (f) => (await fetch(base + f)).json();
 const comp = "codeFile/Vh9rnRY:default";
-const tokens = (await api.load("scaiTokens")) || {};
+const tokens = {};
+for (const t of tree.getNodesOfTypes("ColorStyleTokenNode")) tokens[t.name.replace("Tối/", "dark.").replace("Sáng/", "light.")] = tree.token(t.id);
 for (const [name, value] of await get("colors.json")) if (!tokens[name]) {
   const id = "tk_" + name.replace(".", "_");
   tree.insert("ColorStyleTokenNode", id, { name: name.replace("dark.", "Tối/").replace("light.", "Sáng/"), light: value, dark: value });
   tokens[name] = tree.token(id);
 }
-await api.store("scaiTokens", tokens);
 const type = { F: "FrameNode", T: "RichTextNode", S: "SVGNode", I: "ComponentInstanceNode" };
 let n = 0;
 const val = (v) => (typeof v === "string" && v[0] === "@" ? tokens[v.slice(1)] : v);
