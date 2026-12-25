@@ -79,7 +79,8 @@ internal class ShadowLayers(rect: Rect, private val radius: Float, layers: List<
         layers.filter { it.color.alpha > 0f }.map { l ->
             val grow = l.spread.toPx().coerceAtLeast(-minOf(rect.width, rect.height) / 2 + 1f)
             val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                color = android.graphics.Color.BLACK
+                // Only the shadow counts. The shape that casts it is as good as clear: in black it showed as dark dots along round edges.
+                color = android.graphics.Color.argb(1, 0, 0, 0)
                 // CSS blur = 2 sigma; Android's radius relates to sigma by r = (sigma - 0.5) / 0.57735.
                 setShadowLayer(((l.blur.toPx() / 2 - 0.5f) / 0.57735f).coerceAtLeast(0.1f), 0f, l.y.toPx(), l.color.toArgb())
             }

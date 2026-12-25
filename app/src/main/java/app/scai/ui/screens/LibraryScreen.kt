@@ -69,6 +69,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
@@ -611,10 +612,13 @@ private fun SelectionMark(on: Boolean, modifier: Modifier = Modifier) {
     }
 }
 
+/** Dark glass behind white signs and labels that lie on a picture. */
+private val OnPicture = Color(0x9E080B14)
+
 /** Small label on a picture: dark glass with white text in both appearances. */
 @Composable
 internal fun Badge(text: String, modifier: Modifier = Modifier, icon: Glyph? = null, tint: Color = Color.White) = Row(
-    modifier.clip(RoundedCornerShape(8.dp)).background(Color(0x9E080B14)).padding(horizontal = 6.dp, vertical = 3.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(3.dp),
+    modifier.clip(RoundedCornerShape(8.dp)).background(OnPicture).padding(horizontal = 6.dp, vertical = 3.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(3.dp),
 ) {
     if (icon != null) ScaiIcon(icon, null, Modifier.size(11.dp), tint = tint)
     if (text.isNotEmpty()) Text(text, style = ScaiType.label, fontSize = 10.sp, lineHeight = 12.sp, color = Color.White, maxLines = 1)
@@ -627,7 +631,8 @@ private fun Thumb(vm: AppViewModel, m: LocalMedia, fav: Boolean, sel: Boolean, s
         val pic = bmp
         if (pic != null) Image(pic.asImageBitmap(), null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
         else if (m.kind != MediaKind.VIDEO) ScaiIcon(Glyph.Image, null, Modifier.align(Alignment.Center).size(26.dp), tint = ScaiColors.TextTertiary)
-        if (m.kind == MediaKind.VIDEO) ScaiIcon(Glyph.PlayCircle, null, Modifier.align(Alignment.Center).size(28.dp), tint = Color.White)
+        // The dark disc fills the ring of the sign, so it reads on a bright picture and on a tile without one.
+        if (m.kind == MediaKind.VIDEO) ScaiIcon(Glyph.PlayCircle, null, Modifier.align(Alignment.Center).size(32.dp).drawBehind { drawCircle(OnPicture, size.minDimension * .39f) }, tint = Color.White)
         Row(Modifier.align(Alignment.BottomStart).padding(7.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
             if (m.kind == MediaKind.RAW) Badge("RAW")
             if (m.kind == MediaKind.VIDEO && m.durationMs > 0) Badge(LocalMediaRepository.formatDuration(m.durationMs))
