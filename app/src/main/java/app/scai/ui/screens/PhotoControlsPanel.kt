@@ -40,6 +40,7 @@ import app.scai.ui.components.valueOrder
 import app.scai.ui.glass.GlassKind
 import app.scai.ui.glass.GlassSurface
 import app.scai.ui.icons.Glyph
+import app.scai.ui.cameraValue
 import app.scai.ui.t
 import app.scai.ui.theme.ScaiColors
 import app.scai.ui.theme.ScaiType
@@ -88,7 +89,7 @@ fun PhotoControlsContent(
         }
     }
     picking?.let { c ->
-        val opts = c.groups.flatMap { g -> g.options.map { it.key to (if (g.title.isEmpty() || c.groups.size == 1) it.label else "${t(g.title)} · ${it.label}") } }
+        val opts = c.groups.flatMap { g -> g.options.map { it.key to (if (g.title.isEmpty() || c.groups.size == 1) cameraValue(it.label) else "${t(g.title)} · ${cameraValue(it.label)}") } }
         OptionPicker(t(c.setting.title), opts, c.prop.currentKey, onPick = { k -> actions.select(c, k); picking = null }, onDismiss = { picking = null })
     }
 }
@@ -105,7 +106,7 @@ private fun ControlCard(a: PhotoControlActions, c: PhotoControl, busy: Boolean, 
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Column(Modifier.weight(1f)) {
                     ControlTitle(t(c.setting.title), c.availability == Availability.READ_ONLY, busy)
-                    RollingValue(displayValue(c), valueOrder(c), ScaiType.title, if (c.availability == Availability.ADJUSTABLE) ScaiColors.TextPrimary else ScaiColors.TextTertiary)
+                    RollingValue(cameraValue(displayValue(c)), valueOrder(c), ScaiType.title, if (c.availability == Availability.ADJUSTABLE) ScaiColors.TextPrimary else ScaiColors.TextTertiary)
                 }
                 // Mode-type settings (white balance) offer Auto as one of their chips; scales get a switch.
                 if (c.autoOption != null && c.setting.kind == ControlKind.SCALE) GlassChip(t("Auto"), c.isAuto, { a.auto(c, !c.isAuto) })
@@ -128,12 +129,12 @@ private fun ScaleSlider(c: PhotoControl, busy: Boolean, onCommit: (String) -> Un
     val last = c.scale.lastIndex
     val aim = c.scale.getOrNull(drag.roundToInt())
     Column {
-        GlassSlider(drag, { drag = it }, range = 0f..last.toFloat(), steps = (last - 1).coerceAtLeast(0), enabled = !busy, label = t(c.setting.title), valueText = aim?.label,
+        GlassSlider(drag, { drag = it }, range = 0f..last.toFloat(), steps = (last - 1).coerceAtLeast(0), enabled = !busy, label = t(c.setting.title), valueText = aim?.let { cameraValue(it.label) },
             onFinished = { c.scale.getOrNull(drag.roundToInt())?.let { if (it.key != c.prop.currentKey) onCommit(it.key) } })
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(c.scale.first().label, style = ScaiType.caption, color = ScaiColors.TextTertiary, modifier = Modifier.weight(1f))
-            if (aim != null && drag.roundToInt() != c.index) Text("→ ${aim.label}", style = ScaiType.mono, color = ScaiColors.Accent)
-            Text(c.scale.last().label, style = ScaiType.caption, color = ScaiColors.TextTertiary, textAlign = TextAlign.End, modifier = Modifier.weight(1f))
+            Text(cameraValue(c.scale.first().label), style = ScaiType.caption, color = ScaiColors.TextTertiary, modifier = Modifier.weight(1f))
+            if (aim != null && drag.roundToInt() != c.index) Text("→ ${cameraValue(aim.label)}", style = ScaiType.mono, color = ScaiColors.Accent)
+            Text(cameraValue(c.scale.last().label), style = ScaiType.caption, color = ScaiColors.TextTertiary, textAlign = TextAlign.End, modifier = Modifier.weight(1f))
         }
     }
 }

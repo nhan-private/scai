@@ -78,7 +78,7 @@ class DomainModulesTest {
         try { store.requireSession(); fail() } catch (_: app.scai.core.error.NotConnectedException) {}
         connect(TestCameraSession(emptySet()))
         try { store.requireCapability(Capability.MOVIE_RECORD, "Movie recording"); fail() }
-        catch (e: app.scai.core.camera.UnsupportedByCameraException) { assertTrue(e.message!!.startsWith("Movie recording is not available")) }
+        catch (e: app.scai.core.camera.UnsupportedByCameraException) { assertEquals("The camera does not offer this on the current connection.", e.message) }
     }
 
     // ---------------------------------------------------------------- controls

@@ -76,7 +76,7 @@ class VideoProtocolTest {
         val s = sim()
         val cam = connect(s)
         s.cameraRec(true) // before SCAI knows what the values mean
-        runBlocking { withTimeout(5000) { while (messages.none { it.contains("recording state changed") }) kotlinx.coroutines.delay(20) } }
+        runBlocking { withTimeout(5000) { while (messages.none { it.startsWith("Recording was started or stopped on the camera") }) kotlinx.coroutines.delay(20) } }
         assertFalse("no guessing", cam.status.value.recording)
         s.cameraRec(false)
         // One start/stop from SCAI teaches the meaning…
@@ -140,7 +140,7 @@ class VideoProtocolTest {
         val c = controls(connect(s))
         val m = c.v(PhotoSetting.EXPOSURE_MODE)
         assertEquals("Movie M", m.prop.valueLabel)
-        assertEquals(listOf("Still", "Movie", "S&Q (slow & quick)"), m.groups.map { it.title })
+        assertEquals(listOf("Still", "Movie", "S&Q (slow and quick)"), m.groups.map { it.title })
         assertTrue(m.notOffered.isEmpty())
         runBlocking { withTimeout(8000) { c.select(m, m.prop.options.first { it.tag == ValueTag.EXPO_SQ_A }.key)!!.join() } }
         assertEquals(0x8085L, s.setCalls.last { it.first == SonyCode.ExposureProgram }.second)
@@ -165,7 +165,7 @@ class VideoProtocolTest {
         val c = controls(connect(s))
         val fmt = c.v(PhotoSetting.MOVIE_FORMAT)
         assertEquals(listOf("Code 0x0", "Code 0x1", "Code 0x2"), fmt.prop.options.map { it.label })
-        assertTrue(fmt.note!!.contains("Sony does not document"))
+        assertTrue(fmt.note!!.contains("Sony does not publish their names"))
         runBlocking { withTimeout(8000) { c.select(fmt, fmt.prop.options[2].key)!!.join() } }
         assertEquals(0x02L, s.setCalls.last { it.first == SonyCode.FileFormatMovie }.second)
         val rs = c.v(PhotoSetting.MOVIE_RECORDING)
@@ -183,7 +183,7 @@ class VideoProtocolTest {
         val c = controls(connect(s))
         val rs = c.v(PhotoSetting.MOVIE_RECORDING)
         assertEquals(Availability.READ_ONLY, rs.availability)
-        assertTrue(rs.note!!.contains("remotely"))
+        assertTrue(rs.note!!.contains("cannot be changed from the phone"))
         assertEquals(null, c.select(rs, rs.prop.options.last().key))
         assertFalse(s.setCalls.any { it.first == SonyCode.RecordingSettingMovie })
     }

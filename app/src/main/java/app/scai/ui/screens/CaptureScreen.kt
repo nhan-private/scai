@@ -118,6 +118,7 @@ import app.scai.ui.icons.GlassIcon
 import app.scai.ui.icons.Glyph
 import app.scai.ui.icons.ScaiIcon
 import app.scai.ui.fileSize
+import app.scai.ui.cameraValue
 import app.scai.ui.t
 import app.scai.ui.theme.Appearance
 import app.scai.ui.theme.DarkPalette
@@ -254,7 +255,7 @@ private fun CaptureCard(vm: AppViewModel, video: Boolean, setVideo: (Boolean) ->
         val quick = QUICK_SETTINGS.mapNotNull { (id, icon) -> props.firstOrNull { it.id == id }?.let { it to icon } }
         if (quick.isNotEmpty()) FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             quick.forEach { (p, icon) ->
-                val text = "${t(p.label)}: ${p.valueLabel}"
+                val text = "${t(p.label)}: ${cameraValue(p.valueLabel)}"
                 if (p.writable && p.options.isNotEmpty()) GlassChip(text, false, { picker = p.id }, icon = icon) else StatusPill(text, ScaiColors.TextSecondary, icon = Glyph.Lock)
             }
         }
@@ -271,7 +272,7 @@ private fun CaptureCard(vm: AppViewModel, video: Boolean, setVideo: (Boolean) ->
         if (c != null) GlassDialog({ picker = null }, padding = 18.dp, gap = 12.dp, scroll = false) {
             AdjustmentContent(c, c.code in pending, feedback[c.code], PhotoControlActions(step = vm::stepControl, select = vm::selectControl, auto = vm::setControlAuto), onClose = { picker = null })
         } else props.firstOrNull { it.id == id }?.let { p ->
-            OptionPicker(t(p.label), p.options.map { it.key to it.label }, p.currentKey, { k -> vm.setProperty(p, k); picker = null }, { picker = null })
+            OptionPicker(t(p.label), p.options.map { it.key to cameraValue(it.label) }, p.currentKey, { k -> vm.setProperty(p, k); picker = null }, { picker = null })
         }
     }
 }
@@ -304,7 +305,7 @@ internal fun ShutterButton(video: Boolean, recording: Boolean, busy: Boolean, en
     LaunchedEffect(busy, reduce) { if (busy && !reduce) while (true) { turn.snapTo(0f); turn.animateTo(360f, tween(900, easing = androidx.compose.animation.core.LinearEasing)) } }
     val scope = rememberCoroutineScope()
     fun pulse() { if (!reduce) scope.launch { ripple.snapTo(0f); ripple.animateTo(1f, tween(420)) } }
-    val label = t(if (!video) "Shutter" else if (recording) "Stop recording" else "Start recording")
+    val label = t(if (!video) "Shutter button" else if (recording) "Stop recording" else "Start recording")
     Box(
         Modifier.size(buttonSize).graphicsLayer { alpha = if (enabled) 1f else .38f }
             .semantics(mergeDescendants = true) { contentDescription = label; role = Role.Button; if (enabled) onClick { doTap(); true } else disabled() }

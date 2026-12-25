@@ -20,10 +20,10 @@ class LogFalseColorTest {
 
     @Test fun slog3MidGreyAndPlusOneStopLandInTheirZones() {
         val t = FalseColorTool.tableFor(InputProfile.SLog3)
-        assertEquals(colourOf("Mid grey (18 %)", InputProfile.SLog3), t[slog3Code(0.18)])
+        assertEquals(colourOf("Mid grey (18%)", InputProfile.SLog3), t[slog3Code(0.18)])
         assertEquals(colourOf("+1 stop", InputProfile.SLog3), t[slog3Code(0.36)])
         // Half a stop away from either is not coloured.
-        val green = colourOf("Mid grey (18 %)", InputProfile.SLog3); val pink = colourOf("+1 stop", InputProfile.SLog3)
+        val green = colourOf("Mid grey (18%)", InputProfile.SLog3); val pink = colourOf("+1 stop", InputProfile.SLog3)
         assertTrue(t[slog3Code(0.18 * 1.414)] != green && t[slog3Code(0.18 * 1.414)] != pink)
         assertTrue(t[slog3Code(0.18 / 1.414)] != green)
     }
@@ -41,6 +41,6 @@ class LogFalseColorTest {
         assertEquals(colourOf("Signal clipped", InputProfile.SLog3), t[255])
         assertEquals(FalseColorTool.bands, FalseColorTool.bandsFor(InputProfile.Rec709))
         for (l in 0..255) assertEquals(FalseColorTool.color(l), FalseColorTool.tableFor(InputProfile.Rec709)[l])
-        assertTrue(FalseColorTool.bandsFor(InputProfile.Hlg).any { it.label == "Mid grey (18 %)" })
+        assertTrue(FalseColorTool.bandsFor(InputProfile.Hlg).any { it.label == "Mid grey (18%)" })
     }
 }

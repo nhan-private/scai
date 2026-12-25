@@ -93,9 +93,9 @@ class VideoControlsUiTest {
         compose.onRoot().captureRoboImage("build/screenshots/step5_video_controls.png")
         compose.onNode(hasText("Confirmed by the camera")).assertExists()
         compose.onAllNodes(hasText("Movie M")).onFirst().assertExists() // current value + selected chip
-        compose.onNode(hasText("S&Q (slow & quick)")).assertExists()
-        compose.onAllNodes(hasText("Shown as the camera's codes", substring = true)).onFirst().assertExists()
-        compose.onNode(hasText("use the camera's menu", substring = true)).assertExists()
+        compose.onNode(hasText("S&Q (slow and quick)")).assertExists()
+        compose.onAllNodes(hasText("These are the camera's own codes", substring = true)).onFirst().assertExists()
+        compose.onNode(hasText("Use the menu on the camera.", substring = true)).assertExists()
         compose.onNode(hasContentDescription("Stop recording")).performClick()
         compose.waitForIdle()
         assertEquals(1, recPressed)

@@ -58,7 +58,7 @@ class ConnectionStabilityTest {
     @Test fun cameraNotListeningIsReportedAsRemoteShootingOff() {
         val port = ServerSocket(0).use { it.localPort } // a port nobody listens on
         try { PtpIpTransport.connect("127.0.0.1", guid, "SCAI test", port = port, timeoutMs = 2000); fail() } catch (e: ConnectException) {
-            assertTrue(ConnectionPolicy.diagnose(ConnectionKind.WIFI_PTP_IP, e).title.contains("not active"))
+            assertTrue(ConnectionPolicy.diagnose(ConnectionKind.WIFI_PTP_IP, e).title.contains("Remote shooting is off"))
         }
     }
 
@@ -69,7 +69,7 @@ class ConnectionStabilityTest {
             Thread.sleep(300)
             sim.dropLink()
             val ev = runBlocking { withTimeout(15_000) { lost.await() } } as SessionEvent.Disconnected
-            assertTrue(ev.reason.startsWith("Lost connection"))
+            assertTrue(ev.reason.startsWith("Lost contact"))
             assertTrue(cam.status.value.lastError != null)
             runBlocking { cam.close() }
         }

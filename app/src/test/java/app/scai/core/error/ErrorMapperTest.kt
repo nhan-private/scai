@@ -51,6 +51,17 @@ class ErrorMapperTest {
         assertFalse(ErrorMapper.map(UnsupportedByCameraException("x")).retryable)
     }
 
+    /** People read SCAI's own sentences; the technical text of an exception only goes to the log. */
+    @Test fun technicalTextsStayOutOfTheMessage() {
+        val raw = "write failed: EIO (I/O error)"
+        val e = ErrorMapper.map(IOException(raw), "Library", ErrorMapper.FILE)
+        assertEquals(ErrorMapper.FILE, e.message)
+        assertTrue(e.detail.orEmpty().contains(raw))
+        assertEquals(ErrorMapper.PHONE_FULL, ErrorMapper.map(IOException("write failed: ENOSPC (No space left on device)")).message)
+        assertEquals(ErrorMapper.UNEXPECTED, ErrorMapper.map(IllegalArgumentException("index 7 out of bounds")).message)
+        assertEquals("The file is protected.", ErrorMapper.map(UserFacingException("The file is protected.")).message)
+    }
+
     @Test fun reporterPublishesButIgnoresCancellation() = runBlocking {
         val r = ErrorReporter()
         assertNull(r.report(CancellationException("stop")))

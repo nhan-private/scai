@@ -88,7 +88,7 @@ class PhotoControlsTest {
             o("7", ValueTag.DRIVE_BRACKET_DRO), o("0x9999"))
         val g = build(prop(PropId.DRIVE_MODE, "1", opts)).of(PhotoSetting.DRIVE_MODE).groups
         assertEquals(listOf("Single shooting", "Continuous shooting", "Self-timer", "Exposure bracketing",
-            "White balance bracketing", "DRO bracketing", "Other modes reported by the camera"), g.map { it.title })
+            "White balance bracketing", "DRO bracketing", "Other modes on this camera"), g.map { it.title })
         assertEquals(2, g[1].options.size)
         assertEquals(8, g.sumOf { it.options.size }) // nothing dropped, nothing added
     }

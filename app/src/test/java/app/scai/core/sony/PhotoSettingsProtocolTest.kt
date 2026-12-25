@@ -193,7 +193,7 @@ class PhotoSettingsProtocolTest {
         start()
         val d = c(PhotoSetting.DRIVE_MODE)
         assertEquals(listOf("Single shooting", "Continuous shooting", "Self-timer", "Exposure bracketing",
-            "White balance bracketing", "DRO bracketing", "Other modes reported by the camera"), d.groups.map { it.title })
+            "White balance bracketing", "DRO bracketing", "Other modes on this camera"), d.groups.map { it.title })
         assertEquals("0x9999", d.groups.last().options.single().label) // unknown value kept, shown raw
         run(controls.select(d, d.prop.options.first { it.tag == ValueTag.DRIVE_BRACKET_EXPOSURE }.key))
         assertEquals(0x8337L, lastSet(SonyCode.DriveMode))

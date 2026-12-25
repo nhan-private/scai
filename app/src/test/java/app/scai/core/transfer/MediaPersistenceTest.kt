@@ -131,7 +131,7 @@ class MediaPersistenceTest {
         val skipped = send(tm, "DSC01001.JPG", SimulatedSonyCamera.fakeJpeg(30_000))
         assertEquals(TransferState.SKIPPED, skipped.state)
         assertFalse(File(writer.privateDir, "DSC01001.JPG").exists())
-        assertTrue("the user is told", waitFor(2000) { notices.any { it.contains("not transferred") } })
+        assertTrue("the user is told", waitFor(2000) { notices.any { it.contains("Saving right after shooting is off") } })
         val kept = send(tm, "DSC01002.JPG", SimulatedSonyCamera.fakeJpeg(30_001), onlyCopy = true)
         assertEquals(TransferState.SAVED, kept.state)
     }
@@ -152,7 +152,7 @@ class MediaPersistenceTest {
         val jpeg = SimulatedSonyCamera.fakeJpeg(50_000)
         val r = send(tm, "DSC01100.JPG", jpeg)
         assertEquals(r.error, TransferState.SAVED, r.state)
-        assertTrue(r.error!!.contains("destination failed"))
+        assertTrue(r.error!!.contains("the file was kept in SCAI"))
         assertArrayEquals(jpeg, File(writer.privateDir, "DSC01100.JPG").readBytes())
     }
 

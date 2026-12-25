@@ -293,7 +293,7 @@ class LocalMediaRepository(
         fun f(l: String, v: String) { rows += MetaRow(l, v, MetaSource.FILE) }
         a("File", m.name)
         a("Format", MediaFormat.of(m.name, m.mime).label + (m.mime.takeIf { it.isNotBlank() }?.let { " ($it)" } ?: ""))
-        a("Size", formatBytes(m.size, locale))
+        a("File size", formatBytes(m.size, locale))
         when (m.location) {
             MediaLocation.PRIVATE -> a("Saved in", "Only in SCAI")
             MediaLocation.GALLERY -> a("Saved in", "Gallery · ${m.folder}")
@@ -345,7 +345,7 @@ class LocalMediaRepository(
                     add("Camera", ExifInterface.TAG_MODEL)
                     add("Lens", ExifInterface.TAG_LENS_MODEL)
                     add("Captured", ExifInterface.TAG_DATETIME_ORIGINAL) { v -> exifDate(v)?.let(dates::format) ?: v }
-                    add("Shutter", ExifInterface.TAG_EXPOSURE_TIME) { v -> v.toDoubleOrNull()?.let { if (it < 1) "1/${Math.round(1 / it)}" else "${it}s" } ?: v }
+                    add("Shutter speed", ExifInterface.TAG_EXPOSURE_TIME) { v -> v.toDoubleOrNull()?.let { if (it < 1) "1/${Math.round(1 / it)}" else "${it}s" } ?: v }
                     add("Aperture", ExifInterface.TAG_F_NUMBER) { "f/$it" }
                     add("ISO", ExifInterface.TAG_PHOTOGRAPHIC_SENSITIVITY)
                     add("Exposure compensation", ExifInterface.TAG_EXPOSURE_BIAS_VALUE) { v -> exposureBias(v) }

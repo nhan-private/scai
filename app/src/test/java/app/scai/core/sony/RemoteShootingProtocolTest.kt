@@ -138,7 +138,7 @@ class RemoteShootingProtocolTest {
             Thread.sleep(8000)
             val attempts = sim.getObjectCalls.get()
             assertTrue("attempts in 8 s: $attempts (was one every poll)", attempts in 3..5)
-            assertTrue(messages.any { it.contains("could not be downloaded") })
+            assertTrue(messages.any { it.startsWith("A photo has not arrived yet.") })
             assertEquals("the photo stays in the camera buffer", 1, sim.pending.size)
             // Once the camera can deliver again, the photo is transferred.
             sim.failGetObject.set(0)

@@ -2,6 +2,7 @@ package app.scai.core.sony
 
 import app.scai.core.camera.Capability
 import app.scai.core.camera.UnsupportedByCameraException
+import app.scai.core.error.UserFacingException
 import app.scai.core.ptp.PtpIpTransport
 import app.scai.core.ptp.PtpSession
 import kotlinx.coroutines.CoroutineScope
@@ -68,15 +69,15 @@ class CardMediaSimTest {
         cardWith(sim, "DSC00001.JPG")
         sim.deleteKeepsFile = true
         val s = connect(sim)
-        val e = expect<IllegalStateException> { runBlocking { s.deleteMedia(runBlocking { s.listMedia() }.single()) } }
-        assertTrue(e.message, e.message!!.contains("still lists"))
+        val e = expect<UserFacingException> { runBlocking { s.deleteMedia(runBlocking { s.listMedia() }.single()) } }
+        assertTrue(e.message, e.message!!.contains("still on the memory card"))
     }
 
     @Test fun protectedFileIsNotSentForDeletion() = SimulatedSonyCamera(mtp = true, cardDelete = true).use { sim ->
         cardWith(sim, "DSC00001.JPG")
         sim.card.single().protected = true
         val s = connect(sim)
-        val e = expect<IllegalStateException> { runBlocking { s.deleteMedia(runBlocking { s.listMedia() }.single()) } }
+        val e = expect<UserFacingException> { runBlocking { s.deleteMedia(runBlocking { s.listMedia() }.single()) } }
         assertTrue(e.message, e.message!!.contains("protected"))
         assertEquals(0, sim.deleteCalls.get())
         assertEquals(1, sim.card.size)
@@ -90,8 +91,8 @@ class CardMediaSimTest {
         // The card changed behind SCAI's back: another file now has the same handle.
         sim.card.clear()
         sim.card += SimulatedSonyCamera.CardFile(stale.id.toInt(), "DSC09999.JPG", SimulatedSonyCamera.fakeJpeg(30_000))
-        val e = expect<IllegalStateException> { runBlocking { s.deleteMedia(stale) } }
-        assertTrue(e.message, e.message!!.contains("card changed"))
+        val e = expect<UserFacingException> { runBlocking { s.deleteMedia(stale) } }
+        assertTrue(e.message, e.message!!.contains("card has changed"))
         assertEquals(0, sim.deleteCalls.get())
         assertEquals("DSC09999.JPG", sim.card.single().name)
     }

@@ -79,7 +79,7 @@ class ConnectionPolicyTest {
         val streaming = ConnectionPolicy.diagnose(ConnectionKind.USB_PTP_REMOTE, IllegalStateException(ConnectionPolicy.USB_STREAMING_MARKER))
         assertTrue(streaming.title.contains("USB Streaming"))
         val claim = ConnectionPolicy.diagnose(ConnectionKind.USB_PTP_REMOTE, PtpException("Could not claim the camera's USB interface."))
-        assertTrue(claim.message.contains("Another app"))
+        assertTrue(claim.title.contains("Another app"))
         val notRemote = ConnectionPolicy.diagnose(ConnectionKind.USB_PTP_REMOTE, UnsupportedByCameraException("Camera is not in PC Remote mode"))
         assertTrue(notRemote.message.contains("USB Connection Mode"))
         assertTrue(notRemote.message.contains("Remote Shooting"))
@@ -90,11 +90,11 @@ class ConnectionPolicyTest {
     @Test fun wifiFailuresPointToAccessAuthentication() {
         val rejected = ConnectionPolicy.diagnose(ConnectionKind.WIFI_PTP_IP, PtpException("Camera rejected the PTP/IP connection (reason 0x00000001)."))
         assertTrue(rejected.message.contains("Access Authen."))
-        assertTrue(rejected.message.contains("Pairing"))
+        assertTrue(rejected.message.contains("pair once"))
         val refused = ConnectionPolicy.diagnose(ConnectionKind.WIFI_PTP_IP, ConnectException("Connection refused"))
-        assertTrue(refused.message.contains("15740"))
+        assertTrue(refused.title.contains("Remote shooting is off"))
         val unreachable = ConnectionPolicy.diagnose(ConnectionKind.WIFI_PTP_IP, SocketTimeoutException("connect timed out"))
-        assertTrue(unreachable.title.contains("not reachable"))
+        assertTrue(unreachable.title.contains("cannot be reached"))
         assertTrue(ConnectionPolicy.diagnose(ConnectionKind.WIFI_REMOTE_API, Exception("x")).message.contains("FX30"))
     }
 
@@ -115,6 +115,6 @@ class ConnectionPolicyTest {
 
     @Test fun usbModeLabelsUseCameraMenuNames() {
         assertTrue(ConnectionPolicy.modeLabel(UsbCameraMode.PC_REMOTE_OR_MTP).contains("Remote Shooting"))
-        assertTrue(ConnectionPolicy.modeLabel(UsbCameraMode.MASS_STORAGE).contains("MassStorage"))
+        assertTrue(ConnectionPolicy.modeLabel(UsbCameraMode.MASS_STORAGE).contains("Mass Storage"))
     }
 }

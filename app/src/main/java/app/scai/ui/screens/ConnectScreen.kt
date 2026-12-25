@@ -368,14 +368,14 @@ private fun BleSection(vm: AppViewModel, onGuide: () -> Unit) {
         GlassCard(padding = PaddingValues(16.dp), gap = 14.dp) {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly, verticalAlignment = Alignment.CenterVertically) {
                 HoldButton("AF", t("Hold to focus"), { scope.launch { ble.halfPress(true) } }, { scope.launch { ble.halfPress(false) } })
-                GlassIconButton(Glyph.Camera, t("Shutter"), { scope.launch { ble.shutter() } }, size = 64.dp)
+                GlassIconButton(Glyph.Camera, t("Shutter button"), { scope.launch { ble.shutter() } }, size = 64.dp)
                 GlassIconButton(Glyph.Record, t("Record"), { scope.launch { ble.toggleRecord() } }, size = 64.dp, active = st.recording, tone = Tone.Red)
             }
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly, verticalAlignment = Alignment.CenterVertically) {
                 GlassIconButton(Glyph.Back, t("Focus nearer"), { scope.launch { ble.focus(-0x30) } }, size = 46.dp)
                 GlassIconButton(Glyph.Forward, t("Focus farther"), { scope.launch { ble.focus(0x30) } }, size = 46.dp)
-                GlassIconButton(Glyph.ZoomOut, t("Zoom out"), { scope.launch { ble.zoom(false) } }, size = 46.dp)
-                GlassIconButton(Glyph.ZoomIn, t("Zoom in"), { scope.launch { ble.zoom(true) } }, size = 46.dp)
+                GlassIconButton(Glyph.ZoomOut, t("Zoom the lens out"), { scope.launch { ble.zoom(false) } }, size = 46.dp)
+                GlassIconButton(Glyph.ZoomIn, t("Zoom the lens in"), { scope.launch { ble.zoom(true) } }, size = 46.dp)
             }
         }
         st.wifiSsid?.let { name ->

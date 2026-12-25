@@ -182,7 +182,7 @@ class LiveViewPipelineTest {
         controller.acquire()
         waitFor(20_000) { controller.status.value.phase == LiveViewPhase.FAILED }
         assertEquals(LiveViewController.MAX_ATTEMPTS, calls.get())
-        assertTrue(controller.status.value.message!!.contains("not available"))
+        assertEquals(app.scai.core.error.ErrorMapper.PICTURE, controller.status.value.message) // the technical text stays in the log
         controller.retry()
         waitFor { calls.get() > LiveViewController.MAX_ATTEMPTS }
     }

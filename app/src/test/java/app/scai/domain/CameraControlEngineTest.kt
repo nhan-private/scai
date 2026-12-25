@@ -55,7 +55,7 @@ class CameraControlEngineTest {
         val key = iso.options.first { it.key != iso.currentKey }.key
         runBlocking { c.setProperty(iso, key).join() }
         val msg = c.feedback.value["0xD21E"].orEmpty()
-        assertTrue(msg, msg.contains("could not be read back"))
+        assertTrue(msg, msg.contains("not confirmed"))
         assertTrue(c.pending.value.isEmpty())
     }
 
@@ -64,7 +64,7 @@ class CameraControlEngineTest {
         val c = setup(cam)
         // Camera ignores the step: reported as not applied, not silently accepted.
         runBlocking { c.stepProperty(cam.properties.value.first(), +1).join() }
-        assertTrue(c.feedback.value.toString(), c.feedback.value["0xD21E"].orEmpty().contains("kept"))
+        assertTrue(c.feedback.value.toString(), c.feedback.value["0xD21E"].orEmpty().contains("stayed at 400"))
         // Camera applies the step: success clears the message.
         cam.stepsApply = true
         runBlocking { c.stepProperty(cam.properties.value.first(), +1).join() }

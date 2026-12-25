@@ -83,7 +83,7 @@ class TransferManagerTest {
         val jpeg = SimulatedSonyCamera.fakeJpeg(100_000)
         val r = send("DSC00002.JPG", jpeg.copyOf(60_000), expected = 100_000)
         assertEquals(TransferState.FAILED, r.state)
-        assertTrue(r.error!!.contains("Incomplete"))
+        assertTrue(r.error!!.startsWith(TransferManager.INCOMPLETE))
         waitFor { writer.privateDir.listFiles()!!.isEmpty() }
         assertTrue(writer.privateDir.listFiles()!!.isEmpty())
     }

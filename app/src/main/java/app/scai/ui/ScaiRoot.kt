@@ -406,7 +406,7 @@ private fun CaptureConfirmation(vm: AppViewModel) {
                     Text(t("Saved and checked"), style = ScaiType.headline, color = Color.White)
                 }
                 Text("${r.savedName ?: r.name} · ${fileSize(r.bytes)}", style = ScaiType.caption, color = p.ink2, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Text(r.destLabel.orEmpty(), style = ScaiType.caption, color = p.ink3, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(t(r.destLabel.orEmpty()), style = ScaiType.caption, color = p.ink3, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 if (r.reducedPostview) Text(t("Small preview copy. The original is on the memory card."), style = ScaiType.caption, color = p.warn)
             }
         }

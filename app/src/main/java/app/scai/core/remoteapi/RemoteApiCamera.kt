@@ -259,7 +259,7 @@ class RemoteApiCamera(
                 currentTag = remoteTag(type, current),
             )
         }
-        state["shootMode"]?.let { add(PropId.SHOOT_MODE, "shootMode", "Shooting mode", it.optString("currentShootMode"), strings(it.optJSONArray("shootModeCandidates")), "setShootMode") }
+        state["shootMode"]?.let { add(PropId.SHOOT_MODE, "shootMode", "Photo or movie", it.optString("currentShootMode"), strings(it.optJSONArray("shootModeCandidates")), "setShootMode") }
         state["exposureMode"]?.let { add(PropId.EXPOSURE_MODE, "exposureMode", "Exposure mode", it.optString("currentExposureMode"), strings(it.optJSONArray("exposureModeCandidates")), "setExposureMode") }
         state["isoSpeedRate"]?.let { add(PropId.ISO, "isoSpeedRate", "ISO", it.optString("currentIsoSpeedRate"), strings(it.optJSONArray("isoSpeedRateCandidates")), "setIsoSpeedRate") }
         state["shutterSpeed"]?.let { add(PropId.SHUTTER, "shutterSpeed", "Shutter speed", it.optString("currentShutterSpeed"), strings(it.optJSONArray("shutterSpeedCandidates")), "setShutterSpeed") }

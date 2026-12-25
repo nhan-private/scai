@@ -102,7 +102,7 @@ class PhotoControlsUiTest {
         // Values and states as the camera reported them.
         compose.onNode(hasText("ISO AUTO")).assertExists()
         compose.onNode(hasText("Set by the camera in S mode")).assertExists()
-        compose.onNode(hasText("Choose colour-temperature white balance to set Kelvin")).assertExists()
+        compose.onNode(hasText("Set white balance to colour temperature to choose a Kelvin value")).assertExists()
         compose.onNode(hasText("Exposure bracketing")).assertExists()
         compose.onNode(hasText("The camera kept Multi instead of Spot (standard)")).assertExists()
         compose.onNode(hasText("Not offered by this camera: AF-A", substring = true)).assertExists()

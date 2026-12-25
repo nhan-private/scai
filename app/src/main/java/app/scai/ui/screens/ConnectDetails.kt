@@ -229,7 +229,7 @@ private fun ModelLookup(onDismiss: () -> Unit) {
                         }
                     }
                     val expected = if (f.verification == Verification.NOT_VERIFIED) t("Per documents: %s", t(f.support.label)) else ""
-                    val more = listOf(expected, f.via, t(f.note)).filter { it.isNotBlank() && it != "—" }.joinToString(" · ")
+                    val more = listOf(expected, t(f.via), t(f.note)).filter { it.isNotBlank() && it != "—" }.joinToString(" · ")
                     if (more.isNotEmpty()) Text(more, style = ScaiType.caption, color = ScaiColors.TextTertiary)
                 }
             }
@@ -242,7 +242,7 @@ private fun ModelIntro(m: CameraModel) = Column(verticalArrangement = Arrangemen
     Text("${m.code} · ${t(m.family.label)} · ${m.year}", style = ScaiType.caption, color = ScaiColors.TextSecondary)
     Text(t(m.generation.description), style = ScaiType.body, color = ScaiColors.TextSecondary)
     Text(t("Ways to connect: %s", m.connections.map { connName(it) }.joinToString(", ")), style = ScaiType.caption, color = ScaiColors.TextSecondary)
-    m.firmware.forEach { Text(t("Needs camera firmware: %s", it), style = ScaiType.caption, color = ScaiColors.Warn) }
+    m.firmware.forEach { Text(t("Needs camera firmware: %s", t(it)), style = ScaiType.caption, color = ScaiColors.Warn) }
     m.notes.forEach { Text("• " + t(it), style = ScaiType.caption, color = ScaiColors.TextSecondary) }
     UnavailableNote(t("This list comes from Sony's documents and protocol research. SCAI has not been tested with a real camera of this model, so treat it as expected, not confirmed."), icon = Glyph.Info)
 }

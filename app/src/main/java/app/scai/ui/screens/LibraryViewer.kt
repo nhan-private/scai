@@ -101,6 +101,7 @@ import app.scai.ui.fileSize
 import app.scai.ui.glass.GlassKind
 import app.scai.ui.glass.GlassSurface
 import app.scai.ui.icons.Glyph
+import app.scai.ui.cameraValue
 import app.scai.ui.t
 import app.scai.ui.theme.Appearance
 import app.scai.ui.theme.DarkPalette
@@ -202,7 +203,7 @@ private fun DetailsPanel(vm: AppViewModel, m: LocalMedia, onClose: () -> Unit) {
                     items(rows) { row ->
                         Row(Modifier.padding(vertical = 3.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                             Text(t(row.label), style = ScaiType.caption, color = ScaiColors.TextTertiary, modifier = Modifier.width(126.dp))
-                            Text(t(row.value), style = ScaiType.caption, color = ScaiColors.TextPrimary, modifier = Modifier.weight(1f))
+                            Text(cameraValue(row.value), style = ScaiType.caption, color = ScaiColors.TextPrimary, modifier = Modifier.weight(1f))
                         }
                     }
                 }
@@ -238,7 +239,7 @@ private fun ZoomableImage(vm: AppViewModel, m: LocalMedia, turns: Int, lutFile: 
                     }
                 }
             }
-        }.fold({ (b, facts) -> rawNote = I18n.translate(lang, "Simple RAW view (%s). Colours are not calibrated. The file stays as it is.").format(facts); b },
+        }.fold({ (b, facts) -> rawNote = I18n.translate(lang, "Simple RAW view (%s). Colours are not calibrated. The file stays as it is.").format(I18n.translate(lang, facts)); b },
             { e -> rawNote = I18n.translate(lang, "SCAI cannot read this RAW data (%s). You see the preview stored in the file.").format(I18n.translate(lang, (e as? ArwDecoder.Unsupported)?.message ?: "the file is damaged")); null })
     }
     val bmp = rawBmp ?: preview

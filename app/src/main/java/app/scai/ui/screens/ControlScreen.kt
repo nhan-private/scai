@@ -83,6 +83,7 @@ import app.scai.ui.glass.GlassSurface
 import app.scai.ui.glass.touchFeedback
 import app.scai.ui.icons.Glyph
 import app.scai.ui.icons.ScaiIcon
+import app.scai.ui.cameraValue
 import app.scai.ui.t
 import app.scai.ui.theme.Appearance
 import app.scai.ui.theme.DarkPalette
@@ -171,7 +172,7 @@ fun ControlScreen(vm: AppViewModel, bars: PaddingValues, onConnect: () -> Unit) 
         }
     }
     picking?.let { p ->
-        OptionPicker(t(p.label), p.options.map { it.key to it.label }, p.currentKey, onPick = { k -> vm.setProperty(p, k); picking = null }, onDismiss = { picking = null })
+        OptionPicker(t(p.label), p.options.map { it.key to cameraValue(it.label) }, p.currentKey, onPick = { k -> vm.setProperty(p, k); picking = null }, onDismiss = { picking = null })
     }
 }
 
@@ -215,7 +216,8 @@ private fun PropTile(p: CameraProp, onPick: () -> Unit, onStep: (Int) -> Unit) {
     val src = remember { MutableInteractionSource() }
     val tap = haptic()
     val canPick = p.writable && p.options.isNotEmpty()
-    val name = "${t(p.label)}: ${p.valueLabel}"
+    val value = cameraValue(p.valueLabel)
+    val name = "${t(p.label)}: $value"
     GlassSurface(Modifier.fillMaxWidth().touchFeedback(src, Tokens.pressCard, 22.dp), radius = 22.dp, kind = GlassKind.Tile) {
         Column(
             Modifier.fillMaxWidth().clickable(src, null, enabled = canPick, role = Role.Button) { tap(); onPick() }.semantics { contentDescription = name }.heightIn(min = 78.dp).padding(horizontal = 15.dp, vertical = 13.dp),
@@ -225,7 +227,7 @@ private fun PropTile(p: CameraProp, onPick: () -> Unit, onStep: (Int) -> Unit) {
                 Text(t(p.label), style = ScaiType.caption, color = ScaiColors.TextSecondary, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
                 if (!p.writable) ScaiIcon(Glyph.Lock, t("Read-only"), Modifier.size(14.dp), tint = ScaiColors.TextTertiary)
             }
-            RollingValue(p.valueLabel, p.options.indexOfFirst { it.key == p.currentKey }, ScaiType.title, if (p.enabled) ScaiColors.TextPrimary else ScaiColors.TextTertiary)
+            RollingValue(value, p.options.indexOfFirst { it.key == p.currentKey }, ScaiType.title, if (p.enabled) ScaiColors.TextPrimary else ScaiColors.TextTertiary)
             if (p.stepOnly) Row(Modifier.padding(top = 5.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 GlassIconButton(Glyph.Minus, t("Decrease"), { onStep(-1) }, size = 36.dp)
                 GlassIconButton(Glyph.Plus, t("Increase"), { onStep(1) }, size = 36.dp)

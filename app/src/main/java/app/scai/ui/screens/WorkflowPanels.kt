@@ -57,6 +57,7 @@ import app.scai.ui.components.StatusPill
 import app.scai.ui.components.UnavailableNote
 import app.scai.ui.components.stripLayoutOf
 import app.scai.ui.icons.Glyph
+import app.scai.ui.cameraValue
 import app.scai.ui.t
 import app.scai.ui.theme.ScaiColors
 import app.scai.ui.theme.ScaiType
@@ -95,7 +96,7 @@ fun WorkflowCardContent(
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Text(t(if (movie) "Movie mode" else "Photo mode"), style = ScaiType.headline, color = ScaiColors.TextPrimary, modifier = Modifier.weight(1f))
             report.currentMode?.let { m ->
-                StatusPill(t("Camera: %s", m.label), when (report.currentWorkflow) { workflow -> ScaiColors.Good; null -> ScaiColors.TextSecondary; else -> ScaiColors.Warn })
+                StatusPill(t("Camera: %s", cameraValue(m.label)), when (report.currentWorkflow) { workflow -> ScaiColors.Good; null -> ScaiColors.TextSecondary; else -> ScaiColors.Warn })
             }
         }
         if (report.currentWorkflow != null && report.currentWorkflow != workflow) Text(
@@ -108,7 +109,7 @@ fun WorkflowCardContent(
             val busy = modeProp?.code in pending
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 modes.forEach { m ->
-                    GlassChip(m.label, m.key == report.currentMode?.key, { if (modeProp != null && !busy && m.key != modeProp.currentKey) onMode(modeProp, m.key) }, enabled = !locked)
+                    GlassChip(cameraValue(m.label), m.key == report.currentMode?.key, { if (modeProp != null && !busy && m.key != modeProp.currentKey) onMode(modeProp, m.key) }, enabled = !locked)
                 }
             }
             if (modeProp != null && !modeProp.writable) Text(t("The mode is set with the dial on the camera."), style = ScaiType.caption, color = ScaiColors.TextTertiary)
@@ -138,10 +139,10 @@ fun ColourWorkflowCard(vm: AppViewModel) {
 fun ColourWorkflowContent(props: List<CameraProp>, lut: String?, intensity: Float) {
     fun v(id: PropId) = props.firstOrNull { it.id == id }?.valueLabel
     val inCamera = listOfNotNull(
-        v(PropId.WHITE_BALANCE)?.let { t("WB %s", it) },
+        v(PropId.WHITE_BALANCE)?.let { t("WB %s", cameraValue(it)) },
         v(PropId.COLOR_TEMP),
-        v(PropId.PICTURE_PROFILE)?.let { t("Picture profile %s", it) },
-        v(PropId.CREATIVE_LOOK)?.let { t("Look %s", it) },
+        v(PropId.PICTURE_PROFILE)?.let { t("Picture profile %s", cameraValue(it)) },
+        v(PropId.CREATIVE_LOOK)?.let { t("Look %s", cameraValue(it)) },
     )
     GlassCard(padding = PaddingValues(16.dp), gap = 10.dp) {
         Text(t("Colour"), style = ScaiType.headline, color = ScaiColors.TextPrimary)
@@ -267,7 +268,7 @@ private fun ColumnScope.PlanView(plan: PresetPlan, onApply: (ShootingPreset) -> 
         t("Saved from a %1\$s, but a %2\$s is connected. Only values this camera offers are sent.", plan.preset.cameraModel, plan.connectedModel), icon = Glyph.Info)
     plan.blockedReason?.let { UnavailableNote(t(it), icon = Glyph.Warning) }
     plan.items.forEach { i ->
-        PresetLine(t(i.value.label), listOfNotNull(i.currentLabel?.let { t("now %s", it) }, "→ ${i.value.valueLabel}").joinToString("  "), t(planLabel(i.status)), planColor(i.status))
+        PresetLine(t(i.value.label), listOfNotNull(i.currentLabel?.let { t("now %s", cameraValue(it)) }, "→ ${cameraValue(i.value.valueLabel)}").joinToString("  "), t(planLabel(i.status)), planColor(i.status))
     }
     GlassButton(when (plan.toSend) { 0 -> t("Nothing to send"); 1 -> t("Send 1 setting to the camera"); else -> t("Send %d settings to the camera", plan.toSend) },
         { onApply(plan.preset) }, Modifier.fillMaxWidth().padding(top = 4.dp), kind = ButtonKind.Primary, enabled = plan.blockedReason == null && plan.toSend > 0)
@@ -285,7 +286,7 @@ private fun ColumnScope.ResultView(r: PresetResult) {
     Text(title, style = ScaiType.headline, color = if (r.complete) ScaiColors.Good else ScaiColors.Warn)
     r.blockedReason?.let { UnavailableNote(t(it), icon = Glyph.Warning) }
     r.items.forEach { i ->
-        PresetLine("${t(i.value.label)} → ${i.value.valueLabel}", i.detail?.let { t(it) },
+        PresetLine("${t(i.value.label)} → ${cameraValue(i.value.valueLabel)}", i.detail?.let { t(it) },
             t(when (i.status) { ApplyStatus.APPLIED -> "Confirmed"; ApplyStatus.ALREADY -> "Already set"; ApplyStatus.SKIPPED -> "Skipped"; ApplyStatus.FAILED -> "Failed" }),
             when (i.status) { ApplyStatus.APPLIED, ApplyStatus.ALREADY -> ScaiColors.Good; ApplyStatus.SKIPPED -> ScaiColors.TextTertiary; ApplyStatus.FAILED -> ScaiColors.Bad })
     }
@@ -349,8 +350,8 @@ fun WorkflowSupportContent(report: WorkflowReport, onDismiss: () -> Unit) = Glas
     SheetHeader(t("What this camera supports"), onDismiss)
     Text(t("Based on what the camera reports in this mode and on this connection. Not yet verified on a real camera."), style = ScaiType.caption, color = ScaiColors.TextSecondary)
     Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        Text(t("Photo modes: %s", report.photoModes.joinToString { it.label }.ifEmpty { t("none reported") }), style = ScaiType.body, color = ScaiColors.TextPrimary)
-        Text(t("Movie modes: %s", report.videoModes.joinToString { it.label }.ifEmpty { t("none reported") }), style = ScaiType.body, color = ScaiColors.TextPrimary)
+        Text(t("Photo modes: %s", report.photoModes.map { cameraValue(it.label) }.joinToString().ifEmpty { t("none reported") }), style = ScaiType.body, color = ScaiColors.TextPrimary)
+        Text(t("Movie modes: %s", report.videoModes.map { cameraValue(it.label) }.joinToString().ifEmpty { t("none reported") }), style = ScaiType.body, color = ScaiColors.TextPrimary)
         (report.cinema + report.extras).forEach { i ->
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 Column(Modifier.weight(1f)) {

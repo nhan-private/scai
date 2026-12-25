@@ -96,29 +96,29 @@ class Phase11WorkflowTest {
         val r = WorkflowSupport.evaluate(emptyList(), emptySet())
         assertTrue(r.photoModes.isEmpty() && r.videoModes.isEmpty())
         assertNull(r.currentWorkflow)
-        val sq = r.cinema.first { it.name == "Slow & Quick Motion" }
+        val sq = r.cinema.first { it.name == "Slow and quick motion (S&Q)" }
         assertEquals(SupportLevel.UNSUPPORTED, sq.level)
-        assertEquals(SupportLevel.UNSUPPORTED, r.cinema.first { it.name == "Start / stop recording" }.level)
+        assertEquals(SupportLevel.UNSUPPORTED, r.cinema.first { it.name == "Start and stop recording" }.level)
     }
 
     @Test fun cinemaFeaturesAreNeverClaimedWithoutAKnownCommand() {
         val r = WorkflowSupport.evaluate(listOf(modeProp(), pp(), movieQuality()), setOf(Capability.PROPERTY_CONTROL, Capability.MOVIE_RECORD))
         val by = r.cinema.associateBy { it.name }
-        for (n in listOf("S-Log2 / S-Log3 / S-Cinetone / HLG", "Gamma / colour mode", "Cine EI", "Cine EI Quick", "Base ISO", "Project frame rate")) {
+        for (n in listOf("S-Log2, S-Log3, S-Cinetone, HLG", "Gamma and colour mode", "Cine EI", "Cine EI Quick", "Base ISO", "Project frame rate")) {
             assertEquals(n, SupportLevel.UNSUPPORTED, by.getValue(n).level)
         }
         // Raw-code picture profile and record setting: selectable, so Partial, never Full.
         assertEquals(SupportLevel.PARTIAL, by.getValue("Picture Profile").level)
-        assertEquals(SupportLevel.PARTIAL, by.getValue("Recording frame rate / resolution / bitrate").level)
-        assertEquals(SupportLevel.PARTIAL, by.getValue("Slow & Quick Motion").level)
-        assertEquals(SupportLevel.FULL, by.getValue("Start / stop recording").level)
+        assertEquals(SupportLevel.PARTIAL, by.getValue("Frame rate, resolution, bitrate").level)
+        assertEquals(SupportLevel.PARTIAL, by.getValue("Slow and quick motion (S&Q)").level)
+        assertEquals(SupportLevel.FULL, by.getValue("Start and stop recording").level)
         assertEquals(SupportLevel.UNSUPPORTED, r.extras.first { it.name == "Exposure lock (AEL)" }.level)
         assertTrue((r.cinema + r.extras).none { it.hardwareVerified })
     }
 
     @Test fun dialOnlyModeIsPartialAndDiagnosticsSayNotVerified() {
         val r = WorkflowSupport.evaluate(listOf(modeProp(writable = false)), emptySet())
-        assertEquals(SupportLevel.PARTIAL, r.extras.first { it.name == "Photo / video mode switch" }.level)
+        assertEquals(SupportLevel.PARTIAL, r.extras.first { it.name == "Switch between photo and movie" }.level)
         val text = WorkflowSupport.report(listOf(modeProp()), emptySet())
         assertTrue(text, text.contains("NOT VERIFIED") && text.contains("video modes offered: Movie P"))
     }
@@ -232,7 +232,7 @@ class Phase11WorkflowTest {
             val first = async { c.apply(saved) }
             delay(40)
             val second = c.apply(saved)
-            assertEquals("Another preset is being applied", second.blockedReason)
+            assertEquals("Another preset is still being applied.", second.blockedReason)
             assertTrue(first.await().complete)
         }
         assertEquals(2, cam.calls.count { it.startsWith("set ") })

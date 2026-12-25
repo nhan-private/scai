@@ -81,8 +81,8 @@ class VideoController(
                     ScaiLog.w(TAG, "Connection lost while recording")
                 }
                 _state.value = prev.copy(phase = RecPhase.CONNECTION_LOST, confirmed = false,
-                    issue = "Connection lost while recording. The camera usually keeps recording to its memory card; check it. " +
-                        if (st.link is LinkState.Reconnecting) "Reconnecting…" else "Reconnect to continue.")
+                    issue = "Connection lost while recording. The camera usually keeps recording to its memory card; check it." +
+                        if (st.link is LinkState.Reconnecting) " Reconnecting…" else " Reconnect to continue.")
             } else if (lost == null) _state.value = RecordingState()
             return
         }

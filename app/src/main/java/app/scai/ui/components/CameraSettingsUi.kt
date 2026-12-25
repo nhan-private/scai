@@ -64,6 +64,7 @@ import app.scai.ui.glass.GlassSurface
 import app.scai.ui.icons.Glyph
 import app.scai.ui.icons.ScaiIcon
 import app.scai.ui.screens.PhotoControlActions
+import app.scai.ui.cameraValue
 import app.scai.ui.t
 import app.scai.ui.theme.LocalScaiPalette
 import app.scai.ui.theme.LocalScaiUi
@@ -158,7 +159,7 @@ fun ExposureStrip(
     GlassSurface(modifier, radius = 22.dp, kind = GlassKind.Overlay) {
         Row(Modifier.horizontalScroll(rememberScrollState()).padding(5.dp), verticalAlignment = Alignment.CenterVertically) {
             cells.forEach { c ->
-                StripCell(c, stripValue(c, kelvin), if (c.setting == PhotoSetting.WHITE_BALANCE && kelvin != null) valueOrder(kelvin) else valueOrder(c),
+                StripCell(c, cameraValue(stripValue(c, kelvin)), if (c.setting == PhotoSetting.WHITE_BALANCE && kelvin != null) valueOrder(kelvin) else valueOrder(c),
                     c.code in pending, open == c.setting,
                     focusDot = if (c.setting == PhotoSetting.FOCUS_MODE) focus else null) { onOpen(c.setting) }
             }
@@ -216,7 +217,7 @@ fun ColumnScope.AdjustmentContent(c: PhotoControl, busy: Boolean, error: String?
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         Column(Modifier.weight(1f)) {
             ControlTitle(t(panelTitle(c.setting)), c.availability == Availability.READ_ONLY, busy)
-            RollingValue(displayValue(c), valueOrder(c), ScaiType.display, if (c.adjustable) ScaiColors.TextPrimary else ScaiColors.TextTertiary)
+            RollingValue(cameraValue(displayValue(c)), valueOrder(c), ScaiType.display, if (c.adjustable) ScaiColors.TextPrimary else ScaiColors.TextTertiary)
         }
         if (c.autoOption != null && c.setting.kind == ControlKind.SCALE) GlassChip(t("Auto"), c.isAuto, { actions.auto(c, !c.isAuto) })
         GlassIconButton(Glyph.Close, t("Close"), onClose, size = 36.dp)
@@ -229,7 +230,7 @@ fun ColumnScope.AdjustmentContent(c: PhotoControl, busy: Boolean, error: String?
     }
     // White balance: Kelvin is part of the same decision, so it is adjustable here too.
     if (c.setting == PhotoSetting.WHITE_BALANCE && kelvin != null && kelvin.adjustable && kelvin.scale.isNotEmpty()) {
-        Text(t("Colour temperature") + " · " + kelvin.prop.valueLabel, style = ScaiType.caption, color = ScaiColors.TextSecondary)
+        Text(t("Colour temperature") + " · " + cameraValue(kelvin.prop.valueLabel), style = ScaiType.caption, color = ScaiColors.TextSecondary)
         ValueRuler(kelvin, busy, actions)
     }
     ControlNotes(c, error)
@@ -249,7 +250,7 @@ fun ChoiceChips(c: PhotoControl, busy: Boolean, actions: PhotoControlActions) = 
     c.groups.forEach { g ->
         if (g.title.isNotEmpty() && c.groups.size > 1) Text(t(g.title), style = ScaiType.caption, color = ScaiColors.TextTertiary)
         FlowRow(horizontalArrangement = Arrangement.spacedBy(7.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
-            g.options.forEach { o -> GlassChip(o.label, o.key == c.prop.currentKey, { if (!busy) actions.select(c, o.key) }) }
+            g.options.forEach { o -> GlassChip(cameraValue(o.label), o.key == c.prop.currentKey, { if (!busy) actions.select(c, o.key) }) }
         }
     }
 }
@@ -264,7 +265,7 @@ fun ControlNotes(c: PhotoControl, error: String?) {
             Text(t(it), style = ScaiType.caption, color = ScaiColors.Bad)
         }
     }
-    if (c.notOffered.isNotEmpty()) Text(t("Not offered by this camera: %s", c.notOffered.map { n -> t(n) }.joinToString(", ")), style = ScaiType.caption, color = ScaiColors.TextTertiary)
+    if (c.notOffered.isNotEmpty()) Text(t("Not offered by this camera: %s", c.notOffered.map { n -> cameraValue(n) }.joinToString(", ")), style = ScaiType.caption, color = ScaiColors.TextTertiary)
 }
 
 /**
@@ -289,7 +290,7 @@ private fun ValueRuler(c: PhotoControl, busy: Boolean, actions: PhotoControlActi
                         .clickable(enabled = !busy && !sel, role = Role.Button) { actions.select(c, o.key) }
                         .semantics { selected = sel },
                     contentAlignment = Alignment.Center,
-                ) { Text(o.label, style = ScaiType.headline, fontSize = 14.5.sp, color = if (sel) p.onAccent else p.ink2, maxLines = 1) }
+                ) { Text(cameraValue(o.label), style = ScaiType.headline, fontSize = 14.5.sp, color = if (sel) p.onAccent else p.ink2, maxLines = 1) }
             }
         }
         GlassIconButton(Glyph.ChevronRight, t("Next value"), { actions.step(c, 1) }, size = 38.dp, enabled = c.canNext && !busy)

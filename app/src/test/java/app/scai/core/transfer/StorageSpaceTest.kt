@@ -70,7 +70,7 @@ class StorageSpaceTest {
         h.complete(0)
         val r = tm.items.value.first { it.name == "DSC00001.JPG" }
         assertEquals(TransferState.FAILED, r.state)
-        assertTrue(r.error, r.error!!.startsWith(TransferManager.NOT_ENOUGH_STORAGE) && r.error!!.contains("camera card"))
+        assertTrue(r.error, r.error!!.startsWith(TransferManager.NOT_ENOUGH_STORAGE) && r.error!!.contains("memory card"))
         assertTrue(writer.privateDir.listFiles()!!.isEmpty())
     }
 

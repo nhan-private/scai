@@ -109,7 +109,7 @@ class MonitoringAccuracyTest {
         val band = { label: String -> FalseColorTool.bands.first { it.label == label }.color }
         assertEquals(band("Crushed black"), at(1))
         assertEquals(band("Near black"), at(6))
-        assertEquals(band("Mid grey (18 %)"), at(41))
+        assertEquals(band("Mid grey (18%)"), at(41))
         assertEquals(band("Skin / +1 stop"), at(55))
         assertEquals(band("Near clip"), at(95))
         assertEquals(band("Clipped"), at(100))
@@ -117,7 +117,7 @@ class MonitoringAccuracyTest {
         val mid = FalseColorTool.color(180)
         assertEquals((mid shr 16) and 0xFF, mid and 0xFF)
         // 18 % grey in Rec.709 (code ≈ 104 = 41 %) is in the 18 % band.
-        assertEquals(band("Mid grey (18 %)"), FalseColorTool.color(TestPatterns.rec709Code(0.18)))
+        assertEquals(band("Mid grey (18%)"), FalseColorTool.color(TestPatterns.rec709Code(0.18)))
         // Bands never overlap.
         FalseColorTool.bands.zipWithNext().forEach { (a, b) -> assertTrue(a.toPercent < b.fromPercent) }
     }

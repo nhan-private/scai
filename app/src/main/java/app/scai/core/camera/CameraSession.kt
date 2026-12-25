@@ -316,7 +316,7 @@ interface CameraSession {
     suspend fun driveFocus(step: Int)
     /** Presses one of the camera's focus-magnifier keys (only with [Capability.FOCUS_MAGNIFY]). */
     suspend fun focusMagnifier(action: MagnifierAction): Unit =
-        throw UnsupportedByCameraException("This camera/connection does not offer focus magnifier control.")
+        throw UnsupportedByCameraException("The camera does not offer this on the current connection.")
 
     suspend fun listMedia(): List<RemoteMediaItem> = emptyList()
     suspend fun thumbnail(item: RemoteMediaItem): ByteArray? = null
@@ -326,7 +326,7 @@ interface CameraSession {
      * returns normally only when the camera no longer lists the file.
      */
     suspend fun deleteMedia(item: RemoteMediaItem): Unit =
-        throw UnsupportedByCameraException("Deleting files on the camera is not supported on this connection.")
+        throw UnsupportedByCameraException("The camera does not offer this on the current connection.")
     /** Streams a card file to [out]; returns bytes written. */
     suspend fun download(item: RemoteMediaItem, out: OutputStream, onProgress: (Long, Long) -> Unit): Long =
         throw UnsupportedOperationException("This connection cannot transfer files from the card")
