@@ -60,6 +60,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -107,6 +108,7 @@ import app.scai.ui.components.PressableBox
 import app.scai.ui.components.RecTally
 import app.scai.ui.components.ScreenTitle
 import app.scai.ui.components.StatusPill
+import app.scai.ui.components.fadeUnderBars
 import app.scai.ui.components.haptic
 import app.scai.ui.components.rise
 import app.scai.ui.components.sides
@@ -165,7 +167,7 @@ fun CaptureScreen(vm: AppViewModel, bars: PaddingValues, onOpenLibrary: () -> Un
             horizontalArrangement = Arrangement.spacedBy(PAGE_GAP),
         ) {
             Preview(vm, Modifier.weight(1.4f).fillMaxHeight().padding(bottom = bars.calculateBottomPadding())) { flash.value }
-            Column(Modifier.weight(1f).fillMaxHeight().verticalScroll(rememberScrollState()).padding(bottom = bars.calculateBottomPadding()), verticalArrangement = Arrangement.spacedBy(PAGE_GAP), content = controls)
+            Column(Modifier.weight(1f).fillMaxHeight().fadeUnderBars(0.dp, bars).verticalScroll(rememberScrollState()).padding(bottom = bars.calculateBottomPadding()), verticalArrangement = Arrangement.spacedBy(PAGE_GAP), content = controls)
         }
     } else Page(bars) {
         ScreenTitle(t("Capture"))
@@ -370,11 +372,13 @@ fun TransferStatusCard(vm: AppViewModel) {
             }
             GlassIconButton(if (ts.paused) Glyph.Play else Glyph.Pause, t(if (ts.paused) "Resume saving" else "Pause saving"), { vm.graph.transfers.setPaused(!ts.paused) }, active = ts.paused, tone = Tone.Orange)
         }
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Counter(t("Saved"), sum.savedThisSession, ScaiColors.Good, Modifier.weight(1f))
-            Counter(t("Copying"), sum.active, ScaiColors.Info, Modifier.weight(1f))
-            Counter(t("Waiting"), sum.queued, ScaiColors.TextPrimary, Modifier.weight(1f))
-            Counter(t("Failed"), sum.failed, if (sum.failed > 0) ScaiColors.Bad else ScaiColors.TextTertiary, Modifier.weight(1f))
+        // Two rows with large text, so that no name is cut short.
+        val inRow = if (LocalDensity.current.fontScale < 1.35f) 4 else 2
+        listOf(
+            Triple("Saved", sum.savedThisSession, ScaiColors.Good), Triple("Copying", sum.active, ScaiColors.Info),
+            Triple("Waiting", sum.queued, ScaiColors.TextPrimary), Triple("Failed", sum.failed, if (sum.failed > 0) ScaiColors.Bad else ScaiColors.TextTertiary),
+        ).chunked(inRow).forEach { row ->
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) { row.forEach { (name, count, color) -> Counter(t(name), count, color, Modifier.weight(1f)) } }
         }
         AnimatedVisibility(sum.currentName != null) {
             // Keeps the last name while the row folds away.

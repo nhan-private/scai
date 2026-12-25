@@ -103,6 +103,7 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.VisualTransformation
+import androidx.compose.ui.text.style.LineBreak
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextOverflow
@@ -549,9 +550,10 @@ fun EmptyState(icon: Glyph, title: String, body: String, modifier: Modifier = Mo
 ) {
     GlassIcon(icon, tone = tone, size = 72.dp)
     Spacer(Modifier.height(18.dp))
-    Text(title, style = ScaiType.title, color = ScaiColors.TextPrimary, textAlign = TextAlign.Center, modifier = Modifier.semantics { heading() })
+    Text(title, style = ScaiType.title.copy(lineBreak = LineBreak.Heading), color = ScaiColors.TextPrimary, textAlign = TextAlign.Center, modifier = Modifier.semantics { heading() })
     Spacer(Modifier.height(6.dp))
-    Text(body, style = ScaiType.body, color = ScaiColors.TextSecondary, textAlign = TextAlign.Center, modifier = Modifier.widthIn(max = 420.dp))
+    // Heading line breaks: lines of similar length instead of one word left on its own.
+    Text(body, style = ScaiType.body.copy(lineBreak = LineBreak.Heading), color = ScaiColors.TextSecondary, textAlign = TextAlign.Center, modifier = Modifier.widthIn(max = 420.dp))
     Spacer(Modifier.height(18.dp))
     action()
 }

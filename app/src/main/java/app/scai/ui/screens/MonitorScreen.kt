@@ -114,6 +114,7 @@ import app.scai.core.live.MonitorFrame
 import app.scai.core.live.PreviewFit
 import app.scai.core.live.Segment
 import app.scai.core.live.ViewTransform
+import app.scai.domain.ControlKind
 import app.scai.domain.LiveViewController
 import app.scai.domain.LiveViewPhase
 import app.scai.domain.LiveViewStatus
@@ -219,6 +220,13 @@ fun MonitorScreen(vm: AppViewModel, immersive: Boolean, onImmersive: (Boolean) -
             PaddingValues(top = above.toDp(), bottom = below.toDp())
         }
     }
+    // Low windows have no room for a panel and every control at once: what the open panel does not need makes way.
+    val low = with(density) { window.height.toDp() } < (if (portrait) 680.dp else 480.dp) * density.fontScale.coerceAtLeast(1f)
+    /** Tallest tools panel: upright it leaves the top half of the picture in view, because the tools change what is seen there. */
+    val toolsRoom = if (!portrait || controlsTop <= 0f) 440.dp else with(density) {
+        val picture = frameAspect?.takeIf { m.previewLayout == PreviewLayout.Fit }?.let { hostWidth / it } ?: 0f
+        (controlsTop - topBarBottom - 16.dp.toPx() - picture / 2).toDp().coerceIn(240.dp * density.fontScale.coerceIn(1f, 1.4f), 440.dp)
+    }
     fun closePanels(): Boolean { val any = toolsOpen || adjusting != null; toolsOpen = false; adjusting = null; return any }
     var sourceOpen by remember { mutableStateOf(false) }
     /** Screen lock (Phase 09): blocks every touch on the monitor until a long press. Not saved. */
@@ -268,32 +276,40 @@ fun MonitorScreen(vm: AppViewModel, immersive: Boolean, onImmersive: (Boolean) -
                 GlassIconButton(if (immersive) Glyph.FullscreenExit else Glyph.Fullscreen, t(if (immersive) "Leave full screen" else "Full screen"), { onImmersive(!immersive) }, size = 44.dp)
             }
             if (stale && hasImage) LiveViewBanner(live, Modifier.padding(top = 8.dp), onRetry = { vm.retryLiveView() })
-            if (m.scopePosition == ScopePosition.TopStart || m.scopePosition == ScopePosition.TopEnd) Box(Modifier.padding(top = 8.dp)) { ScopesDock(frameState, m, vm) }
+            val adjust = adjusting?.let { a -> controls.firstOrNull { it.setting == a } }
+            val scopesFit = !low || !(toolsOpen || adjust != null)
+            if (scopesFit && (m.scopePosition == ScopePosition.TopStart || m.scopePosition == ScopePosition.TopEnd)) Box(Modifier.padding(top = 8.dp)) { ScopesDock(frameState, m, vm) }
             Spacer(Modifier.weight(1f))
             Column(Modifier.padding(end = if (!portrait && hasCapture) CAPTURE_COLUMN - 12.dp else 0.dp)) {
-                // ---- panels (float over the picture; they never resize the live view)
-                val adjust = adjusting?.let { a -> controls.firstOrNull { it.setting == a } }
-                Panel(adjust != null, TransformOrigin(0.5f, 1f)) {
-                    // Keeps the last setting while the panel folds away.
-                    val shown = remember { mutableStateOf(adjust) }.also { s -> adjust?.let { s.value = it } }.value
-                    shown?.let { c ->
-                        AdjustmentPanel(c, c.code in pending, feedback[c.code],
-                            PhotoControlActions(step = vm::stepControl, select = vm::selectControl, auto = vm::setControlAuto),
-                            onClose = { adjusting = null }, modifier = Modifier.padding(bottom = 8.dp),
-                            kelvin = controls.firstOrNull { it.setting == PhotoSetting.COLOR_TEMP })
+                // ---- panels (float over the picture; they never resize the live view). The controls below are
+                // measured first, so a tall panel gets shorter instead of pushing them off the screen.
+                Box(Modifier.weight(1f, fill = false), contentAlignment = Alignment.BottomStart) {
+                    Panel(adjust != null, TransformOrigin(0.5f, 1f)) {
+                        // Keeps the last setting while the panel folds away.
+                        val shown = remember { mutableStateOf(adjust) }.also { s -> adjust?.let { s.value = it } }.value
+                        shown?.let { c ->
+                            AdjustmentPanel(c, c.code in pending, feedback[c.code],
+                                PhotoControlActions(step = vm::stepControl, select = vm::selectControl, auto = vm::setControlAuto),
+                                onClose = { adjusting = null }, modifier = Modifier.padding(bottom = 8.dp),
+                                kelvin = controls.firstOrNull { it.setting == PhotoSetting.COLOR_TEMP })
+                        }
+                    }
+                    Panel(toolsOpen, TransformOrigin(0f, 1f)) {
+                        Row(Modifier.padding(bottom = 8.dp), verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            ToolsPanel(vm, m, frameState, maxHeight = toolsRoom, onClose = { toolsOpen = false }, Modifier.weight(3f, fill = false))
+                            // Held sideways the scopes move beside the panel, so a change to them is seen at once.
+                            if (low && !portrait) Box(Modifier.weight(2f)) { ScopesDock(frameState, m, vm) }
+                        }
                     }
                 }
-                Panel(toolsOpen, TransformOrigin(0f, 1f)) {
-                    val room = with(density) { window.height.toDp() } - top - bottom - 160.dp
-                    Box(Modifier.padding(bottom = 8.dp)) { ToolsPanel(vm, m, frameState, maxHeight = room.coerceIn(150.dp, 440.dp), onClose = { toolsOpen = false }) }
-                }
                 Column(Modifier.onGloballyPositioned { controlsTop = it.boundsInRoot().top }, verticalArrangement = Arrangement.spacedBy(9.dp)) {
-                    if (m.scopePosition == ScopePosition.BottomStart || m.scopePosition == ScopePosition.BottomEnd) ScopesDock(frameState, m, vm)
+                    if ((m.scopePosition == ScopePosition.BottomStart || m.scopePosition == ScopePosition.BottomEnd) &&
+                        (scopesFit || (!portrait && !toolsOpen && adjust?.setting?.kind == ControlKind.SCALE && density.fontScale < 1.2f))) ScopesDock(frameState, m, vm)
                     // ---- camera exposure / colour / focus strip
-                    if (cameraControls) ExposureStrip(controls, pending, adjusting, status.focus, onOpen = { st -> toolsOpen = false; adjusting = if (adjusting == st) null else st },
+                    if (cameraControls && !(low && toolsOpen)) ExposureStrip(controls, pending, adjusting, status.focus, onOpen = { st -> toolsOpen = false; adjusting = if (adjusting == st) null else st },
                         layout = stripLayoutOf(settings.ui.stripLayout))
                     // ---- tool strip (+ capture controls in portrait)
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    if (portrait || !low || adjust == null) Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                         val scroll = rememberScrollState()
                         Row(Modifier.weight(1f).fadeEnds(scroll).horizontalScroll(scroll), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             val size = if (portrait) 42.dp else 40.dp

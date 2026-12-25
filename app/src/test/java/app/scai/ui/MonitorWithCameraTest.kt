@@ -107,6 +107,48 @@ class MonitorWithCameraTest {
         cell("Aperture: ").performClick(); settle(); shot("step8_panel_aperture_land")
     }
 
+    private fun bounds(description: String) = compose.onAllNodes(hasContentDescription(description)).onFirst().fetchSemanticsNode().boundsInRoot
+    private fun panelTop() = compose.onAllNodes(androidx.compose.ui.test.hasText("Monitoring tools")).onFirst().fetchSemanticsNode().boundsInRoot.top
+
+    /** Upright: the picture (16:9, right under the info bar) is what the tools change, so at least its top half stays visible. */
+    @Test fun toolsPanelLeavesHalfOfThePictureAndEveryControl() {
+        attach()
+        val tools = listOf("Lock the screen", "Shutter button", "ISO: 800"); val before = tools.map { bounds(it) }
+        val bar = bounds("Full screen"); val picture = compose.onRoot().fetchSemanticsNode().size.width * 9f / 16f
+        compose.onAllNodes(hasContentDescription("Monitoring tools")).onFirst().performClick(); settle()
+        for (p in listOf("Exposure", "Scopes", "Guides", "Colour")) {
+            page(p)
+            assertTrue("$p: panel at ${panelTop()}", panelTop() >= bar.bottom + picture / 2)
+            org.junit.Assert.assertEquals("$p: the controls keep their place and size", before, tools.map { bounds(it) })
+        }
+    }
+
+    /** Held sideways there is little height: the panel takes the place of the camera strip, never of the tool buttons. */
+    @Test @Config(qualifiers = "w891dp-h411dp-land-xxhdpi")
+    fun panelsFitInALowWindow() {
+        attach()
+        val before = bounds("Lock the screen")
+        compose.onAllNodes(hasContentDescription("Monitoring tools")).onFirst().performClick(); settle(); page("Scopes")
+        shot("tools_panel_landscape")
+        org.junit.Assert.assertEquals(before, bounds("Lock the screen"))
+        assertTrue("panel below the info bar", panelTop() >= bounds("Full screen").bottom - 1f)
+        compose.onAllNodes(hasContentDescription("Monitoring tools")).onFirst().performClick(); settle()
+        cell("White balance: ").performClick(); settle(); shot("wb_panel_landscape")
+        assertTrue("the strip stays whole", bounds("ISO: 800").height >= 45 * compose.activity.resources.displayMetrics.density)
+    }
+
+    @Test @Config(qualifiers = "w360dp-h640dp-xhdpi")
+    fun panelsFitOnASmallPhone() {
+        attach()
+        val before = bounds("Shutter button")
+        compose.onAllNodes(hasContentDescription("Monitoring tools")).onFirst().performClick(); settle(); page("Colour")
+        shot("tools_panel_small")
+        org.junit.Assert.assertEquals(before.size, bounds("Shutter button").size)
+        compose.onAllNodes(hasContentDescription("Monitoring tools")).onFirst().performClick(); settle()
+        cell("ISO: ").performClick(); settle(); shot("iso_panel_small")
+        org.junit.Assert.assertEquals(before.size, bounds("Shutter button").size)
+    }
+
     @Test fun uiShowsTheAttachedCameraNotAnEarlierOne() {
         attach()
         // Each test attaches a fresh camera at ISO 800; an earlier test changes ISO on its own camera.

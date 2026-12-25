@@ -96,7 +96,7 @@ class PhotoControlsUiTest {
         val list = controls()
         val metering = list.first { it.setting == PhotoSetting.METERING }
         render(list, pending = setOf(list.first { it.setting == PhotoSetting.SHUTTER }.code),
-            feedback = mapOf(metering.code to "The camera kept Multi instead of Spot (standard)"))
+            feedback = mapOf(metering.code to "The camera kept Multi instead of Spot (standard)."))
         compose.waitForIdle()
         compose.onRoot().captureRoboImage("build/screenshots/step4_photo_controls.png")
         // Values and states as the camera reported them.
@@ -104,7 +104,7 @@ class PhotoControlsUiTest {
         compose.onNode(hasText("Set by the camera in S mode")).assertExists()
         compose.onNode(hasText("Set white balance to colour temperature to choose a Kelvin value")).assertExists()
         compose.onNode(hasText("Exposure bracketing")).assertExists()
-        compose.onNode(hasText("The camera kept Multi instead of Spot (standard)")).assertExists()
+        compose.onNode(hasText("The camera kept Multi instead of Spot (standard).")).assertExists()
         compose.onNode(hasText("Not offered by this camera: AF-A", substring = true)).assertExists()
     }
 

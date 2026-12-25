@@ -26,8 +26,8 @@ android {
         minSdk = 29
         targetSdk = 36
         // 0.5.0 = STEPs 1–10 rebuild. "beta": no feature is hardware-verified yet (docs/RELEASE.md).
-        versionCode = 15
-        versionName = "0.6.7-beta" // Phase 05–17.5 engine work (live view, control, transfer, monitoring, library, performance)
+        versionCode = 16
+        versionName = "0.7.0-beta" // Liquid Glass interface, rewritten Vietnamese
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         vectorDrawables.useSupportLibrary = true
     }

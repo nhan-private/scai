@@ -109,6 +109,7 @@ import app.scai.ui.components.ButtonKind
 import app.scai.ui.components.ConfirmDialog
 import app.scai.ui.components.DialogFrame
 import app.scai.ui.components.EmptyState
+import app.scai.ui.components.FocusClearOfBars
 import app.scai.ui.components.GlassButton
 import app.scai.ui.components.GlassChip
 import app.scai.ui.components.GlassDialog
@@ -126,6 +127,7 @@ import app.scai.ui.components.SheetHeader
 import app.scai.ui.components.Spinner
 import app.scai.ui.components.StatusPill
 import app.scai.ui.components.fadeEnds
+import app.scai.ui.components.fadeUnderBars
 import app.scai.ui.components.sides
 import app.scai.ui.components.statusBarHeight
 import app.scai.ui.dateTime
@@ -213,7 +215,7 @@ fun LibraryScreen(vm: AppViewModel, bars: PaddingValues, onConnect: () -> Unit) 
                 GlassSegmented(sections, section, { section = it }, Modifier.fillMaxWidth())
             }
         }
-        AnimatedContent(section, Modifier.padding(top = 10.dp).weight(1f), transitionSpec = { fadeIn(Motion.fade()) togetherWith fadeOut(Motion.press()) }, label = "lib") { s ->
+        AnimatedContent(section, Modifier.padding(top = 10.dp).weight(1f).fadeUnderBars(0.dp, bars), transitionSpec = { fadeIn(Motion.fade()) togetherWith fadeOut(Motion.press()) }, label = "lib") { s ->
             when (s) {
                 0 -> PhoneLibrary(vm, view, { view = it }, bottom)
                 1 -> CameraCard(vm, bottom, onConnect)
@@ -335,53 +337,55 @@ private fun PhoneLibrary(vm: AppViewModel, view: LibraryView, onView: (LibraryVi
     BackHandler(selecting) { selected.clear() }
 
     Box(Modifier.fillMaxSize()) {
-        LazyVerticalGrid(
-            if (view.list) GridCells.Fixed(1) else GridCells.Adaptive(TILE_MIN), Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(start = PAGE_MARGIN, end = PAGE_MARGIN, top = 2.dp, bottom = bottom + if (selecting) 76.dp else 0.dp),
-            horizontalArrangement = Arrangement.spacedBy(TILE_GAP), verticalArrangement = Arrangement.spacedBy(TILE_GAP),
-        ) {
-            item(span = { GridItemSpan(maxLineSpan) }, key = "header") {
-                Column(Modifier.padding(bottom = 2.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Box(Modifier.widthIn(max = 460.dp)) { SearchField(view.query) { onView(view.copy(query = it)) } }
-                    ChipRow { MediaCollection.entries.forEach { c -> GlassChip(t(collectionLabel(c)), view.collection == c, { onView(view.copy(collection = c)) }) } }
-                    if (albums.isNotEmpty()) ChipRow {
-                        GlassChip(t("All albums"), view.album == null, { onView(view.copy(album = null)) }, icon = Glyph.Folder)
-                        albums.forEach { a -> GlassChip("${a.name} · ${a.uris.size}", view.album == a.id, { onView(view.copy(album = if (view.album == a.id) null else a.id)) }) }
-                    }
-                    if (view.filters > 0) StatusPill(if (view.filters == 1) t("1 filter is on") else t("%d filters are on", view.filters), ScaiColors.Accent, icon = Glyph.Filter)
-                    val stats = remember(items) { vm.graph.media.storageStats() }
-                    if (stats.totalBytes > 0 && stats.freeBytes in 0 until StorageReport.LOW_SPACE_BYTES)
-                        StatusPill(t("Only %s left on this phone. Large files may not fit.", fileSize(stats.freeBytes)), ScaiColors.Warn, icon = Glyph.Warning)
-                }
-            }
-            if (loading && items.isEmpty()) item(span = { GridItemSpan(maxLineSpan) }, key = "loading") {
-                Row(Modifier.padding(24.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Spinner(size = 22.dp)
-                    Text(t("Loading your photos and videos…"), style = ScaiType.body, color = ScaiColors.TextSecondary)
-                }
-            }
-            if (ordered.isEmpty() && !loading && computed) item(span = { GridItemSpan(maxLineSpan) }, key = "empty") {
-                if (items.isEmpty()) EmptyState(Glyph.Library, t("No photos or videos yet"), t("Photos you take or copy with SCAI appear here once they are saved and checked."), tone = Tone.Orange) {
-                    if (!view.all) GlassButton(t("Show everything on this phone"), { showAll(true) }, icon = Glyph.Phone)
-                } else EmptyState(Glyph.Search, t("Nothing found"), t("No file fits the search and the filters."), tone = Tone.Neutral) {
-                    GlassButton(t("Show all files"), { onView(view.cleared().copy(collection = MediaCollection.ALL, album = null, query = "")) }, icon = Glyph.Restore)
-                }
-            }
-            sections.forEach { sec ->
-                if (sec.items.isNotEmpty()) item(span = { GridItemSpan(maxLineSpan) }, key = "sec_${sec.title}") {
-                    val title = when { sec.title.isEmpty() -> t(sortLabel(view.sort)); view.grouping == MediaGrouping.TYPE -> t(sec.title); else -> sec.title }
-                    val bytes = remember(sec) { sec.items.sumOf { it.size } }
-                    Row(Modifier.fillMaxWidth().padding(start = 4.dp, end = 4.dp, top = 8.dp, bottom = 2.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                        Text(title, style = ScaiType.headline, color = ScaiColors.TextPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f).semantics { heading() })
-                        Text(t(if (sec.items.size == 1) "%1\$d file · %2\$s" else "%1\$d files · %2\$s", sec.items.size, fileSize(bytes)), style = ScaiType.caption, color = ScaiColors.TextTertiary)
+        FocusClearOfBars(0.dp, bottom) {
+            LazyVerticalGrid(
+                if (view.list) GridCells.Fixed(1) else GridCells.Adaptive(TILE_MIN), Modifier.fillMaxSize(),
+                contentPadding = PaddingValues(start = PAGE_MARGIN, end = PAGE_MARGIN, top = 2.dp, bottom = bottom + if (selecting) 76.dp else 0.dp),
+                horizontalArrangement = Arrangement.spacedBy(TILE_GAP), verticalArrangement = Arrangement.spacedBy(TILE_GAP),
+            ) {
+                item(span = { GridItemSpan(maxLineSpan) }, key = "header") {
+                    Column(Modifier.padding(bottom = 2.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Box(Modifier.widthIn(max = 460.dp)) { SearchField(view.query) { onView(view.copy(query = it)) } }
+                        ChipRow { MediaCollection.entries.forEach { c -> GlassChip(t(collectionLabel(c)), view.collection == c, { onView(view.copy(collection = c)) }) } }
+                        if (albums.isNotEmpty()) ChipRow {
+                            GlassChip(t("All albums"), view.album == null, { onView(view.copy(album = null)) }, icon = Glyph.Folder)
+                            albums.forEach { a -> GlassChip("${a.name} · ${a.uris.size}", view.album == a.id, { onView(view.copy(album = if (view.album == a.id) null else a.id)) }) }
+                        }
+                        if (view.filters > 0) StatusPill(if (view.filters == 1) t("1 filter is on") else t("%d filters are on", view.filters), ScaiColors.Accent, icon = Glyph.Filter)
+                        val stats = remember(items) { vm.graph.media.storageStats() }
+                        if (stats.totalBytes > 0 && stats.freeBytes in 0 until StorageReport.LOW_SPACE_BYTES)
+                            StatusPill(t("Only %s left on this phone. Large files may not fit.", fileSize(stats.freeBytes)), ScaiColors.Warn, icon = Glyph.Warning)
                     }
                 }
-                items(sec.items, key = { it.key }) { m ->
-                    val onClick: () -> Unit = { if (selecting) { if (m.key in selected) selected.remove(m.key) else selected.add(m.key) } else viewerIndex = indexOf[m.key] ?: 0 }
-                    val onLong: () -> Unit = { if (m.key !in selected) selected.add(m.key) }
-                    Box(Modifier.animateItem(fadeInSpec = Motion.fade(), placementSpec = Motion.plain(), fadeOutSpec = Motion.fade())) {
-                        if (view.list) ListRow(vm, m, m.key in favorites, m.key in selected, selecting, onClick, onLong)
-                        else Thumb(vm, m, m.key in favorites, m.key in selected, selecting, onClick, onLong)
+                if (loading && items.isEmpty()) item(span = { GridItemSpan(maxLineSpan) }, key = "loading") {
+                    Row(Modifier.padding(24.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        Spinner(size = 22.dp)
+                        Text(t("Loading your photos and videos…"), style = ScaiType.body, color = ScaiColors.TextSecondary)
+                    }
+                }
+                if (ordered.isEmpty() && !loading && computed) item(span = { GridItemSpan(maxLineSpan) }, key = "empty") {
+                    if (items.isEmpty()) EmptyState(Glyph.Library, t("No photos or videos yet"), t("Photos you take or copy with SCAI appear here once they are saved and checked."), tone = Tone.Orange) {
+                        if (!view.all) GlassButton(t("Show everything on this phone"), { showAll(true) }, icon = Glyph.Phone)
+                    } else EmptyState(Glyph.Search, t("Nothing found"), t("No file fits the search and the filters."), tone = Tone.Neutral) {
+                        GlassButton(t("Show all files"), { onView(view.cleared().copy(collection = MediaCollection.ALL, album = null, query = "")) }, icon = Glyph.Restore)
+                    }
+                }
+                sections.forEach { sec ->
+                    if (sec.items.isNotEmpty()) item(span = { GridItemSpan(maxLineSpan) }, key = "sec_${sec.title}") {
+                        val title = when { sec.title.isEmpty() -> t(sortLabel(view.sort)); view.grouping == MediaGrouping.TYPE -> t(sec.title); else -> sec.title }
+                        val bytes = remember(sec) { sec.items.sumOf { it.size } }
+                        Row(Modifier.fillMaxWidth().padding(start = 4.dp, end = 4.dp, top = 8.dp, bottom = 2.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                            Text(title, style = ScaiType.headline, color = ScaiColors.TextPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f).semantics { heading() })
+                            Text(t(if (sec.items.size == 1) "%1\$d file · %2\$s" else "%1\$d files · %2\$s", sec.items.size, fileSize(bytes)), style = ScaiType.caption, color = ScaiColors.TextTertiary)
+                        }
+                    }
+                    items(sec.items, key = { it.key }) { m ->
+                        val onClick: () -> Unit = { if (selecting) { if (m.key in selected) selected.remove(m.key) else selected.add(m.key) } else viewerIndex = indexOf[m.key] ?: 0 }
+                        val onLong: () -> Unit = { if (m.key !in selected) selected.add(m.key) }
+                        Box(Modifier.animateItem(fadeInSpec = Motion.fade(), placementSpec = Motion.plain(), fadeOutSpec = Motion.fade())) {
+                            if (view.list) ListRow(vm, m, m.key in favorites, m.key in selected, selecting, onClick, onLong)
+                            else Thumb(vm, m, m.key in favorites, m.key in selected, selecting, onClick, onLong)
+                        }
                     }
                 }
             }

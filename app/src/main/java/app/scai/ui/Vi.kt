@@ -202,8 +202,8 @@ internal object Vi {
         "Switch to dark appearance" to "Đổi sang giao diện tối",
         "How to set up the camera" to "Xem cách bật trên máy ảnh",
         // Two-line headings: the second line continues the first.
-        "Connect a Sony camera," to "Nối máy ảnh Sony,",
-        "see the picture right away." to "xem hình ngay.",
+        "Connect your Sony," to "Nối máy ảnh Sony,",
+        "see the live picture." to "xem hình ngay.",
         "Connecting" to "Đang kết nối",
         "to the camera…" to "với máy ảnh…",
         "Connection lost," to "Mất kết nối,",
@@ -247,7 +247,7 @@ internal object Vi {
         "Cameras on USB-C" to "Máy ảnh qua USB-C",
         "Look again" to "Tìm lại",
         "This phone cannot read USB devices, so a camera cannot be connected by cable. Use Wi-Fi." to
-            "Điện thoại này không đọc được thiết bị USB nên không nối máy ảnh bằng cáp được. Bạn dùng Wi-Fi.",
+            "Điện thoại này không đọc được thiết bị USB nên không nối máy ảnh bằng cáp được. Bạn có thể dùng Wi-Fi.",
         "No camera found yet" to "Chưa thấy máy ảnh nào",
         "Plug in a USB-C data cable, then turn the camera on." to "Cắm cáp USB-C truyền được dữ liệu rồi bật máy ảnh.",
         "Allow" to "Cho phép",
@@ -949,7 +949,6 @@ internal object Vi {
         "%d settings" to "%d thông số",
         "Saved from a %1\$s, but a %2\$s is connected. Only values this camera offers are sent." to
             "Bộ này lưu từ %1\$s, còn máy đang kết nối là %2\$s. SCAI chỉ gửi những giá trị máy này có.",
-        "now %s" to "đang là %s",
         "Nothing to send" to "Không có gì để gửi",
         "Send 1 setting to the camera" to "Gửi 1 thông số tới máy ảnh",
         "Send %d settings to the camera" to "Gửi %d thông số tới máy ảnh",

@@ -53,9 +53,9 @@ class Phase13UiTest {
         magnify.performScrollTo()
         compose.onAllNodes(hasText(tr(lang, "The camera enlarges its own picture; each press goes one step further. Not yet verified on a real camera."))).onFirst().performScrollTo(); settle()
         shot("phase13_control_focus_magnifier_$lang")
-        magnify.performScrollTo().performClick(); settle()
-        compose.onAllNodes(hasContentDescription(tr(lang, "Move magnified area left"))).onFirst().performScrollTo().performClick(); settle()
-        compose.onAllNodes(hasText(tr(lang, "Exit"))).onFirst().performScrollTo().performClick(); settle()
+        compose.reach(magnify, lang).performClick(); settle()
+        compose.reach(compose.onAllNodes(hasContentDescription(tr(lang, "Move magnified area left"))).onFirst(), lang).performClick(); settle()
+        compose.reach(compose.onAllNodes(hasText(tr(lang, "Exit"))).onFirst(), lang).performClick(); settle()
         assertTrue(cam.calls.toString(), cam.calls.containsAll(listOf("magnifier STEP", "magnifier LEFT", "magnifier EXIT")))
 
         // A failed settings read: the monitor's quick chips get the out-of-date pill.

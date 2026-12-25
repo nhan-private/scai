@@ -268,7 +268,9 @@ private fun ColumnScope.PlanView(plan: PresetPlan, onApply: (ShootingPreset) -> 
         t("Saved from a %1\$s, but a %2\$s is connected. Only values this camera offers are sent.", plan.preset.cameraModel, plan.connectedModel), icon = Glyph.Info)
     plan.blockedReason?.let { UnavailableNote(t(it), icon = Glyph.Warning) }
     plan.items.forEach { i ->
-        PresetLine(t(i.value.label), listOfNotNull(i.currentLabel?.let { t("now %s", cameraValue(it)) }, "→ ${cameraValue(i.value.valueLabel)}").joinToString("  "), t(planLabel(i.status)), planColor(i.status))
+        val value = cameraValue(i.value.valueLabel)
+        val now = i.currentLabel?.takeIf { i.status != PlanStatus.ALREADY }?.let { cameraValue(it) }
+        PresetLine(t(i.value.label), if (now == null) value else "$now → $value", t(planLabel(i.status)), planColor(i.status))
     }
     GlassButton(when (plan.toSend) { 0 -> t("Nothing to send"); 1 -> t("Send 1 setting to the camera"); else -> t("Send %d settings to the camera", plan.toSend) },
         { onApply(plan.preset) }, Modifier.fillMaxWidth().padding(top = 4.dp), kind = ButtonKind.Primary, enabled = plan.blockedReason == null && plan.toSend > 0)

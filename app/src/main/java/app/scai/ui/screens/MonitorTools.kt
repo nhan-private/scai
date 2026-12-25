@@ -81,12 +81,12 @@ private inline fun <reified T : Enum<T>> next(v: T): T = enumValues<T>().let { i
 
 /** Settings of the monitoring tools in four short pages, floating over the picture they change. */
 @Composable
-internal fun ToolsPanel(vm: AppViewModel, m: MonitorSettings, frameState: State<MonitorFrame?>, maxHeight: Dp, onClose: () -> Unit) {
+internal fun ToolsPanel(vm: AppViewModel, m: MonitorSettings, frameState: State<MonitorFrame?>, maxHeight: Dp, onClose: () -> Unit, modifier: Modifier = Modifier) {
     val luts by vm.graph.luts.luts.collectAsState()
     var page by rememberSaveable { mutableIntStateOf(0) }
     var picker by remember { mutableStateOf<String?>(null) }
     val set: ((MonitorSettings) -> MonitorSettings) -> Unit = { vm.graph.settings.updateMonitor(it) }
-    GlassSurface(Modifier.widthIn(max = 460.dp).fillMaxWidth(), radius = 26.dp, kind = GlassKind.Panel) {
+    GlassSurface(modifier.widthIn(max = 460.dp).fillMaxWidth(), radius = 26.dp, kind = GlassKind.Panel) {
         Column(Modifier.heightIn(max = maxHeight).padding(top = 12.dp)) {
             SheetHeader(t("Monitoring tools"), onClose, Modifier.padding(start = 18.dp, end = 12.dp))
             GlassSegmented(listOf(t("Exposure"), t("Scopes"), t("Guides"), t("Colour")), page, { page = it }, Modifier.padding(start = 14.dp, end = 14.dp, top = 10.dp, bottom = 4.dp))

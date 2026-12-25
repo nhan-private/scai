@@ -91,7 +91,11 @@ fun RollingValue(text: String, order: Int, style: TextStyle, color: Color, modif
         contentKey = { it.first },
         label = "rolling",
         modifier = modifier,
-    ) { (t, _) -> Text(t, style = style, color = color, maxLines = 1, overflow = TextOverflow.Ellipsis) }
+    ) { (t, _) ->
+        // Figures of equal width also widen the hyphen: "AF-C" and other words are set normally.
+        val words = t.none { it.isDigit() }
+        Text(t, style = if (words) style.copy(fontFeatureSettings = null) else style, color = color, maxLines = 1, overflow = TextOverflow.Ellipsis)
+    }
 }
 
 /** Position of the control's current value in the camera's own list (direction for [RollingValue]). */
@@ -157,7 +161,8 @@ fun ExposureStrip(
     if (cells.isEmpty()) return
     val kelvin = controls.firstOrNull { it.setting == PhotoSetting.COLOR_TEMP }
     GlassSurface(modifier, radius = 22.dp, kind = GlassKind.Overlay) {
-        Row(Modifier.horizontalScroll(rememberScrollState()).padding(5.dp), verticalAlignment = Alignment.CenterVertically) {
+        val scroll = rememberScrollState()
+        Row(Modifier.fadeEnds(scroll).horizontalScroll(scroll).padding(5.dp), verticalAlignment = Alignment.CenterVertically) {
             cells.forEach { c ->
                 StripCell(c, cameraValue(stripValue(c, kelvin)), if (c.setting == PhotoSetting.WHITE_BALANCE && kelvin != null) valueOrder(kelvin) else valueOrder(c),
                     c.code in pending, open == c.setting,
@@ -204,7 +209,7 @@ fun AdjustmentPanel(
     c: PhotoControl, busy: Boolean, error: String?, actions: PhotoControlActions, onClose: () -> Unit,
     modifier: Modifier = Modifier, kelvin: PhotoControl? = null,
 ) = GlassSurface(modifier.widthIn(max = 620.dp).fillMaxWidth(), radius = 26.dp, kind = GlassKind.Panel) {
-    Column(Modifier.padding(start = 16.dp, end = 14.dp, top = 12.dp, bottom = 14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) { AdjustmentContent(c, busy, error, actions, onClose, kelvin) }
+    Column(Modifier.verticalScroll(rememberScrollState()).padding(start = 16.dp, end = 14.dp, top = 12.dp, bottom = 14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) { AdjustmentContent(c, busy, error, actions, onClose, kelvin) }
 }
 
 /**

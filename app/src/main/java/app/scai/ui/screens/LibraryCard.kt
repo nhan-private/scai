@@ -56,6 +56,7 @@ import app.scai.ui.AppViewModel
 import app.scai.ui.components.ButtonKind
 import app.scai.ui.components.DialogTitle
 import app.scai.ui.components.EmptyState
+import app.scai.ui.components.FocusClearOfBars
 import app.scai.ui.components.GlassButton
 import app.scai.ui.components.GlassChip
 import app.scai.ui.components.GlassDialog
@@ -112,35 +113,37 @@ internal fun CameraCard(vm: AppViewModel, bottom: Dp, onConnect: () -> Unit) {
     val selecting = selected.isNotEmpty()
     BackHandler(selecting) { selected.clear() }
     Box(Modifier.fillMaxSize()) {
-        LazyVerticalGrid(GridCells.Adaptive(TILE_MIN), Modifier.fillMaxSize(), contentPadding = PaddingValues(start = PAGE_MARGIN, end = PAGE_MARGIN, top = 2.dp, bottom = bottom + if (selecting) 76.dp else 0.dp),
-            horizontalArrangement = Arrangement.spacedBy(TILE_GAP), verticalArrangement = Arrangement.spacedBy(TILE_GAP)) {
-            item(span = { GridItemSpan(maxLineSpan) }, key = "header") {
-                Column(Modifier.padding(bottom = 4.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    SearchField(query) { query = it }
-                    ChipRow {
-                        GlassChip(t(sortLabel(sort)), false, { sortPicker = true }, icon = Glyph.Sort)
-                        MediaQuery.cardCollections.forEach { c -> GlassChip(t(collectionLabel(c)), collection == c, { collection = c }) }
-                    }
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        if (loading) Spinner()
-                        Text(when {
-                            loading -> t("Reading the memory card…")
-                            visible.size == items.size -> if (items.size == 1) t("1 file on the card") else t("%d files on the card", items.size)
-                            else -> t("%1\$d of %2\$d files on the card", visible.size, items.size)
-                        }, style = ScaiType.caption, color = ScaiColors.TextSecondary, modifier = Modifier.weight(1f))
-                        GlassIconButton(Glyph.Refresh, t("Read the card again"), { vm.loadCard() }, enabled = !loading)
-                        GlassButton(if (visible.size == items.size) t("Copy all") else t("Copy these"), { vm.importFromCard(visible) }, icon = Glyph.Download, enabled = visible.isNotEmpty(), kind = ButtonKind.Primary)
+        FocusClearOfBars(0.dp, bottom) {
+            LazyVerticalGrid(GridCells.Adaptive(TILE_MIN), Modifier.fillMaxSize(), contentPadding = PaddingValues(start = PAGE_MARGIN, end = PAGE_MARGIN, top = 2.dp, bottom = bottom + if (selecting) 76.dp else 0.dp),
+                horizontalArrangement = Arrangement.spacedBy(TILE_GAP), verticalArrangement = Arrangement.spacedBy(TILE_GAP)) {
+                item(span = { GridItemSpan(maxLineSpan) }, key = "header") {
+                    Column(Modifier.padding(bottom = 4.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        SearchField(query) { query = it }
+                        ChipRow {
+                            GlassChip(t(sortLabel(sort)), false, { sortPicker = true }, icon = Glyph.Sort)
+                            MediaQuery.cardCollections.forEach { c -> GlassChip(t(collectionLabel(c)), collection == c, { collection = c }) }
+                        }
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                            if (loading) Spinner()
+                            Text(when {
+                                loading -> t("Reading the memory card…")
+                                visible.size == items.size -> if (items.size == 1) t("1 file on the card") else t("%d files on the card", items.size)
+                                else -> t("%1\$d of %2\$d files on the card", visible.size, items.size)
+                            }, style = ScaiType.caption, color = ScaiColors.TextSecondary, modifier = Modifier.weight(1f))
+                            GlassIconButton(Glyph.Refresh, t("Read the card again"), { vm.loadCard() }, enabled = !loading)
+                            GlassButton(if (visible.size == items.size) t("Copy all") else t("Copy these"), { vm.importFromCard(visible) }, icon = Glyph.Download, enabled = visible.isNotEmpty(), kind = ButtonKind.Primary)
+                        }
                     }
                 }
-            }
-            if (!loading && visible.isEmpty()) item(span = { GridItemSpan(maxLineSpan) }, key = "empty") {
-                if (items.isEmpty()) EmptyState(Glyph.Card, t("No files on the card"), t("The camera reports no photos or movies on its memory card."), tone = Tone.Orange)
-                else EmptyState(Glyph.Search, t("Nothing found"), t("No file on the card fits the search."), tone = Tone.Neutral)
-            }
-            items(visible, key = { it.id }) { item ->
-                fun toggle() { if (item.id in selected) selected.remove(item.id) else selected.add(item.id) }
-                Box(Modifier.animateItem(fadeInSpec = Motion.fade(), placementSpec = Motion.plain(), fadeOutSpec = Motion.fade())) {
-                    CardThumb(vm, item, item.id in selected, selecting, bySource[TransferManager.cardSourceId(item)], onClick = { if (selecting) toggle() else preview = item }, onLongClick = { toggle() })
+                if (!loading && visible.isEmpty()) item(span = { GridItemSpan(maxLineSpan) }, key = "empty") {
+                    if (items.isEmpty()) EmptyState(Glyph.Card, t("No files on the card"), t("The camera reports no photos or movies on its memory card."), tone = Tone.Orange)
+                    else EmptyState(Glyph.Search, t("Nothing found"), t("No file on the card fits the search."), tone = Tone.Neutral)
+                }
+                items(visible, key = { it.id }) { item ->
+                    fun toggle() { if (item.id in selected) selected.remove(item.id) else selected.add(item.id) }
+                    Box(Modifier.animateItem(fadeInSpec = Motion.fade(), placementSpec = Motion.plain(), fadeOutSpec = Motion.fade())) {
+                        CardThumb(vm, item, item.id in selected, selecting, bySource[TransferManager.cardSourceId(item)], onClick = { if (selecting) toggle() else preview = item }, onLongClick = { toggle() })
+                    }
                 }
             }
         }

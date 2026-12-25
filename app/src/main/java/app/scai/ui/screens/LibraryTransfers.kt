@@ -27,6 +27,7 @@ import app.scai.core.transfer.TransferRecord
 import app.scai.core.transfer.TransferState
 import app.scai.ui.AppViewModel
 import app.scai.ui.components.EmptyState
+import app.scai.ui.components.FocusClearOfBars
 import app.scai.ui.components.GlassButton
 import app.scai.ui.components.GlassCard
 import app.scai.ui.components.LiquidProgress
@@ -49,21 +50,23 @@ internal fun TransferCenter(vm: AppViewModel, bottom: Dp) {
     val sum by vm.transferSummary.collectAsState()
     val finished = setOf(TransferState.SAVED, TransferState.DUPLICATE, TransferState.SKIPPED, TransferState.CANCELLED)
     val done = items.filter { it.state in finished }
-    LazyColumn(Modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally, contentPadding = PaddingValues(start = PAGE_MARGIN, end = PAGE_MARGIN, top = 2.dp, bottom = bottom), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        item(key = "status") {
-            Column(Modifier.widthIn(max = PAGE_WIDTH), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                TransferStatusCard(vm)
-                if (sum.failed > 0 || done.isNotEmpty()) Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    if (sum.failed > 0) GlassButton(t("Try failed files again"), { vm.graph.transfers.retryAllFailed() }, Modifier.weight(1f), icon = Glyph.Replay)
-                    if (done.isNotEmpty()) GlassButton(t("Clear the list"), { vm.graph.transfers.clearFinished() }, Modifier.weight(1f), icon = Glyph.Clean)
+    FocusClearOfBars(0.dp, bottom) {
+        LazyColumn(Modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally, contentPadding = PaddingValues(start = PAGE_MARGIN, end = PAGE_MARGIN, top = 2.dp, bottom = bottom), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            item(key = "status") {
+                Column(Modifier.widthIn(max = PAGE_WIDTH), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    TransferStatusCard(vm)
+                    if (sum.failed > 0 || done.isNotEmpty()) Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        if (sum.failed > 0) GlassButton(t("Try failed files again"), { vm.graph.transfers.retryAllFailed() }, Modifier.weight(1f), icon = Glyph.Replay)
+                        if (done.isNotEmpty()) GlassButton(t("Clear the list"), { vm.graph.transfers.clearFinished() }, Modifier.weight(1f), icon = Glyph.Clean)
+                    }
                 }
             }
+            if (items.isEmpty()) item(key = "empty") { EmptyState(Glyph.Transfer, t("Nothing transferred yet"), t("Photos you take and files you copy from the camera are listed here, each with its result."), tone = Tone.Blue) }
+            section("On the way", items.filter { it.state == TransferState.RECEIVING || it.state == TransferState.VERIFYING }, vm)
+            section("Waiting", items.filter { it.state == TransferState.QUEUED }, vm)
+            section("Not saved", items.filter { it.state == TransferState.FAILED }, vm)
+            section("Finished", done.take(200), vm)
         }
-        if (items.isEmpty()) item(key = "empty") { EmptyState(Glyph.Transfer, t("Nothing transferred yet"), t("Photos you take and files you copy from the camera are listed here, each with its result."), tone = Tone.Blue) }
-        section("On the way", items.filter { it.state == TransferState.RECEIVING || it.state == TransferState.VERIFYING }, vm)
-        section("Waiting", items.filter { it.state == TransferState.QUEUED }, vm)
-        section("Not saved", items.filter { it.state == TransferState.FAILED }, vm)
-        section("Finished", done.take(200), vm)
     }
 }
 

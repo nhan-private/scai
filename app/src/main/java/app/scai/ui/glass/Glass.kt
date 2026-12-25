@@ -188,7 +188,7 @@ private fun look(kind: GlassKind, p: ScaiPalette, ui: ScaiUi, blurred: Boolean, 
         GlassKind.Tile -> SurfaceLook(listOf(glass(p.fillTop), glass(p.fill)), edge, light, SoftShadow(14.dp, 28.dp, (-16).dp, p.shade))
         GlassKind.Bar -> {
             // Without a blur behind it the bar must hide the page on its own.
-            val c = when { clear == 0f -> p.solid; !blurred -> p.bar.copy(alpha = .965f); else -> p.bar.copy(alpha = (p.bar.alpha + (1 - clear) * .25f).coerceAtMost(1f)) }
+            val c = when { clear == 0f -> p.solid; !blurred -> p.bar.copy(alpha = 1f); else -> p.bar.copy(alpha = (p.bar.alpha + (1 - clear) * .25f).coerceAtMost(1f)) }
             SurfaceLook(listOf(c, c), if (p.dark) Color.White.copy(alpha = .13f) else Color.White.copy(alpha = .95f), light,
                 SoftShadow(18.dp, 36.dp, (-14).dp, if (p.dark) Color.Black.copy(alpha = .75f) else p.shade.copy(alpha = .34f)))
         }

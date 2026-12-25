@@ -71,7 +71,7 @@ class WorkflowUiTest {
             now.filter { it.id != PropId.PICTURE_PROFILE }, "ILME-FX30", null)
         val result = PresetResult(saved, listOf(
             ApplyItem(saved.values[0], ApplyStatus.ALREADY, null), ApplyItem(saved.values[1], ApplyStatus.APPLIED, null),
-            ApplyItem(saved.values[2], ApplyStatus.FAILED, "The camera kept Auto instead of Daylight"),
+            ApplyItem(saved.values[2], ApplyStatus.FAILED, "The camera kept Auto instead of Daylight."),
             ApplyItem(saved.values[3], ApplyStatus.SKIPPED, Presets.reasonOf(app.scai.domain.PlanStatus.NOT_REPORTED))))
         compose.setContent {
             CompositionLocalProvider(LocalLanguage provides lang) {

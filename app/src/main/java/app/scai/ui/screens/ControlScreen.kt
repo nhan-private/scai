@@ -57,6 +57,7 @@ import app.scai.ui.HoldLiveView
 import app.scai.ui.components.ButtonKind
 import app.scai.ui.components.CameraPicture
 import app.scai.ui.components.EmptyState
+import app.scai.ui.components.FocusClearOfBars
 import app.scai.ui.components.GlassButton
 import app.scai.ui.components.GlassCard
 import app.scai.ui.components.GlassChip
@@ -72,7 +73,7 @@ import app.scai.ui.components.SectionHeader
 import app.scai.ui.components.StatusPill
 import app.scai.ui.components.UnavailableNote
 import app.scai.ui.components.fadeEnds
-import app.scai.ui.components.fadeUnderStatusBar
+import app.scai.ui.components.fadeUnderBars
 import app.scai.ui.components.focusColor
 import app.scai.ui.components.haptic
 import app.scai.ui.components.rise
@@ -127,47 +128,49 @@ fun ControlScreen(vm: AppViewModel, bars: PaddingValues, onConnect: () -> Unit) 
         return
     }
     val top = statusBarHeight()
-    Box(Modifier.fillMaxSize().padding(bars.sides()).fadeUnderStatusBar(top), contentAlignment = Alignment.TopCenter) {
-        LazyVerticalGrid(
-            GridCells.Adaptive(150.dp), Modifier.widthIn(max = 760.dp).fillMaxSize(),
-            contentPadding = PaddingValues(start = PAGE_MARGIN, end = PAGE_MARGIN, top = top + 8.dp, bottom = bars.calculateBottomPadding() + 8.dp),
-            horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(10.dp),
-        ) {
-            wide("head") {
-                Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
-                    ScreenTitle(t("Control"))
-                    ControlHeader(vm, caps)
-                    StaleSettingsNote(vm)
-                    GlassSegmented(listOf(t("Photo"), t("Video"), t("All settings")), view, { view = it })
-                }
-            }
-            if (view < 2) {
-                val workflow = if (view == 1) Workflow.VIDEO else Workflow.PHOTO
-                wide("workflow$view") { WorkflowCard(vm, workflow) }
-                wide("controls$view") {
-                    Column {
-                        if (view == 1) VideoControlsPanel(vm) { FocusPanel(vm, caps) } else PhotoControlsPanel(vm) { FocusPanel(vm, caps) }
+    Box(Modifier.fillMaxSize().padding(bars.sides()).fadeUnderBars(top, bars), contentAlignment = Alignment.TopCenter) {
+        FocusClearOfBars(top, bars.calculateBottomPadding()) {
+            LazyVerticalGrid(
+                GridCells.Adaptive(150.dp), Modifier.widthIn(max = 760.dp).fillMaxSize(),
+                contentPadding = PaddingValues(start = PAGE_MARGIN, end = PAGE_MARGIN, top = top + 8.dp, bottom = bars.calculateBottomPadding() + 8.dp),
+                horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                wide("head") {
+                    Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                        ScreenTitle(t("Control"))
+                        ControlHeader(vm, caps)
+                        StaleSettingsNote(vm)
+                        GlassSegmented(listOf(t("Photo"), t("Video"), t("All settings")), view, { view = it })
                     }
                 }
-                wide("colour") { ColourWorkflowCard(vm) }
-            } else {
-                wide("filter") {
-                    val scroll = rememberScrollState()
-                    Row(Modifier.fillMaxWidth().fadeEnds(scroll).horizontalScroll(scroll), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        filters.forEachIndexed { i, (name, _) -> GlassChip(t(name), filter == i, { filter = i }) }
+                if (view < 2) {
+                    val workflow = if (view == 1) Workflow.VIDEO else Workflow.PHOTO
+                    wide("workflow$view") { WorkflowCard(vm, workflow) }
+                    wide("controls$view") {
+                        Column {
+                            if (view == 1) VideoControlsPanel(vm) { FocusPanel(vm, caps) } else PhotoControlsPanel(vm) { FocusPanel(vm, caps) }
+                        }
+                    }
+                    wide("colour") { ColourWorkflowCard(vm) }
+                } else {
+                    wide("filter") {
+                        val scroll = rememberScrollState()
+                        Row(Modifier.fillMaxWidth().fadeEnds(scroll).horizontalScroll(scroll), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            filters.forEachIndexed { i, (name, _) -> GlassChip(t(name), filter == i, { filter = i }) }
+                        }
+                    }
+                    for (g in filters[filter].second) {
+                        val list = props.filter { it.id.group == g }
+                        if (list.isEmpty() && g != PropGroup.FOCUS) continue
+                        wide("title$g") { SectionHeader(t(groupLabel(g)), Modifier.padding(top = 0.dp)) }
+                        if (g == PropGroup.FOCUS) wide("focus") { FocusPanel(vm, caps) }
+                        items(list, key = { it.code + it.id }) { p -> PropTile(p, onPick = { picking = p }, onStep = { d -> vm.stepProperty(p, d) }) }
                     }
                 }
-                for (g in filters[filter].second) {
-                    val list = props.filter { it.id.group == g }
-                    if (list.isEmpty() && g != PropGroup.FOCUS) continue
-                    wide("title$g") { SectionHeader(t(groupLabel(g)), Modifier.padding(top = 0.dp)) }
-                    if (g == PropGroup.FOCUS) wide("focus") { FocusPanel(vm, caps) }
-                    items(list, key = { it.code + it.id }) { p -> PropTile(p, onPick = { picking = p }, onStep = { d -> vm.stepProperty(p, d) }) }
+                wide("note") {
+                    UnavailableNote(t("SCAI shows only the settings this camera reports. A lock marks what cannot be changed in the current mode, such as the aperture in S mode. A new value appears once the camera confirms it."),
+                        Modifier.padding(top = 8.dp), icon = Glyph.Info)
                 }
-            }
-            wide("note") {
-                UnavailableNote(t("SCAI shows only the settings this camera reports. A lock marks what cannot be changed in the current mode, such as the aperture in S mode. A new value appears once the camera confirms it."),
-                    Modifier.padding(top = 8.dp), icon = Glyph.Info)
             }
         }
     }
@@ -276,15 +279,15 @@ private fun FocusPanel(vm: AppViewModel, caps: Set<Capability>) {
 @Composable
 private fun FocusMagnifierRow(vm: AppViewModel, canMove: Boolean) {
     Text(t("Camera focus magnifier"), style = ScaiType.headline, color = ScaiColors.TextPrimary)
-    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp), itemVerticalAlignment = Alignment.CenterVertically) {
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         GlassButton(t("Magnify"), { vm.focusMagnifier(MagnifierAction.STEP) }, icon = Glyph.ZoomIn)
         GlassButton(t("Exit"), { vm.focusMagnifier(MagnifierAction.EXIT) }, icon = Glyph.ZoomOut)
-        if (canMove) {
-            GlassIconButton(Glyph.ChevronLeft, t("Move magnified area left"), { vm.focusMagnifier(MagnifierAction.LEFT) })
-            GlassIconButton(Glyph.ChevronUp, t("Move magnified area up"), { vm.focusMagnifier(MagnifierAction.UP) })
-            GlassIconButton(Glyph.ChevronDown, t("Move magnified area down"), { vm.focusMagnifier(MagnifierAction.DOWN) })
-            GlassIconButton(Glyph.ChevronRight, t("Move magnified area right"), { vm.focusMagnifier(MagnifierAction.RIGHT) })
-        }
+    }
+    if (canMove) Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        GlassIconButton(Glyph.ChevronLeft, t("Move magnified area left"), { vm.focusMagnifier(MagnifierAction.LEFT) })
+        GlassIconButton(Glyph.ChevronUp, t("Move magnified area up"), { vm.focusMagnifier(MagnifierAction.UP) })
+        GlassIconButton(Glyph.ChevronDown, t("Move magnified area down"), { vm.focusMagnifier(MagnifierAction.DOWN) })
+        GlassIconButton(Glyph.ChevronRight, t("Move magnified area right"), { vm.focusMagnifier(MagnifierAction.RIGHT) })
     }
     Text(t("The camera enlarges its own picture; each press goes one step further. Not yet verified on a real camera."), style = ScaiType.caption, color = ScaiColors.TextTertiary)
 }
