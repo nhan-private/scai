@@ -203,12 +203,13 @@ class SimulatedSonyCamera(
                 sendPropertyEvent(SonyCode.Iso)
             }
         }
-        thread(isDaemon = true, name = "sim-accept") {
-            while (running) {
-                val cmd = runCatching { server.accept() }.getOrNull() ?: break
-                runCatching { session(cmd) }
-                live.forEach { runCatching { it.close() } }; live.clear()
-            }
+    }
+
+    private val acceptor = thread(isDaemon = true, name = "sim-accept") {
+        while (running) {
+            val cmd = runCatching { server.accept() }.getOrNull() ?: break
+            runCatching { session(cmd) }
+            live.forEach { runCatching { it.close() } }; live.clear()
         }
     }
 
@@ -471,7 +472,8 @@ class SimulatedSonyCamera(
         out.write(b.array()); out.flush()
     }
 
-    override fun close() { running = false; runCatching { server.close() }; dropLink() }
+    /** Returns once the port is free: the system keeps it until the thread that waits on it has ended. */
+    override fun close() { running = false; runCatching { server.close() }; dropLink(); acceptor.join(2_000) }
 
     companion object {
         const val IDLE_VALUE = 0x10L
