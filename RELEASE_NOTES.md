@@ -39,7 +39,8 @@ New: *Save report*.
 
 **Accessibility.** Every control has a spoken name and at least 44 × 44 dp to touch; text contrast is at least
 4.5 : 1; text up to 200 %; with a keyboard, a clear ring shows where you are, it is never hidden behind the tab bar, and
-shutter and autofocus work with Enter and Space; *Reduce motion* also follows the Android setting.
+shutter and autofocus work with Enter and Space; *Reduce motion* also follows the Android setting. On older Android
+versions, the Menu key of a keyboard no longer freezes the app.
 
 **Checked on:** see `docs/design/TEST_REPORT.md`.
 

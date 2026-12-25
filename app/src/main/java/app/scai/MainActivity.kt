@@ -7,6 +7,8 @@ import android.hardware.usb.UsbDevice
 import android.hardware.usb.UsbManager
 import android.os.Build
 import android.os.Bundle
+import android.view.Menu
+import android.view.Window
 import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
@@ -70,6 +72,12 @@ class MainActivity : ComponentActivity() {
         super.onNewIntent(intent)
         handleUsbIntent(intent)
     }
+
+    /**
+     * SCAI has no options menu. Told otherwise, Android 10 answers the Menu key of a keyboard, pressed twice, with an empty
+     * window that nobody can see and that keeps every tap and key from the app (later versions check for that themselves).
+     */
+    override fun onCreatePanelMenu(featureId: Int, menu: Menu) = featureId != Window.FEATURE_OPTIONS_PANEL && super.onCreatePanelMenu(featureId, menu)
 
     private fun handleUsbIntent(intent: Intent?) {
         if (!uiStarted || intent?.action != UsbManager.ACTION_USB_DEVICE_ATTACHED) return

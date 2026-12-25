@@ -78,6 +78,7 @@ new picture every 66 ms gives 14.8. 25 connections in a row leave memory, thread
 | Android 10: the second line of the heading on the Connect page came out at half its size on one of four visits | emulator, Android 10; measured in a loop | the gradient is laid over the finished letters instead of being part of the text style, which Android 10's runtime compiler got wrong (`HeadingTest`) |
 | Round glass buttons had dark dots along their rim, clearly visible on Android 10 in the light appearance | emulator, Android 10, picture enlarged | the shape that casts the shadow is no longer painted; the rim is measured in a test (`GlassEdgeTest`) |
 | Light appearance: a video without a thumbnail showed a white play sign on a white tile | the same | the sign has dark glass behind it, on every picture |
+| Android 10: the Menu key of a keyboard, pressed twice, froze the app. Android opened an empty menu window that nobody can see and that took every tap; Android 15 checks for that itself | 900 random taps and keys on the emulator | SCAI tells Android that it has no such menu (`MenuKeyTest`; the key is pressed in the emulator check) |
 | Android's own per-app language list did not offer SCAI's languages | lint (a file nothing referred to) | `localeConfig` is now named in the manifest |
 
 ## 6. Not verified
