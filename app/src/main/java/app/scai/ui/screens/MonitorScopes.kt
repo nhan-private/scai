@@ -151,7 +151,7 @@ internal fun Histogram(s: ScopeData, rgb: Boolean, channels: HistogramChannels =
 internal fun Waveform(s: ScopeData, scale: WaveformScale = WaveformScale.PERCENT) {
     val img = rememberScopeBitmap(s.waveform, s.waveW, 256, s.sequence)
     val measurer = rememberTextMeasurer()
-    val labelStyle = ScaiType.caption.copy(color = Color.White.copy(alpha = 0.55f), fontSize = 8.sp)
+    val labelStyle = ScaiType.caption.copy(color = Color.White.copy(alpha = 0.55f), fontSize = 8.sp, lineHeight = 9.5.sp)
     Canvas(Modifier.fillMaxSize()) {
         // Graticule: the same five levels labelled in percent of full scale or in 8-bit codes (WaveformGraticule).
         for ((fraction, label) in WaveformGraticule.lines(scale)) {

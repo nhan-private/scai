@@ -97,7 +97,7 @@ private fun TransferRow(r: TransferRecord, vm: AppViewModel) {
                     style = ScaiType.caption, color = ScaiColors.TextSecondary, maxLines = 2, overflow = TextOverflow.Ellipsis)
             }
             StatusPill(t(when (r.state) {
-                TransferState.SAVED -> "Saved"; TransferState.FAILED -> "Not saved"; TransferState.RECEIVING -> "Downloading"; TransferState.VERIFYING -> "Checking"
+                TransferState.SAVED -> "Saved"; TransferState.FAILED -> "Not saved"; TransferState.RECEIVING -> "Copying"; TransferState.VERIFYING -> "Checking"
                 TransferState.QUEUED -> "Waiting"; TransferState.DUPLICATE -> "Already here"; TransferState.SKIPPED -> "Skipped"; TransferState.CANCELLED -> "Cancelled"
             }), color)
         }

@@ -252,14 +252,19 @@ fun MonitorScreen(vm: AppViewModel, immersive: Boolean, onImmersive: (Boolean) -
             )
         },
     ) {
-        if (fromCamera && !hasImage) Box(Modifier.fillMaxSize().padding(start = start, end = end, top = top + 52.dp, bottom = bottom), contentAlignment = Alignment.Center) {
-            MonitorEmpty(vm, link, live, session?.kind, onConnect) { sourceOpen = true }
+        if (fromCamera && !hasImage) {
+            // Between the info bar and the controls, wherever those end up (large text, small windows).
+            val below = with(density) { (hostBottom - controlsTop).coerceAtLeast(0f).toDp() }
+            Box(Modifier.fillMaxSize().padding(start = start, end = end, top = top + 52.dp, bottom = maxOf(bottom, below) + 10.dp), contentAlignment = Alignment.Center) {
+                MonitorEmpty(vm, link, live, session?.kind, wide = !portrait, onConnect) { sourceOpen = true }
+            }
         }
         Column(Modifier.fillMaxSize().padding(start = start, end = end, top = top, bottom = bottom)) {
             // ---- top info bar
             Row(Modifier.fillMaxWidth().onGloballyPositioned { topBarBottom = it.boundsInRoot().bottom }, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                if (m.showInfoBar) InfoBar(vm, frameState, live, status, session?.identity?.displayName, session?.kind, source, videoState.fps, overPicture = !portrait, Modifier.weight(1f, fill = portrait))
-                if (portrait || !m.showInfoBar) { if (!m.showInfoBar) Spacer(Modifier.weight(1f)) } else Spacer(Modifier.weight(.001f))
+                Box(Modifier.weight(1f)) {
+                    if (m.showInfoBar) InfoBar(vm, frameState, live, status, session?.identity?.displayName, session?.kind, source, videoState.fps, overPicture = !portrait, if (portrait) Modifier.fillMaxWidth() else Modifier)
+                }
                 GlassIconButton(if (immersive) Glyph.FullscreenExit else Glyph.Fullscreen, t(if (immersive) "Leave full screen" else "Full screen"), { onImmersive(!immersive) }, size = 44.dp)
             }
             if (stale && hasImage) LiveViewBanner(live, Modifier.padding(top = 8.dp), onRetry = { vm.retryLiveView() })
@@ -621,24 +626,24 @@ private fun Reading(icon: Glyph, value: String, name: String, tint: Color) = Row
 
 /** No picture: says why, and offers what helps. */
 @Composable
-private fun MonitorEmpty(vm: AppViewModel, link: LinkState, live: LiveViewStatus, kind: ConnectionKind?, onConnect: () -> Unit, onSource: () -> Unit) {
+private fun MonitorEmpty(vm: AppViewModel, link: LinkState, live: LiveViewStatus, kind: ConnectionKind?, wide: Boolean, onConnect: () -> Unit, onSource: () -> Unit) {
     val connected = link is LinkState.Connected
     val restart: @Composable () -> Unit = { GlassButton(t("Start again"), { vm.retryLiveView() }, icon = Glyph.Refresh, kind = ButtonKind.Primary) }
     val scroll = rememberScrollState()
-    GlassSurface(Modifier.widthIn(max = 460.dp)) {
+    GlassSurface(Modifier.widthIn(max = if (wide) 560.dp else 460.dp)) {
         Column(Modifier.verticalScroll(scroll)) {
             when {
-                link is LinkState.Reconnecting -> EmptyState(Glyph.Refresh, t("Reconnecting…"), t("Live View returns once the camera answers."))
+                link is LinkState.Reconnecting -> EmptyState(Glyph.Refresh, t("Reconnecting…"), t("Live View returns once the camera answers."), wide = wide)
                 connected && kind == ConnectionKind.USB_MTP -> EmptyState(Glyph.VideoOff, t("Live View needs another USB mode"),
-                    t("On the camera, set the USB connection mode to PC Remote (Remote Shooting) or USB Streaming. In MTP mode you can still copy photos and movies in Library."), tone = Tone.Orange)
-                connected && live.phase == LiveViewPhase.FAILED -> EmptyState(Glyph.VideoOff, t("Live View stopped"), live.message?.let { t(it) } ?: t("Start it again, or reconnect the camera."), tone = Tone.Red) { restart() }
-                connected && live.phase == LiveViewPhase.RECOVERING -> EmptyState(Glyph.Refresh, t("Live View was interrupted"), t("Starting again, try %d of %d…", live.recoveryAttempt, LiveViewController.MAX_ATTEMPTS))
-                connected && live.phase == LiveViewPhase.STALLED -> EmptyState(Glyph.VideoOff, t("No picture from the camera"), t("Close any menu or playback on the camera, then start Live View again."), tone = Tone.Orange) { restart() }
-                connected && live.phase != LiveViewPhase.UNSUPPORTED -> EmptyState(Glyph.Video, t("Waiting for the picture…"), t("The camera is starting Live View."))
-                connected -> EmptyState(Glyph.VideoOff, t("No Live View on this connection"), t("Connect over USB with PC Remote, or over Wi-Fi, to see the picture here."), tone = Tone.Orange) {
+                    t("On the camera, set the USB connection mode to PC Remote (Remote Shooting) or USB Streaming. In MTP mode you can still copy photos and movies in Library."), tone = Tone.Orange, wide = wide)
+                connected && live.phase == LiveViewPhase.FAILED -> EmptyState(Glyph.VideoOff, t("Live View stopped"), live.message?.let { t(it) } ?: t("Start it again, or reconnect the camera."), tone = Tone.Red, wide = wide) { restart() }
+                connected && live.phase == LiveViewPhase.RECOVERING -> EmptyState(Glyph.Refresh, t("Live View was interrupted"), t("Starting again, try %d of %d…", live.recoveryAttempt, LiveViewController.MAX_ATTEMPTS), wide = wide)
+                connected && live.phase == LiveViewPhase.STALLED -> EmptyState(Glyph.VideoOff, t("No picture from the camera"), t("Close any menu or playback on the camera, then start Live View again."), tone = Tone.Orange, wide = wide) { restart() }
+                connected && live.phase != LiveViewPhase.UNSUPPORTED -> EmptyState(Glyph.Video, t("Waiting for the picture…"), t("The camera is starting Live View."), wide = wide)
+                connected -> EmptyState(Glyph.VideoOff, t("No Live View on this connection"), t("Connect over USB with PC Remote, or over Wi-Fi, to see the picture here."), tone = Tone.Orange, wide = wide) {
                     GlassButton(t("Change connection"), onConnect, icon = Glyph.Connect)
                 }
-                else -> EmptyState(Glyph.Monitor, t("No camera connected"), t("Connect your camera over USB-C or Wi-Fi to see its picture here. USB Streaming and HDMI capture devices work too.")) {
+                else -> EmptyState(Glyph.Monitor, t("No camera connected"), t("Connect your camera over USB-C or Wi-Fi to see its picture here. USB Streaming and HDMI capture devices work too."), wide = wide) {
                     GlassButton(t("Connect a camera"), onConnect, Modifier.fillMaxWidth(), icon = Glyph.Connect, kind = ButtonKind.Primary)
                     GlassButton(t("Choose a video device"), onSource, Modifier.fillMaxWidth(), icon = Glyph.Source, kind = ButtonKind.Plain)
                 }

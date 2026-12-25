@@ -7,6 +7,9 @@ import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.MutableTransitionState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.scaleIn
 import androidx.compose.foundation.background
@@ -92,14 +95,20 @@ import androidx.compose.ui.semantics.progressBarRangeInfo
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.setProgress
+import androidx.compose.ui.layout.layout
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
@@ -127,6 +136,7 @@ import app.scai.ui.theme.ScaiType
 import app.scai.ui.theme.Tokens
 import app.scai.ui.theme.Tone
 import kotlin.math.abs
+import kotlin.math.ceil
 import kotlin.math.roundToInt
 
 private val Pill = CircleShape
@@ -176,8 +186,15 @@ fun GlassButton(
         horizontalArrangement = Arrangement.spacedBy(if (filled) 10.dp else 8.dp, Alignment.CenterHorizontally),
     ) {
         if (icon != null) ScaiIcon(icon, null, Modifier.size(if (filled) 21.dp else 19.dp), tint = ink)
+        // Wrapped text claims the full width; here it is only as wide as its longest line, so the icon stays beside it.
+        val lines = remember { arrayOfNulls<TextLayoutResult>(1) }
         Text(text, style = ScaiType.headline, fontSize = if (kind == ButtonKind.Soft) 14.5.sp else ScaiType.headline.fontSize, color = ink,
-            maxLines = 2, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center)
+            maxLines = 2, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center, onTextLayout = { lines[0] = it }, modifier = Modifier.layout { m, c ->
+                val placeable = m.measure(c)
+                val l = lines[0]
+                val w = if (l == null || l.lineCount < 2) placeable.width else ceil((0 until l.lineCount).maxOf { l.getLineRight(it) - l.getLineLeft(it) }).toInt().coerceIn(1, placeable.width)
+                layout(w, placeable.height) { placeable.place((w - placeable.width) / 2, 0) }
+            })
     }
 }
 
@@ -261,24 +278,31 @@ fun GlassSegmented(options: List<String>, selected: Int, onSelect: (Int) -> Unit
             Modifier.offset { IntOffset((x * width / options.size).roundToInt(), 0) }.fillMaxHeight().fillMaxWidth(1f / options.size)
                 .surface(Tokens.radiusPill.dp, lens),
         )
+        val fitted = sharedTextSize(options, ScaiType.headline.copy(fontSize = 14.sp), with(LocalDensity.current) { (width / options.size.coerceAtLeast(1)).toDp() } - 14.dp)
         Row(Modifier.fillMaxSize()) {
             options.forEachIndexed { i, label ->
                 val ink by animateColorAsState(if (i == selected) p.accent else p.ink2, Motion.fade(), label = "segmentText")
                 Box(
                     Modifier.weight(1f).fillMaxSize().clip(Pill).selectable(i == selected, role = Role.Tab) { if (i != selected) { tap(); onSelect(i) } }.padding(horizontal = 4.dp),
                     contentAlignment = Alignment.Center,
-                ) { FitText(label, if (i == selected) FontWeight.SemiBold else FontWeight.Medium, ink) }
+                ) { Text(label, style = ScaiType.headline, fontSize = fitted, fontWeight = if (i == selected) FontWeight.SemiBold else FontWeight.Medium, color = ink, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis) }
             }
         }
     }
 }
 
-/** One line that drops to a smaller size instead of being cut off (long labels in narrow segments). */
+/** One size for a row of labels: the largest, up to that of [style], at which every one fits on a line of [width]. */
 @Composable
-private fun FitText(text: String, weight: FontWeight, color: Color) = Text(
-    text, style = ScaiType.headline, fontWeight = weight, color = color, maxLines = 1, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center,
-    autoSize = androidx.compose.foundation.text.TextAutoSize.StepBased(minFontSize = 10.sp, maxFontSize = 14.sp, stepSize = .5.sp),
-)
+internal fun sharedTextSize(texts: List<String>, style: TextStyle, width: Dp, min: Float = 7.5f): TextUnit {
+    val measurer = rememberTextMeasurer()
+    val density = LocalDensity.current
+    return remember(texts, style, width, density) {
+        val room = with(density) { width.toPx() }
+        var size = style.fontSize.value
+        if (room > 0f) while (size > min && texts.any { measurer.measure(it, style.copy(fontSize = size.sp), softWrap = false, maxLines = 1).size.width > room }) size -= .5f
+        size.sp
+    }
+}
 
 // ------------------------------------------------------------------------------------------------ switch and slider
 
@@ -369,8 +393,8 @@ fun ScreenTitle(text: String, modifier: Modifier = Modifier, trailing: @Composab
 }
 
 @Composable
-fun SectionHeader(text: String, modifier: Modifier = Modifier, trailing: @Composable RowScope.() -> Unit = {}) = Row(
-    modifier.fillMaxWidth().padding(start = 4.dp, end = 2.dp, top = 18.dp, bottom = 9.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp),
+fun SectionHeader(text: String, modifier: Modifier = Modifier, inset: Dp = 4.dp, trailing: @Composable RowScope.() -> Unit = {}) = Row(
+    modifier.fillMaxWidth().padding(start = inset, end = 2.dp, top = 18.dp, bottom = 9.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp),
 ) {
     Text(text, style = ScaiType.headline, color = ScaiColors.TextPrimary, modifier = Modifier.weight(1f).semantics { heading() })
     trailing()
@@ -496,8 +520,8 @@ fun LiquidProgress(progress: Float, modifier: Modifier = Modifier, color: Color?
 /** Small ring for work without a known length. It turns only while something is really running. */
 @Composable
 fun Spinner(modifier: Modifier = Modifier, size: Dp = 18.dp, color: Color = ScaiColors.Accent) {
-    val turn = remember { Animatable(0f) }
-    LaunchedEffect(Unit) { while (true) { turn.snapTo(0f); turn.animateTo(360f, tween(900, easing = LinearEasing)) } }
+    // An infinite transition stops by itself when Android's "Remove animations" is on.
+    val turn = rememberInfiniteTransition(label = "spinner").animateFloat(0f, 360f, infiniteRepeatable(tween(900, easing = LinearEasing)), label = "turn")
     val track = color.copy(alpha = .22f)
     Box(modifier.size(size).drawBehind {
         val w = (this.size.minDimension * .13f).coerceAtLeast(1.5.dp.toPx())
@@ -509,7 +533,18 @@ fun Spinner(modifier: Modifier = Modifier, size: Dp = 18.dp, color: Color = Scai
 }
 
 @Composable
-fun EmptyState(icon: Glyph, title: String, body: String, modifier: Modifier = Modifier, tone: Tone = Tone.Blue, action: @Composable ColumnScope.() -> Unit = {}) = Column(
+fun EmptyState(icon: Glyph, title: String, body: String, modifier: Modifier = Modifier, tone: Tone = Tone.Blue, wide: Boolean = false, action: @Composable ColumnScope.() -> Unit = {}) = if (wide) Row(
+    modifier.fillMaxWidth().padding(20.dp), horizontalArrangement = Arrangement.spacedBy(18.dp),
+) {
+    // Low windows (a phone held sideways): the icon beside the text.
+    GlassIcon(icon, tone = tone, size = 56.dp)
+    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+        Text(title, style = ScaiType.title, color = ScaiColors.TextPrimary, modifier = Modifier.semantics { heading() })
+        Text(body, style = ScaiType.body, color = ScaiColors.TextSecondary)
+        Spacer(Modifier.height(5.dp))
+        action()
+    }
+} else Column(
     modifier.fillMaxWidth().padding(horizontal = 28.dp, vertical = 30.dp), horizontalAlignment = Alignment.CenterHorizontally,
 ) {
     GlassIcon(icon, tone = tone, size = 72.dp)

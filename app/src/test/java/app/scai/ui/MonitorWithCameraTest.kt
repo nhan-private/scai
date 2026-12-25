@@ -42,6 +42,8 @@ class MonitorWithCameraTest {
     private fun shot(name: String) = compose.onRoot().captureRoboImage("build/screenshots/$name.png")
     private fun cell(prefix: String) = compose.onAllNodes(hasContentDescription(prefix, substring = true)).onFirst().also { runCatching { it.performScrollTo() } }
 
+    private fun page(name: String) { compose.onAllNodes(androidx.compose.ui.test.hasText(name) and androidx.compose.ui.test.SemanticsMatcher.expectValue(androidx.compose.ui.semantics.SemanticsProperties.Role, androidx.compose.ui.semantics.Role.Tab)).onFirst().performClick(); settle() }
+
     /** Phase 10: scopes dock with hue/saturation, LUT before/after split, the tools panel and the LUT library. */
     @Test fun phase10ScopesLutAndLibrary() {
         val graph = (compose.activity.application as ScaiApplication).graph
@@ -58,10 +60,13 @@ class MonitorWithCameraTest {
         shot("phase10_monitor_lut_split_scopes")
         compose.onAllNodes(hasContentDescription("Monitoring tools")).onFirst().performClick(); settle()
         shot("phase10_tools_panel")
-        compose.onAllNodes(androidx.compose.ui.test.hasText("Waveform scale", substring = true)).onFirst().also { runCatching { it.performScrollTo() } }
-        settle(); shot("phase10_tools_panel_scopes")
-        val lib = compose.onAllNodes(androidx.compose.ui.test.hasText("LUT library")).onFirst()
-        runCatching { lib.performScrollTo() }; settle(); shot("phase10_tools_panel_colour")
+        page("Scopes")
+        compose.onAllNodes(androidx.compose.ui.test.hasText("Waveform scale", substring = true)).onFirst().assertExists()
+        shot("phase10_tools_panel_scopes")
+        page("Guides"); shot("phase10_tools_panel_guides")
+        page("Colour")
+        compose.onAllNodes(androidx.compose.ui.test.hasText("LUT library")).onFirst().assertExists()
+        shot("phase10_tools_panel_colour")
     }
 
     /**
@@ -80,9 +85,8 @@ class MonitorWithCameraTest {
         kotlinx.coroutines.runBlocking { graph.luts.refresh() }
         attach()
         compose.onAllNodes(hasContentDescription("Monitoring tools")).onFirst().performClick(); settle()
-        val lib = compose.onAllNodes(androidx.compose.ui.test.hasText("LUT library")).onFirst()
-        runCatching { lib.performScrollTo() }; settle()
-        lib.performClick(); settle()
+        page("Colour")
+        compose.onAllNodes(androidx.compose.ui.test.hasText("LUT library")).onFirst().performScrollTo().performClick(); settle()
         shot("phase10_lut_library")
         compose.onAllNodes(hasContentDescription("LUT information")).onFirst().performClick(); settle(1200)
         shot("phase10_lut_information")

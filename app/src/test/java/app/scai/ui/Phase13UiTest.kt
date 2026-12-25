@@ -1,8 +1,5 @@
 package app.scai.ui
 
-import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.SemanticsProperties
-import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
@@ -37,7 +34,6 @@ class Phase13UiTest {
 
     private fun settle(ms: Long = 600) { Thread.sleep(ms); compose.waitForIdle(); compose.mainClock.advanceTimeBy(800); compose.waitForIdle() }
     private fun shot(name: String) = compose.onRoot().captureRoboImage("build/screenshots/$name.png")
-    private fun tab(label: String) = compose.onAllNodes(hasContentDescription(label) and SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Tab)).onFirst()
     private fun exists(text: String) = compose.onAllNodes(hasText(text, substring = true)).fetchSemanticsNodes().isNotEmpty()
 
     private fun attach(caps: Set<Capability>): TestCameraSession {
@@ -51,22 +47,21 @@ class Phase13UiTest {
 
     private fun run(lang: String) {
         graph.settings.setLanguage(lang)
-        val vi = lang == "vi"
         val cam = attach(setOf(Capability.FOCUS_MAGNIFY, Capability.FOCUS_MAGNIFY_MOVE, Capability.MANUAL_FOCUS_DRIVE))
-        tab("Control").performClick(); settle()
-        val magnify = compose.onAllNodes(hasText(if (vi) "Phóng to" else "Magnify")).onFirst()
+        compose.tab("Control", lang).performClick(); settle()
+        val magnify = compose.onAllNodes(hasText(tr(lang, "Magnify"))).onFirst()
         magnify.performScrollTo()
-        compose.onAllNodes(hasText(if (vi) "Chưa được kiểm chứng" else "Not yet verified", substring = true)).onFirst().performScrollTo(); settle()
+        compose.onAllNodes(hasText(tr(lang, "The camera enlarges its own picture; each press goes one step further. Not yet verified on a real camera."))).onFirst().performScrollTo(); settle()
         shot("phase13_control_focus_magnifier_$lang")
         magnify.performScrollTo().performClick(); settle()
-        compose.onAllNodes(hasContentDescription(if (vi) "Dời vùng phóng to sang trái" else "Move magnified area left")).onFirst().performScrollTo().performClick(); settle()
-        compose.onAllNodes(hasText(if (vi) "Thoát" else "Exit")).onFirst().performScrollTo().performClick(); settle()
+        compose.onAllNodes(hasContentDescription(tr(lang, "Move magnified area left"))).onFirst().performScrollTo().performClick(); settle()
+        compose.onAllNodes(hasText(tr(lang, "Exit"))).onFirst().performScrollTo().performClick(); settle()
         assertTrue(cam.calls.toString(), cam.calls.containsAll(listOf("magnifier STEP", "magnifier LEFT", "magnifier EXIT")))
 
         // A failed settings read: the monitor's quick chips get the out-of-date pill.
         cam.status.value = cam.status.value.copy(propertiesStale = true)
-        tab("Monitor").performClick(); settle()
-        assertTrue(exists(if (vi) "Không đọc được thông số máy ảnh" else "Camera settings could not be read"))
+        compose.tab("Monitor", lang).performClick(); settle()
+        assertTrue(exists(tr(lang, "Settings could not be read and may have changed")))
         shot("phase13_monitor_stale_settings_$lang")
     }
 
@@ -75,7 +70,7 @@ class Phase13UiTest {
 
     @Test fun magnifierHiddenWithoutTheCapability() {
         attach(emptySet())
-        tab("Control").performClick(); settle()
-        assertTrue(!exists("Magnify") && !exists("CAMERA FOCUS MAGNIFIER"))
+        compose.tab("Control").performClick(); settle()
+        assertTrue(!exists("Magnify") && !exists("Camera focus magnifier"))
     }
 }

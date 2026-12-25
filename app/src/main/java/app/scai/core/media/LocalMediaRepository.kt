@@ -15,6 +15,7 @@ import androidx.core.content.FileProvider
 import androidx.core.net.toUri
 import androidx.documentfile.provider.DocumentFile
 import androidx.exifinterface.media.ExifInterface
+import app.scai.core.camera.TransferOrigin
 import app.scai.core.camera.MediaKind
 import app.scai.core.transfer.TransferDatabase
 import app.scai.settings.SettingsRepository
@@ -277,17 +278,23 @@ class LocalMediaRepository(
      * Metadata as read, never inferred. Each row says where it came from: the file itself (EXIF /
      * the video container), Android's media database, or SCAI's transfer record (what the camera
      * session reported when the file was received). Missing values are left out, not guessed.
+     * [locale] formats sizes and dates; camera values keep the decimal point, as on the camera.
      */
-    suspend fun details(m: LocalMedia): MediaDetails = withContext(Dispatchers.IO) {
+    suspend fun details(m: LocalMedia, locale: Locale = Locale.US): MediaDetails = withContext(Dispatchers.IO) {
+        val dates = java.text.DateFormat.getDateTimeInstance(java.text.DateFormat.MEDIUM, java.text.DateFormat.SHORT, locale)
         val rows = mutableListOf<MetaRow>()
         fun a(l: String, v: String) { rows += MetaRow(l, v, MetaSource.ANDROID) }
         fun f(l: String, v: String) { rows += MetaRow(l, v, MetaSource.FILE) }
         a("File", m.name)
         a("Format", MediaFormat.of(m.name, m.mime).label + (m.mime.takeIf { it.isNotBlank() }?.let { " ($it)" } ?: ""))
-        a("Size", formatBytes(m.size))
-        a("Location", "${m.location.name.lowercase().replaceFirstChar { it.uppercase() }} · ${m.folder}")
+        a("Size", formatBytes(m.size, locale))
+        when (m.location) {
+            MediaLocation.PRIVATE -> a("Saved in", "Only in SCAI")
+            MediaLocation.GALLERY -> a("Saved in", "Gallery · ${m.folder}")
+            MediaLocation.FOLDER -> a("Saved in", "Folder · ${m.folder}")
+        }
         if (m.width > 0) a("Dimensions", "${m.width} × ${m.height}")
-        a("Added", java.text.DateFormat.getDateTimeInstance().format(java.util.Date(m.addedMillis)))
+        a("Added", dates.format(java.util.Date(m.addedMillis)))
         if (m.kind == MediaKind.VIDEO) {
             runCatching {
                 MediaMetadataRetriever().use { r ->
@@ -295,10 +302,10 @@ class LocalMediaRepository(
                     r.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull()?.let { f("Duration", formatDuration(it)) }
                     val w = r.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_WIDTH); val h = r.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_HEIGHT)
                     if (w != null && h != null) f("Resolution", "$w × $h")
-                    r.extractMetadata(MediaMetadataRetriever.METADATA_KEY_BITRATE)?.toLongOrNull()?.let { f("Bit rate (container)", "%.1f Mbps".format(it / 1_000_000.0)) }
+                    r.extractMetadata(MediaMetadataRetriever.METADATA_KEY_BITRATE)?.toLongOrNull()?.let { f("Bit rate (container)", String.format(locale, "%.1f Mbps", it / 1_000_000.0)) }
                     r.extractMetadata(MediaMetadataRetriever.METADATA_KEY_MIMETYPE)?.let { f("Container", it) }
                     if (Build.VERSION.SDK_INT >= 30) r.extractMetadata(MediaMetadataRetriever.METADATA_KEY_COLOR_TRANSFER)?.let {
-                        f("Transfer", when (it) { "6" -> "HLG"; "7" -> "PQ"; "3" -> "SDR (BT.709)"; else -> it })
+                        f("Gamma", when (it) { "6" -> "HLG"; "7" -> "PQ"; "3" -> "SDR (BT.709)"; else -> it })
                     }
                     r.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DATE)?.let { f("Recorded", it) }
                     r.extractMetadata(MediaMetadataRetriever.METADATA_KEY_LOCATION)?.let { f("Location data", it) }
@@ -317,7 +324,7 @@ class LocalMediaRepository(
                             if (fmt.containsKey(android.media.MediaFormat.KEY_FRAME_RATE)) {
                                 val fr = runCatching { fmt.getInteger(android.media.MediaFormat.KEY_FRAME_RATE).toFloat() }
                                     .getOrElse { fmt.getFloat(android.media.MediaFormat.KEY_FRAME_RATE) }
-                                f("Frame rate", "%.2f fps".format(fr))
+                                f("Frame rate", String.format(Locale.US, "%.2f fps", fr))
                             }
                         } else if (mime.startsWith("audio/")) f("Audio", mime.removePrefix("audio/"))
                     }
@@ -331,29 +338,33 @@ class LocalMediaRepository(
                     add("Make", ExifInterface.TAG_MAKE)
                     add("Camera", ExifInterface.TAG_MODEL)
                     add("Lens", ExifInterface.TAG_LENS_MODEL)
-                    add("Captured", ExifInterface.TAG_DATETIME_ORIGINAL)
+                    add("Captured", ExifInterface.TAG_DATETIME_ORIGINAL) { v -> exifDate(v)?.let(dates::format) ?: v }
                     add("Shutter", ExifInterface.TAG_EXPOSURE_TIME) { v -> v.toDoubleOrNull()?.let { if (it < 1) "1/${Math.round(1 / it)}" else "${it}s" } ?: v }
                     add("Aperture", ExifInterface.TAG_F_NUMBER) { "f/$it" }
                     add("ISO", ExifInterface.TAG_PHOTOGRAPHIC_SENSITIVITY)
                     add("Exposure comp.", ExifInterface.TAG_EXPOSURE_BIAS_VALUE) { v -> exposureBias(v) }
-                    add("Focal length", ExifInterface.TAG_FOCAL_LENGTH) { v -> rational(v)?.let { "%.0f mm".format(it) } ?: v }
+                    add("Focal length", ExifInterface.TAG_FOCAL_LENGTH) { v -> rational(v)?.let { String.format(Locale.US, "%.0f mm", it) } ?: v }
                     add("Focal length (35mm)", ExifInterface.TAG_FOCAL_LENGTH_IN_35MM_FILM) { "$it mm" }
                     // EXIF WhiteBalance only says auto (0) or manual (1); the preset itself is in Sony's maker note, which SCAI does not read.
                     add("White balance", ExifInterface.TAG_WHITE_BALANCE) { when (it) { "0" -> "Auto"; "1" -> "Manual"; else -> it } }
-                    add("Metering", ExifInterface.TAG_METERING_MODE)
-                    add("Program", ExifInterface.TAG_EXPOSURE_PROGRAM)
-                    add("Flash", ExifInterface.TAG_FLASH)
+                    add("Metering", ExifInterface.TAG_METERING_MODE) { v -> EXIF_METERING[v] ?: v }
+                    add("Exposure mode", ExifInterface.TAG_EXPOSURE_PROGRAM) { v -> EXIF_PROGRAM[v] ?: v }
+                    add("Flash", ExifInterface.TAG_FLASH) { v -> v.toIntOrNull()?.let { if (it and 1 == 1) "Fired" else "Did not fire" } ?: v }
                     if (e.getAttributeInt(ExifInterface.TAG_PIXEL_X_DIMENSION, 0) > 0)
                         f("Pixels", "${e.getAttribute(ExifInterface.TAG_PIXEL_X_DIMENSION)} × ${e.getAttribute(ExifInterface.TAG_PIXEL_Y_DIMENSION)}")
                     else if (e.getAttributeInt(ExifInterface.TAG_IMAGE_WIDTH, 0) > 0)
                         f("Pixels", "${e.getAttribute(ExifInterface.TAG_IMAGE_WIDTH)} × ${e.getAttribute(ExifInterface.TAG_IMAGE_LENGTH)}")
-                    e.latLong?.let { f("GPS", "%.5f, %.5f".format(it[0], it[1])) }
+                    e.latLong?.let { f("GPS", String.format(Locale.US, "%.5f, %.5f", it[0], it[1])) }
                     add("Software", ExifInterface.TAG_SOFTWARE)
                 }
             }
         }
         db.findByUri(m.uri.toString())?.let { r ->
-            rows += MetaRow("Received from", "${r.cameraModel} (${r.origin.name.lowercase().replace('_', ' ')})", MetaSource.TRANSFER)
+            rows += MetaRow("Received from", r.cameraModel, MetaSource.TRANSFER)
+            rows += MetaRow("How it got here", when (r.origin) {
+                TransferOrigin.REMOTE_CAPTURE -> "Taken with SCAI"; TransferOrigin.CARD_IMPORT -> "Copied from the card"
+                TransferOrigin.AUTO_IMPORT -> "Copied automatically"; TransferOrigin.RECORDED_MOVIE -> "Recorded with SCAI"
+            }, MetaSource.TRANSFER)
             if (r.name != m.name) rows += MetaRow("Name on camera", r.name, MetaSource.TRANSFER)
             r.sha256?.let { rows += MetaRow("SHA-256 at transfer", it.take(16) + "…", MetaSource.TRANSFER) }
             if (r.reducedPostview) rows += MetaRow("Note", "Reduced postview (camera did not provide the original)", MetaSource.TRANSFER)
@@ -558,7 +569,15 @@ class LocalMediaRepository(
             if (p.size == 2) p[0].toDoubleOrNull()?.let { n -> p[1].toDoubleOrNull()?.takeIf { it != 0.0 }?.let { n / it } } else v.toDoubleOrNull()
         }
 
-        fun exposureBias(v: String): String = rational(v)?.let { "%+.1f EV".format(it) } ?: "$v EV"
+        fun exposureBias(v: String): String = rational(v)?.let { String.format(Locale.US, "%+.1f EV", it) } ?: "$v EV"
+
+        // Names for the numeric EXIF codes (Exif 2.3: MeteringMode, ExposureProgram). Unknown codes are shown as they are.
+        private val EXIF_METERING = mapOf("1" to "Average", "2" to "Center", "3" to "Spot", "4" to "Multi-spot", "5" to "Multi", "6" to "Partial")
+        private val EXIF_PROGRAM = mapOf("1" to "M", "2" to "P", "3" to "A", "4" to "S")
+
+        /** EXIF writes local camera time as "2026:01:31 09:05:00". */
+        private fun exifDate(v: String): java.util.Date? =
+            runCatching { java.text.SimpleDateFormat("yyyy:MM:dd HH:mm:ss", Locale.US).apply { isLenient = false }.parse(v.trim()) }.getOrNull()
 
         /** SQL LIKE pattern and regex for `yyyy-MM-dd` date subfolders. */
         const val DATE_DIR_PATTERN = "____-__-__"

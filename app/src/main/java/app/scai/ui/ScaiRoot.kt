@@ -89,6 +89,7 @@ import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.view.WindowCompat
@@ -99,6 +100,7 @@ import app.scai.core.connection.LinkState
 import app.scai.core.transfer.TransferRecord
 import app.scai.settings.ThemeMode
 import app.scai.ui.components.haptic
+import app.scai.ui.components.sharedTextSize
 import app.scai.ui.glass.GlassBackdropHost
 import app.scai.ui.glass.GlassKind
 import app.scai.ui.glass.GlassSurface
@@ -305,23 +307,25 @@ private fun TabBar(selected: Tab, link: LinkState, vertical: Boolean, blur: Bool
                     }
                     .surface(if (vertical) 25.dp else 28.dp, lens),
             )
-            if (vertical) Column { tabs.forEachIndexed { i, t -> TabCell(t, i == index, link, true, Modifier.weight(1f).fillMaxWidth(), onSelect) } }
-            else Row { tabs.forEachIndexed { i, t -> TabCell(t, i == index, link, false, Modifier.weight(1f).fillMaxHeight(), onSelect) } }
+            val labels = tabs.map { t(it.label) }
+            // Large font sizes would push the labels out of the bar: they grow a little and stay on one line; the icon carries the meaning.
+            val grow = LocalDensity.current.fontScale.let { if (it > 1.15f) 1.15f / it else 1f }
+            val size = sharedTextSize(labels, ScaiType.label.copy(fontSize = (if (vertical) 9.sp else 10.5.sp) * grow, fontWeight = FontWeight.SemiBold), if (vertical) maxWidth - 3.dp else cell - 4.dp, min = 5f)
+            if (vertical) Column { tabs.forEachIndexed { i, t -> TabCell(t, i == index, link, true, size, Modifier.weight(1f).fillMaxWidth(), onSelect) } }
+            else Row { tabs.forEachIndexed { i, t -> TabCell(t, i == index, link, false, size, Modifier.weight(1f).fillMaxHeight(), onSelect) } }
         }
     }
 }
 
 @Composable
-private fun TabCell(tab: Tab, selected: Boolean, link: LinkState, small: Boolean, modifier: Modifier, onSelect: (Tab) -> Unit) {
+private fun TabCell(tab: Tab, selected: Boolean, link: LinkState, small: Boolean, textSize: TextUnit, modifier: Modifier, onSelect: (Tab) -> Unit) {
     val p = LocalScaiPalette.current
     val tap = haptic()
     val label = t(tab.label)
     val linked = tab == Tab.CONNECT && (link is LinkState.Connected || link is LinkState.Reconnecting)
     val state = if (!linked) null else if (link is LinkState.Connected) t("Connected") else t("Reconnecting…")
-    // Large font sizes would push the labels out of the bar; they grow only a little, the icon carries the meaning.
-    val scale = LocalDensity.current.fontScale.let { if (it > 1.15f) 1.15f / it else 1f }
     Box(
-        modifier.clip(RoundedCornerShape(28.dp))
+        modifier
             .selectable(selected, remember { MutableInteractionSource() }, null, role = Role.Tab) { if (!selected) { tap(); onSelect(tab) } }
             .semantics { contentDescription = label; if (state != null) stateDescription = state },
         contentAlignment = Alignment.Center,
@@ -331,7 +335,7 @@ private fun TabCell(tab: Tab, selected: Boolean, link: LinkState, small: Boolean
                 ScaiIcon(tab.icon, null, Modifier.size(if (small) 21.dp else 23.dp), tint = p.ink2, tone = if (selected) Tone.Blue else null)
                 if (linked) Dot(if (link is LinkState.Connected) p.good else p.warn, Modifier.align(Alignment.TopEnd).offset(x = 6.dp, y = (-1).dp))
             }
-            Text(label, style = ScaiType.label, fontSize = (if (small) 9.sp else 10.5.sp) * scale, lineHeight = (if (small) 11.sp else 13.sp) * scale,
+            Text(label, style = ScaiType.label, fontSize = textSize, lineHeight = textSize * 1.24f,
                 fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium, color = if (selected) p.accent else p.ink2, maxLines = 1, softWrap = false, overflow = TextOverflow.Visible)
         }
     }

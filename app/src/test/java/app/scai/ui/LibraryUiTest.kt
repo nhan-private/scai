@@ -2,17 +2,17 @@ package app.scai.ui
 
 import android.graphics.Bitmap
 import android.graphics.Color
-import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.SemanticsProperties
-import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.doubleClick
+import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isDialog
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipeLeft
 import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.isDialog
 import androidx.compose.ui.test.hasAnyAncestor
@@ -62,31 +62,52 @@ class LibraryUiTest {
         File(dir, ".DSC00009.JPG.part").writeBytes(ByteArray(4096)) // must never appear
     }
 
-    private fun tab(label: String) = compose.onAllNodes(hasContentDescription(label) and SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Tab)).onFirst()
     private fun shot(name: String) { compose.waitForIdle(); compose.mainClock.advanceTimeBy(1200); compose.waitForIdle(); compose.onRoot().captureRoboImage("build/screenshots/$name.png") }
-    private fun click(text: String) = compose.onAllNodes(hasText(text)).onFirst().performScrollTo().performClick()
 
-    private fun run(lang: String) {
+    private fun button(name: String) = compose.onAllNodes(hasContentDescription(name)).onFirst()
+
+    private fun open(lang: String) {
         seed()
         app.graph.settings.setLanguage(lang)
         compose.waitForIdle()
-        val vi = lang == "vi"
-        tab("Library").performClick()
+        compose.tab("Library", lang).performClick()
         compose.waitUntil(5_000) { compose.onAllNodes(hasContentDescription("DSC00001.JPG")).fetchSemanticsNodes().isNotEmpty() }
+    }
+
+    private fun run(lang: String) {
+        open(lang)
         assertTrue(compose.onAllNodes(hasContentDescription("DSC00009.JPG")).fetchSemanticsNodes().isEmpty())
         shot("phase12_library_grid_$lang")
-        click(if (vi) "Theo ngày" else "By date"); click(if (vi) "Lưới" else "Grid")
+        button(tr(lang, "Show as a list")).performClick()
         shot("phase12_library_list_by_date_$lang")
-        click(if (vi) "Bộ lọc" else "Filters"); shot("phase12_library_filters_$lang")
-        compose.onAllNodes(hasText(if (vi) "Xong" else "Done")).onFirst().performClick()
-        click(if (vi) "Bộ nhớ" else "Storage"); shot("phase12_library_storage_$lang")
-        compose.onAllNodes(hasText(if (vi) "Đóng" else "Close")).onFirst().performClick()
-        compose.onAllNodes(hasText("DSC00002.JPG")).onFirst().performTouchInput { longClick() }
-        compose.onAllNodes(hasContentDescription(if (vi) "Xóa" else "Delete")).onFirst().performScrollTo().performClick()
-        compose.waitUntil(3_000) { compose.onAllNodes(hasText(if (vi) "Xóa DSC00002.JPG khỏi điện thoại này?" else "Delete DSC00002.JPG from this phone?")).fetchSemanticsNodes().isNotEmpty() }
+        button(tr(lang, "Sort and filter")).performClick(); shot("phase12_library_filters_$lang")
+        compose.onAllNodes(hasText(tr(lang, "Done"))).onFirst().performClick(); compose.waitForIdle()
+        button(tr(lang, "Storage")).performClick(); shot("phase12_library_storage_$lang")
+        button(tr(lang, "Close")).performClick(); compose.waitForIdle()
+        compose.onAllNodes(hasText("DSC00002.JPG")).onFirst().performTouchInput { longClick() }; shot("phase12_library_selection_$lang")
+        button(tr(lang, "Delete")).performClick()
+        val question = tr(lang, "Delete %s from this phone?").format("DSC00002.JPG")
+        compose.waitUntil(3_000) { compose.onAllNodes(hasText(question)).fetchSemanticsNodes().isNotEmpty() }
         shot("phase12_library_delete_confirm_$lang")
         // Nothing is deleted until the user confirms.
         assertTrue(File(MediaWriter.privateDir(app), "DSC00002.JPG").exists())
+    }
+
+    /** One finger turns to the next photo at normal size (the zoom gesture used to swallow it) and moves an enlarged one. */
+    @Test fun swipingInTheViewerShowsTheNextPhoto() {
+        open("en")
+        button("DSC00001.JPG").performClick(); compose.waitForIdle()
+        fun shown(name: String) = compose.onAllNodes(hasText(name)).fetchSemanticsNodes().isNotEmpty()
+        compose.waitUntil(5_000) { shown("DSC00001.JPG") && compose.onAllNodes(hasContentDescription("DSC00001.JPG") and hasAnyAncestor(isDialog())).fetchSemanticsNodes().isNotEmpty() }
+        shot("library_viewer")
+        val photo = compose.onNode(hasContentDescription("DSC00001.JPG") and hasAnyAncestor(isDialog()))
+        photo.performTouchInput { doubleClick() }; compose.waitForIdle()
+        photo.performTouchInput { swipeLeft(startX = centerX + 60f, endX = centerX - 60f) }; compose.waitForIdle()
+        assertTrue("an enlarged photo moves, it does not turn the page", shown("DSC00001.JPG") && !shown("DSC00002.JPG"))
+        photo.performTouchInput { doubleClick() }; compose.waitForIdle()
+        photo.performTouchInput { swipeLeft() }
+        compose.waitUntil(5_000) { shown("DSC00002.JPG") }
+        button("File details").performClick(); compose.waitForIdle(); shot("library_viewer_details")
     }
 
     @Test fun libraryEnglish() = run("en")

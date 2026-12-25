@@ -371,7 +371,7 @@ fun TransferStatusCard(vm: AppViewModel) {
         }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Counter(t("Saved"), sum.savedThisSession, ScaiColors.Good, Modifier.weight(1f))
-            Counter(t("Downloading"), sum.active, ScaiColors.Info, Modifier.weight(1f))
+            Counter(t("Copying"), sum.active, ScaiColors.Info, Modifier.weight(1f))
             Counter(t("Waiting"), sum.queued, ScaiColors.TextPrimary, Modifier.weight(1f))
             Counter(t("Failed"), sum.failed, if (sum.failed > 0) ScaiColors.Bad else ScaiColors.TextTertiary, Modifier.weight(1f))
         }

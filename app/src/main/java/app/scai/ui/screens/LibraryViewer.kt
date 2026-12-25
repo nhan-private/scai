@@ -186,7 +186,8 @@ internal fun Viewer(vm: AppViewModel, items: List<LocalMedia>, start: Int, favor
 
 @Composable
 private fun DetailsPanel(vm: AppViewModel, m: LocalMedia, onClose: () -> Unit) {
-    val details by produceState<MediaDetails?>(null, m.key) { value = vm.graph.media.details(m) }
+    val lang = LocalLanguage.current
+    val details by produceState<MediaDetails?>(null, m.key, lang) { value = vm.graph.media.details(m, I18n.locale(lang)) }
     GlassSurface(Modifier.widthIn(max = 520.dp).fillMaxWidth(), radius = 26.dp, kind = GlassKind.Panel, blur = false) {
         Column(Modifier.heightIn(max = 420.dp).padding(start = 18.dp, end = 12.dp, top = 12.dp, bottom = 6.dp)) {
             SheetHeader(t("File details"), onClose)

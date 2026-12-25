@@ -15,7 +15,7 @@ export const COLORS = {
   rec: ['#E5342A', '#FF453A'], recDeep: ['#B3261E', '#B3261E'], tally: ['#FF453A', '#FF453A'],
   // glass
   fill: ['#FFFFFF/.72', '#FFFFFF/.075'], fillTop: ['#FFFFFF/.92', '#FFFFFF/.115'], fillStrong: ['#FFFFFF/.86', '#FFFFFF/.15'],
-  well: ['#0B1220/.055', '#FFFFFF/.065'], bar: ['#F7F9FF/.80', '#0E1732/.72'], solid: ['#FFFFFF', '#141C38'],
+  well: ['#E4E7EE/.55', '#FFFFFF/.065'], bar: ['#F7F9FF/.80', '#0E1732/.72'], solid: ['#FFFFFF', '#141C38'],
   rim: ['#FFFFFF/.95', '#FFFFFF/.26'], rimLow: ['#0B1220/.06', '#FFFFFF/.06'], hair: ['#0B1220/.08', '#FFFFFF/.085'],
   shade: ['#142C64/.16', '#000000/.42'], scrim: ['#0B1220/.34', '#02040A/.62'],
 }

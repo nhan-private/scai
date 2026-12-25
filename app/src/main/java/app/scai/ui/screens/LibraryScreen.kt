@@ -205,7 +205,7 @@ fun LibraryScreen(vm: AppViewModel, bars: PaddingValues, onConnect: () -> Unit) 
             // Low windows (a phone held sideways) keep the title and the sections on one line.
             if (maxWidth > 560.dp) Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
                 Text(t("Library"), style = ScaiType.title, color = ScaiColors.TextPrimary, maxLines = 1, modifier = Modifier.semantics { heading() })
-                GlassSegmented(sections, section, { section = it }, Modifier.weight(1f))
+                Box(Modifier.weight(1f)) { GlassSegmented(sections, section, { section = it }, Modifier.widthIn(max = 460.dp)) }
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp), content = buttons)
             } else Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 ScreenTitle(t("Library"), trailing = buttons)
@@ -341,7 +341,7 @@ private fun PhoneLibrary(vm: AppViewModel, view: LibraryView, onView: (LibraryVi
         ) {
             item(span = { GridItemSpan(maxLineSpan) }, key = "header") {
                 Column(Modifier.padding(bottom = 2.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    SearchField(view.query) { onView(view.copy(query = it)) }
+                    Box(Modifier.widthIn(max = 460.dp)) { SearchField(view.query) { onView(view.copy(query = it)) } }
                     ChipRow { MediaCollection.entries.forEach { c -> GlassChip(t(collectionLabel(c)), view.collection == c, { onView(view.copy(collection = c)) }) } }
                     if (albums.isNotEmpty()) ChipRow {
                         GlassChip(t("All albums"), view.album == null, { onView(view.copy(album = null)) }, icon = Glyph.Folder)
@@ -418,7 +418,7 @@ private fun PhoneLibrary(vm: AppViewModel, view: LibraryView, onView: (LibraryVi
     }
     confirmDelete?.let { list ->
         val body = t("The files are removed from this phone and cannot be restored here. Files on the camera's memory card stay.") + if (list.any { it.location == MediaLocation.GALLERY }) " " + t("For Gallery files, Android may ask you to confirm again.") else ""
-        ConfirmDialog(Glyph.Trash, if (list.size == 1) t("Delete %s from this phone?", list.first().name) else t("Delete %d files from this phone?", list.size), body + " (${fileSize(list.sumOf { it.size })})",
+        ConfirmDialog(Glyph.Trash, if (list.size == 1) t("Delete %s from this phone?", list.first().name) else t("Delete %d files from this phone?", list.size), body + " " + t("Frees %s.", fileSize(list.sumOf { it.size })),
             if (list.size == 1) t("Delete file") else t("Delete %d files", list.size), onDismiss = { confirmDelete = null }, onConfirm = {
                 confirmDelete = null; selected.clear()
                 vm.deleteMedia(list) { pi -> deleteLauncher.launch(IntentSenderRequest.Builder(pi.intentSender).build()) }
@@ -439,7 +439,7 @@ private fun FilterSheet(view: LibraryView, onView: (LibraryView) -> Unit, models
     GlassSheet(padding = 18.dp, gap = 12.dp, scroll = false) {
         SheetHeader(t("Sort and filter"), onDismiss)
         Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            SectionHeader(t("Show"))
+            SectionHeader(t("Show"), inset = 0.dp)
             FlowChips {
                 GlassChip(t("Saved by SCAI"), !view.all, { onView(view.copy(all = false)) })
                 GlassChip(t("Everything on this phone"), view.all, {
@@ -447,7 +447,7 @@ private fun FilterSheet(view: LibraryView, onView: (LibraryView) -> Unit, models
                 })
             }
             if (refused) Text(t("Allow access to photos and videos in Android settings to see files that SCAI did not save."), style = ScaiType.caption, color = ScaiColors.Warn)
-            SectionHeader(t("Sort by"))
+            SectionHeader(t("Sort by"), inset = 0.dp)
             FlowChips {
                 MediaSort.entries.forEach { s ->
                     // Days only make sense when the list is in date order.
@@ -455,24 +455,24 @@ private fun FilterSheet(view: LibraryView, onView: (LibraryView) -> Unit, models
                     GlassChip(t(sortLabel(s)), view.sort == s, { onView(view.copy(sort = s, grouping = grouping)) })
                 }
             }
-            SectionHeader(t("Group by"))
+            SectionHeader(t("Group by"), inset = 0.dp)
             FlowChips {
                 MediaGrouping.entries.forEach { g ->
                     val sort = if (g == MediaGrouping.DATE && view.sort != MediaSort.OLDEST) MediaSort.NEWEST else view.sort
                     GlassChip(t(when (g) { MediaGrouping.NONE -> "No groups"; MediaGrouping.DATE -> "Day"; MediaGrouping.TYPE -> "File type" }), view.grouping == g, { onView(view.copy(grouping = g, sort = sort)) })
                 }
             }
-            SectionHeader(t("Date"))
+            SectionHeader(t("Date"), inset = 0.dp)
             FlowChips { DatePreset.entries.forEach { d -> GlassChip(t(d.label), view.date == d, { onView(view.copy(date = d)) }) } }
             if (models.isNotEmpty()) {
-                SectionHeader(t("Camera"))
+                SectionHeader(t("Camera"), inset = 0.dp)
                 FlowChips { models.forEach { m -> GlassChip(t(m), m in view.models, { onView(view.copy(models = view.models.toggle(m))) }) } }
                 Text(t("SCAI only knows the camera of files it received from one."), style = ScaiType.caption, color = ScaiColors.TextTertiary)
             }
-            SectionHeader(t("Picture size"))
+            SectionHeader(t("Picture size"), inset = 0.dp)
             FlowChips { ResolutionBucket.entries.forEach { r -> GlassChip(t(r.label), r in view.resolutions, { onView(view.copy(resolutions = view.resolutions.toggle(r))) }) } }
             Text(t("Android gives the picture size. It is unknown for files kept only in SCAI or in a folder you chose."), style = ScaiType.caption, color = ScaiColors.TextTertiary)
-            SectionHeader(t("File size"))
+            SectionHeader(t("File size"), inset = 0.dp)
             FlowChips { SizeBucket.entries.forEach { s -> GlassChip(t(s.label), s in view.sizes, { onView(view.copy(sizes = view.sizes.toggle(s))) }) } }
         }
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -503,11 +503,11 @@ private fun StoragePanel(vm: AppViewModel, onDismiss: () -> Unit) {
                         LiquidProgress(1f - rep.deviceFreeBytes.toFloat() / rep.deviceTotalBytes, Modifier.padding(vertical = 4.dp), color = if (rep.lowSpace) ScaiColors.Warn else null)
                     } else Text(t("Android did not say how much space is free."), style = ScaiType.body, color = ScaiColors.TextTertiary)
                     if (rep.lowSpace) StatusPill(t("Almost full. Large files may not fit."), ScaiColors.Warn, icon = Glyph.Warning)
-                    SectionHeader(t("Library") + " · " + t(if (rep.libraryCount == 1) "%1\$d file · %2\$s" else "%1\$d files · %2\$s", rep.libraryCount, fileSize(rep.libraryBytes)))
+                    SectionHeader(t("Library") + " · " + t(if (rep.libraryCount == 1) "%1\$d file · %2\$s" else "%1\$d files · %2\$s", rep.libraryCount, fileSize(rep.libraryBytes)), inset = 0.dp)
                     rep.byFormat.forEach { (k, n, b) -> KeyValueLine(t(k), "$n · ${fileSize(b)}") }
-                    if (rep.byLocation.isNotEmpty()) SectionHeader(t("Where the files are"))
+                    if (rep.byLocation.isNotEmpty()) SectionHeader(t("Where the files are"), inset = 0.dp)
                     rep.byLocation.forEach { (k, n, b) -> KeyValueLine(t(placeName(k)), "$n · ${fileSize(b)}") }
-                    SectionHeader(t("Temporary files"))
+                    SectionHeader(t("Temporary files"), inset = 0.dp)
                     KeyValueLine(t("Small pictures of your files"), "${fileSize(rep.thumbnailMemoryBytes)} / ${fileSize(rep.thumbnailMemoryMaxBytes)}")
                     KeyValueLine(t("Small pictures from the camera"), fileSize(rep.cardThumbBytes))
                     KeyValueLine(t("Other temporary files"), fileSize(rep.cacheBytes))

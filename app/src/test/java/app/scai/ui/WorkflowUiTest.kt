@@ -102,8 +102,8 @@ class WorkflowUiTest {
 
     @Test fun workflowPanelsVietnamese() {
         render("vi", "phase11_workflow_vi")
-        compose.onNodeWithText("Áp dụng một phần: đã đổi 1/4 thiết lập").assertExists()
-        compose.onNodeWithText("Chỉ hiển thị trong SCAI (không ghi vào file)").assertExists()
+        compose.onNodeWithText(tr("vi", "Partly applied: %1\$d of %2\$d settings changed").format(1, 4)).assertExists()
+        compose.onNodeWithText(tr("vi", "Send 1 setting to the camera")).assertExists()
     }
 
     @Test fun modeChipSendsOnlyWhenTapped() {
