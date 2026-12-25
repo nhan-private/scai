@@ -1,5 +1,6 @@
 package app.scai.core.transfer
 
+import app.scai.forgetFileProviderPaths
 import android.app.Application
 import androidx.test.core.app.ApplicationProvider
 import app.scai.core.camera.CameraIdentity
@@ -64,10 +65,7 @@ class MediaPersistenceTest {
     private val cam = CameraIdentity("Sony", "ILCE-FX30", "1.00", "FX30SER")
 
     @Before fun setUp() {
-        runCatching {
-            val f = androidx.core.content.FileProvider::class.java.getDeclaredField("sCache").apply { isAccessible = true }
-            (f.get(null) as MutableMap<*, *>).clear()
-        }
+        forgetFileProviderPaths()
         ctx = ApplicationProvider.getApplicationContext()
         scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
         settings = SettingsRepository(ctx)

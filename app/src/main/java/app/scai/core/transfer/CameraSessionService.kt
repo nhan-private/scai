@@ -17,6 +17,7 @@ import app.scai.MainActivity
 import app.scai.R
 import app.scai.ScaiApplication
 import app.scai.core.connection.LinkState
+import app.scai.core.log.ScaiLog
 import app.scai.settings.SettingsRepository
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -26,7 +27,7 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.conflate
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
@@ -49,19 +50,24 @@ class CameraSessionService : Service() {
         val nm = getSystemService(NotificationManager::class.java)
         nm.createNotificationChannel(NotificationChannel(CHANNEL, getString(R.string.notif_channel), NotificationManager.IMPORTANCE_LOW))
         val type = if (Build.VERSION.SDK_INT >= 29) ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE else 0
-        ServiceCompat.startForeground(this, ID, build(getString(R.string.notif_connecting), null, -1f), type)
+        // Android refuses when SCAI has left the screen in the meantime; the session then works without the service while SCAI is open.
+        runCatching { ServiceCompat.startForeground(this, ID, build(getString(R.string.notif_connecting), null, -1f), type) }.onFailure {
+            ScaiLog.w("SCAI", "Foreground service refused: ${it.message}")
+            stopSelf(); return
+        }
         wakeLock = getSystemService(PowerManager::class.java).newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "scai:session").apply {
             setReferenceCounted(false); acquire(4 * 60 * 60 * 1000L)
         }
         val graph = (application as ScaiApplication).graph
         job = scope.launch {
-            combine(graph.connection.state, graph.transfers.summary, shown) { s, t, _ -> s to t }.collectLatest { (state, sum) ->
-                val connected = state is LinkState.Connected || state is LinkState.Reconnecting || state is LinkState.Connecting
-                val busy = sum.active + sum.queued > 0
-                if (!connected && !busy) {
+            // conflate: the newest state is always shown, however fast they come; states in between may be skipped.
+            combine(graph.connection.state, graph.transfers.summary, shown) { s, t, _ -> s to t }.conflate().collect { (state, sum) ->
+                if (idle(state, sum)) {
                     delay(3000)
-                    stopSelf(); return@collectLatest
+                    if (idle(graph.connection.state.value, graph.transfers.summary.value)) stopSelf()
+                    return@collect
                 }
+                val busy = sum.active + sum.queued > 0
                 val title = when (state) {
                     is LinkState.Connected -> getString(R.string.notif_connected, state.session.identity.displayName)
                     is LinkState.Reconnecting -> getString(R.string.notif_reconnecting)
@@ -71,9 +77,14 @@ class CameraSessionService : Service() {
                 val text = if (busy) getString(R.string.notif_transfers, sum.active + sum.queued, sum.savedThisSession)
                 else getString(R.string.notif_saved, sum.savedThisSession)
                 nm.notify(ID, build(title, text, if (sum.active > 0) sum.currentProgress else -1f))
+                // Android drops updates when many come in less than a second, and the dropped one could be the last.
+                delay(UPDATE_MILLIS)
             }
         }
     }
+
+    private fun idle(state: LinkState, sum: TransferSummary) =
+        state !is LinkState.Connected && state !is LinkState.Reconnecting && state !is LinkState.Connecting && sum.active + sum.queued == 0
 
     private fun build(title: String, text: String?, progress: Float): Notification {
         val pi = PendingIntent.getActivity(this, 0, Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE)
@@ -101,6 +112,7 @@ class CameraSessionService : Service() {
     companion object {
         private const val CHANNEL = "camera_session"
         private const val ID = 42
+        private const val UPDATE_MILLIS = 400L
         private val shown = MutableStateFlow(0)
 
         /** Android drops notifications sent before the user allowed them, so the current one is sent again after a yes. */

@@ -78,6 +78,4 @@ object ScaiColors {
 
     /** Recording red and tally: the same in both appearances, readable over any picture. */
     val Rec: Color get() = DarkPalette.rec
-    val RecDeep: Color get() = DarkPalette.recDeep
-    val Tally: Color get() = DarkPalette.tally
 }

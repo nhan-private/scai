@@ -1,5 +1,6 @@
 package app.scai.core.transfer
 
+import app.scai.forgetFileProviderPaths
 import android.app.Application
 import androidx.test.core.app.ApplicationProvider
 import app.scai.core.camera.CameraIdentity
@@ -46,10 +47,7 @@ class StorageSpaceTest {
     private val cam = CameraIdentity("Sony", "ILCE-7M4", "3.00", "SER1")
 
     @Before fun setUp() {
-        runCatching {
-            val f = androidx.core.content.FileProvider::class.java.getDeclaredField("sCache").apply { isAccessible = true }
-            (f.get(null) as MutableMap<*, *>).clear()
-        }
+        forgetFileProviderPaths()
         val ctx = ApplicationProvider.getApplicationContext<Application>()
         scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
         settings = SettingsRepository(ctx)

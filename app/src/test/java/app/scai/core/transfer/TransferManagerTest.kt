@@ -1,5 +1,6 @@
 package app.scai.core.transfer
 
+import app.scai.forgetFileProviderPaths
 import android.app.Application
 import androidx.test.core.app.ApplicationProvider
 import app.scai.core.camera.CameraIdentity
@@ -42,12 +43,7 @@ class TransferManagerTest {
     private val cam = CameraIdentity("Sony", "ILCE-7M4", "3.00", "SER1")
 
     @Before fun setUp() {
-        // FileProvider caches path roots statically per authority; Robolectric gives every test a new
-        // data directory, so reset the cache (on a device there is only one data directory).
-        runCatching {
-            val f = androidx.core.content.FileProvider::class.java.getDeclaredField("sCache").apply { isAccessible = true }
-            (f.get(null) as MutableMap<*, *>).clear()
-        }
+        forgetFileProviderPaths()
         val ctx = ApplicationProvider.getApplicationContext<Application>()
         scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
         settings = SettingsRepository(ctx)

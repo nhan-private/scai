@@ -1,6 +1,5 @@
 package app.scai.ui.screens
 
-import android.Manifest
 import android.app.Activity
 import android.app.PendingIntent
 import android.content.ClipData
@@ -85,10 +84,12 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
 import androidx.documentfile.provider.DocumentFile
+import androidx.lifecycle.compose.LifecycleResumeEffect
 import app.scai.core.camera.MediaKind
 import app.scai.core.media.DateRange
 import app.scai.core.media.LocalMedia
 import app.scai.core.media.LocalMediaRepository
+import app.scai.core.media.MediaAccess
 import app.scai.core.media.MediaCollection
 import app.scai.core.media.MediaFilter
 import app.scai.core.media.MediaFormat
@@ -114,7 +115,6 @@ import app.scai.ui.components.EmptyState
 import app.scai.ui.components.FocusClearOfBars
 import app.scai.ui.components.GlassButton
 import app.scai.ui.components.GlassChip
-import app.scai.ui.components.GlassDialog
 import app.scai.ui.components.GlassIconButton
 import app.scai.ui.components.GlassSegmented
 import app.scai.ui.components.GlassSheet
@@ -284,15 +284,12 @@ private fun PhoneLibrary(vm: AppViewModel, view: LibraryView, onView: (LibraryVi
     val scope = rememberCoroutineScope()
     val transfers by vm.transferSummary.collectAsState()
 
-    LaunchedEffect(view.all, transfers.savedThisSession) { vm.refreshLibrary(view.all) }
-
-    val permLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { r ->
-        if (r.values.any { it }) onView(view.copy(all = true)) else vm.toast("Allow access to photos and videos in Android settings to see files that SCAI did not save.", ToastKind.PROBLEM)
+    val access = rememberMediaAccess { answer ->
+        // Reading again covers a changed choice of files: the view itself stays the same then.
+        if (answer != MediaAccess.NONE) { onView(view.copy(all = true)); vm.refreshLibrary(true) }
+        else vm.toast("Allow access to photos and videos in Android settings to see files that SCAI did not save.", ToastKind.PROBLEM)
     }
-    fun showAll(on: Boolean) {
-        val perms = if (Build.VERSION.SDK_INT >= 33) arrayOf(Manifest.permission.READ_MEDIA_IMAGES, Manifest.permission.READ_MEDIA_VIDEO) else arrayOf(Manifest.permission.READ_EXTERNAL_STORAGE)
-        if (!on || perms.all { ContextCompat.checkSelfPermission(context, it) == PackageManager.PERMISSION_GRANTED }) onView(view.copy(all = on)) else permLauncher.launch(perms)
-    }
+    LaunchedEffect(view.all, transfers.savedThisSession, access.now) { vm.refreshLibrary(view.all) }
     var deleteQuestion by remember { mutableStateOf<PendingIntent?>(null) }
     val deleteLauncher = rememberLauncherForActivityResult(ActivityResultContracts.StartIntentSenderForResult()) { res ->
         vm.deleteAnswered(res.resultCode == Activity.RESULT_OK) { deleteQuestion = it }
@@ -362,6 +359,10 @@ private fun PhoneLibrary(vm: AppViewModel, view: LibraryView, onView: (LibraryVi
                             GlassChip(t("All albums"), view.album == null, { onView(view.copy(album = null)) }, icon = Glyph.Folder)
                             albums.forEach { a -> GlassChip("${a.name} · ${a.uris.size}", view.album == a.id, { onView(view.copy(album = if (view.album == a.id) null else a.id)) }) }
                         }
+                        if (view.all && access.now == MediaAccess.SELECTED) Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                            Text(t("SCAI sees only the photos and videos you chose."), style = ScaiType.caption, color = ScaiColors.TextSecondary, modifier = Modifier.weight(1f).padding(start = 4.dp))
+                            GlassChip(t("Choose more"), false, access.ask, icon = Glyph.ImageAdd)
+                        }
                         if (view.filters > 0) StatusPill(if (view.filters == 1) t("1 filter is on") else t("%d filters are on", view.filters), ScaiColors.Accent, icon = Glyph.Filter)
                         val stats = remember(items) { vm.graph.media.storageStats() }
                         if (stats.totalBytes > 0 && stats.freeBytes in 0 until StorageReport.LOW_SPACE_BYTES)
@@ -376,7 +377,7 @@ private fun PhoneLibrary(vm: AppViewModel, view: LibraryView, onView: (LibraryVi
                 }
                 if (ordered.isEmpty() && !loading && computed) item(span = { GridItemSpan(maxLineSpan) }, key = "empty") {
                     if (items.isEmpty()) EmptyState(Glyph.Library, t("No photos or videos yet"), t("Photos you take or copy with SCAI appear here once they are saved and checked."), tone = Tone.Orange) {
-                        if (!view.all) GlassButton(t("Show everything on this phone"), { showAll(true) }, icon = Glyph.Phone)
+                        if (!view.all) GlassButton(t("Show everything on this phone"), { if (access.now != MediaAccess.NONE) onView(view.copy(all = true)) else access.ask() }, icon = Glyph.Phone)
                     } else EmptyState(Glyph.Search, t("Nothing found"), t("No file fits the search and the filters."), tone = Tone.Neutral) {
                         GlassButton(t("Show all files"), { onView(view.cleared().copy(collection = MediaCollection.ALL, album = null, query = "")) }, icon = Glyph.Restore)
                     }
@@ -443,24 +444,35 @@ private fun PhoneLibrary(vm: AppViewModel, view: LibraryView, onView: (LibraryVi
     viewerIndex?.let { start -> Viewer(vm, ordered, start, favorites, onClose = { viewerIndex = null }, onDelete = { m -> confirmDelete = listOf(m) }, onSaved = { vm.refreshLibrary(view.all) }) }
 }
 
+// ---------------------------------------------------------------------------- access to the files of other apps
+
+private class MediaAccessState(val now: MediaAccess, val ask: () -> Unit)
+
+/** What Android allows at the moment, read again on every return to SCAI, and the question to Android; [onAnswer] gets the result. */
+@Composable
+private fun rememberMediaAccess(onAnswer: (MediaAccess) -> Unit): MediaAccessState {
+    val context = LocalContext.current
+    fun read() = MediaAccess.of(Build.VERSION.SDK_INT) { ContextCompat.checkSelfPermission(context, it) == PackageManager.PERMISSION_GRANTED }
+    var now by remember { mutableStateOf(read()) }
+    LifecycleResumeEffect(Unit) { now = read(); onPauseOrDispose {} }
+    val launcher = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { now = read(); onAnswer(now) }
+    return MediaAccessState(now) { launcher.launch(MediaAccess.permissions(Build.VERSION.SDK_INT).toTypedArray()) }
+}
+
 // ---------------------------------------------------------------------------- sheets
 
 @Composable
 private fun FilterSheet(view: LibraryView, onView: (LibraryView) -> Unit, models: List<String>, onDismiss: () -> Unit) = DialogFrame(onDismiss) {
     fun <T> Set<T>.toggle(v: T) = if (v in this) this - v else this + v
-    val context = LocalContext.current
-    val perms = if (Build.VERSION.SDK_INT >= 33) arrayOf(Manifest.permission.READ_MEDIA_IMAGES, Manifest.permission.READ_MEDIA_VIDEO) else arrayOf(Manifest.permission.READ_EXTERNAL_STORAGE)
     var refused by remember { mutableStateOf(false) }
-    val ask = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { r -> refused = r.values.none { it }; if (!refused) onView(view.copy(all = true)) }
+    val access = rememberMediaAccess { answer -> refused = answer == MediaAccess.NONE; if (!refused) onView(view.copy(all = true)) }
     GlassSheet(padding = 18.dp, gap = 12.dp, scroll = false) {
         SheetHeader(t("Sort and filter"), onDismiss)
         Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             SectionHeader(t("Show"), inset = 0.dp)
             FlowChips {
                 GlassChip(t("Saved by SCAI"), !view.all, { onView(view.copy(all = false)) })
-                GlassChip(t("Everything on this phone"), view.all, {
-                    if (perms.all { ContextCompat.checkSelfPermission(context, it) == PackageManager.PERMISSION_GRANTED }) onView(view.copy(all = true)) else ask.launch(perms)
-                })
+                GlassChip(t("Everything on this phone"), view.all, { if (access.now != MediaAccess.NONE) onView(view.copy(all = true)) else access.ask() })
             }
             if (refused) Text(t("Allow access to photos and videos in Android settings to see files that SCAI did not save."), style = ScaiType.caption, color = ScaiColors.Warn)
             SectionHeader(t("Sort by"), inset = 0.dp)

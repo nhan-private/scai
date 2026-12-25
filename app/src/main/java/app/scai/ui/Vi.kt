@@ -482,6 +482,8 @@ internal object Vi {
         "Photos you take or copy with SCAI appear here once they are saved and checked." to
             "Ảnh bạn chụp hoặc chép bằng SCAI sẽ hiện ở đây sau khi lưu và kiểm tra xong.",
         "Show everything on this phone" to "Xem tất cả trên điện thoại",
+        "SCAI sees only the photos and videos you chose." to "SCAI chỉ thấy những ảnh và video bạn đã chọn.",
+        "Choose more" to "Chọn thêm",
         "No file fits the search and the filters." to "Không có tệp nào khớp với từ khóa và bộ lọc.",
         "Show all files" to "Xem tất cả tệp",
         "%1\$d file · %2\$s" to "%1\$d tệp · %2\$s",

@@ -11,7 +11,6 @@ import app.scai.core.camera.CameraSession
 import app.scai.core.camera.CameraStatus
 import app.scai.core.camera.Capability
 import app.scai.core.camera.MediaKind
-import app.scai.core.camera.PropId
 import app.scai.core.camera.RemoteMediaItem
 import app.scai.core.media.LocalMedia
 import app.scai.core.transfer.TransferRecord
@@ -97,7 +96,6 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     // ------------------------------------------------------------ settings on the camera
     fun setProperty(p: CameraProp, key: String) { controls.setProperty(p, key) }
     fun stepProperty(p: CameraProp, delta: Int) { controls.stepProperty(p, delta) }
-    fun propOf(id: PropId): CameraProp? = camera.state.value.prop(id)
 
     // ------------------------------------------------------------ photography controls
     val photoControls = controls.photoControls
@@ -168,10 +166,6 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     override fun onCleared() {
         liveView.reset()
         super.onCleared()
-    }
-
-    companion object {
-        fun isPhotoKind(k: MediaKind) = k == MediaKind.PHOTO || k == MediaKind.RAW
     }
 }
 

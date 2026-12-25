@@ -1,13 +1,12 @@
 package app.scai.integration
 
+import app.scai.forgetFileProviderPaths
 import app.scai.domain.ApplyStatus
 import app.scai.domain.PresetKind
 import androidx.test.core.app.ApplicationProvider
 import app.scai.ScaiApplication
 import app.scai.core.camera.Capability
 import app.scai.core.camera.FocusState
-import app.scai.core.camera.PropId
-import app.scai.core.camera.ValueTag
 import app.scai.core.connection.LinkState
 import app.scai.core.remoteapi.DiscoveredCamera
 import app.scai.core.sony.SimulatedSonyCamera
@@ -22,7 +21,6 @@ import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -57,10 +55,7 @@ class AppIntegrationTest {
     }
 
     @Before fun setUp() {
-        runCatching {
-            val f = androidx.core.content.FileProvider::class.java.getDeclaredField("sCache").apply { isAccessible = true }
-            (f.get(null) as MutableMap<*, *>).clear()
-        }
+        forgetFileProviderPaths()
         app = ApplicationProvider.getApplicationContext()
         graph.settings.updateTransfer { it.copy(destination = StorageDestination.SCAI_PRIVATE) }
         MediaWriter.privateDir(app).listFiles()?.forEach { it.delete() }

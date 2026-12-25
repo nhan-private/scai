@@ -15,7 +15,6 @@ import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.unit.dp
 import app.scai.core.ptp.PtpPropDesc
 import app.scai.core.ptp.PtpType
@@ -25,7 +24,6 @@ import app.scai.core.sony.SonyCode
 import app.scai.core.sony.SonyFormat
 import app.scai.domain.PhotoControl
 import app.scai.domain.PhotoControls
-import app.scai.domain.PhotoSetting
 import app.scai.ui.glass.GlassBackdropHost
 import app.scai.ui.screens.PhotoControlActions
 import app.scai.ui.screens.VideoControlsContent

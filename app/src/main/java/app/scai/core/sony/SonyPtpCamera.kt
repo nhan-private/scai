@@ -32,7 +32,6 @@ import app.scai.core.ptp.PtpOp
 import app.scai.core.ptp.PtpPropDesc
 import app.scai.core.ptp.PtpRc
 import app.scai.core.ptp.PtpResponse
-import app.scai.core.ptp.PtpReader
 import app.scai.core.ptp.PtpSession
 import app.scai.core.ptp.PtpType
 import app.scai.core.ptp.PtpValue

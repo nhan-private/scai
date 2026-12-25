@@ -1,5 +1,6 @@
 package app.scai.core.log
 
+import app.scai.forgetFileProviderPaths
 import android.app.Application
 import android.content.Intent
 import android.net.Uri
@@ -20,10 +21,7 @@ class ReportFileTest {
     private val app: Application = ApplicationProvider.getApplicationContext()
 
     @Before fun freshProvider() {
-        runCatching {
-            val f = androidx.core.content.FileProvider::class.java.getDeclaredField("sCache").apply { isAccessible = true }
-            (f.get(null) as MutableMap<*, *>).clear()
-        }
+        forgetFileProviderPaths()
     }
 
     @Test fun aVeryLongReportTravelsAsASmallIntentWithTheWholeTextInAFile() {

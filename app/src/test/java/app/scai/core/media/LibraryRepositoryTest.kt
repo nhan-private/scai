@@ -1,5 +1,6 @@
 package app.scai.core.media
 
+import app.scai.forgetFileProviderPaths
 import android.app.Application
 import android.graphics.Bitmap
 import android.graphics.Color
@@ -42,10 +43,7 @@ class LibraryRepositoryTest {
     private lateinit var dir: File
 
     @Before fun setUp() {
-        runCatching {
-            val f = androidx.core.content.FileProvider::class.java.getDeclaredField("sCache").apply { isAccessible = true }
-            (f.get(null) as MutableMap<*, *>).clear()
-        }
+        forgetFileProviderPaths()
         ctx = ApplicationProvider.getApplicationContext()
         db = TransferDatabase(ctx)
         repo = LocalMediaRepository(ctx, SettingsRepository(ctx), db)

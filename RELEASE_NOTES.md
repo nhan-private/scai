@@ -21,6 +21,11 @@ camera is connected and no longer covers the first screen.
 **Library.** When you delete a photo that another app saved, Android asks you once more. If you say no, the photo now
 keeps its favourite mark and its albums. Files that could not be deleted are reported. Thousands of files
 can be deleted at once; sharing that many shows a message instead of closing SCAI.
+On Android 14 and later you can let SCAI see only some photos: it shows those, and *Choose more* adds others. Before, it
+said that access was refused. Opening a photo shows its small picture at once.
+
+**Saving.** A photo that arrives in the first moment after opening SCAI is no longer at risk of being taken for a
+leftover and deleted. The notification always ends with the final count, also when many files arrive quickly.
 
 **Videos.** SCAI has its own player in the new design: first picture, play and pause, a slider for the position. It fixes
 a fault on Android 10 and 11 (the page behind showed through while a video played) and AVCHD videos that were

@@ -1,5 +1,6 @@
 package app.scai.ui
 
+import app.scai.forgetFileProviderPaths
 import android.graphics.Bitmap
 import android.graphics.Color
 import androidx.compose.ui.test.doubleClick
@@ -14,19 +15,21 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeLeft
 import androidx.compose.ui.test.longClick
-import androidx.compose.ui.test.isDialog
-import androidx.compose.ui.test.hasAnyAncestor
 import androidx.test.core.app.ApplicationProvider
 import app.scai.MainActivity
 import app.scai.ScaiApplication
+import app.scai.core.media.MediaAccess
 import app.scai.core.transfer.MediaWriter
 import androidx.exifinterface.media.ExifInterface
 import com.github.takahirom.roborazzi.captureRoboImage
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 import java.io.File
@@ -44,11 +47,7 @@ class LibraryUiTest {
     private val app get() = ApplicationProvider.getApplicationContext<ScaiApplication>()
 
     private fun seed() {
-        // FileProvider caches its path strategy per authority across Robolectric app instances.
-        runCatching {
-            val f = androidx.core.content.FileProvider::class.java.getDeclaredField("sCache").apply { isAccessible = true }
-            (f.get(null) as MutableMap<*, *>).clear()
-        }
+        forgetFileProviderPaths()
         val dir = MediaWriter.privateDir(app)
         dir.listFiles()?.forEach { it.delete() }
         val colours = listOf(Color.rgb(200, 120, 60), Color.rgb(40, 90, 160), Color.rgb(60, 140, 80), Color.rgb(150, 50, 120))
@@ -108,6 +107,23 @@ class LibraryUiTest {
         photo.performTouchInput { swipeLeft() }
         compose.waitUntil(5_000) { shown("DSC00002.JPG") }
         button("File details").performClick(); compose.waitForIdle(); shot("library_viewer_details")
+    }
+
+    /** Android 14 and later: only some files were picked. SCAI shows those and offers to pick more, instead of reporting "no access". */
+    @Test fun pickedPhotosAreShownWithAWayToPickMore() {
+        shadowOf(app).grantPermissions(MediaAccess.PICKED)
+        open("vi")
+        fun shown(text: String) = compose.onAllNodes(hasText(tr("vi", text))).fetchSemanticsNodes().isNotEmpty()
+        assertFalse(shown("SCAI sees only the photos and videos you chose."))
+        button(tr("vi", "Sort and filter")).performClick(); compose.waitForIdle()
+        compose.onAllNodes(hasText(tr("vi", "Everything on this phone"))).onFirst().performClick(); compose.waitForIdle()
+        assertFalse("not reported as refused", shown("Allow access to photos and videos in Android settings to see files that SCAI did not save."))
+        compose.onAllNodes(hasText(tr("vi", "Done"))).onFirst().performClick(); compose.waitForIdle()
+        compose.waitUntil(5_000) { shown("SCAI sees only the photos and videos you chose.") }
+        shot("library_picked_photos")
+        compose.onAllNodes(hasText(tr("vi", "Choose more"))).onFirst().performClick(); compose.waitForIdle()
+        val asked = shadowOf(compose.activity).lastRequestedPermission
+        assertEquals(MediaAccess.permissions(35), asked.requestedPermissions.toList())
     }
 
     @Test fun libraryEnglish() = run("en")

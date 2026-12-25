@@ -53,6 +53,11 @@ the background while Android asks for memory, killed by Android and opened again
 | With a keyboard, the tab bar did not show where the focus was, and rows and switches hardly did | keyboard check on the emulator | one clear ring for every control; its picture is measured in both appearances (`HeldButtonsTest`) |
 | Shutter, autofocus and the locked screen could not be used with a keyboard, and autofocus not with a screen reader | the same | Enter, Space and the screen reader's double tap work |
 | A video without a thumbnail showed two signs on top of each other | emulator, library with sample files | one sign; private videos now have a thumbnail |
+| Android 14 and later, only some photos allowed: the library said that access was refused and showed none of them | reading the code against Android's rules | the chosen files are shown, and *Choose more* adds others (`MediaAccessTest`, `LibraryUiTest`) |
+| A file that arrived in the first moment after opening could be taken for a leftover of the last run and deleted while it was being written | a test that failed once in 500 runs | leftovers must be older than the start of the app (`TransferManagerTest`) |
+| The notification could stay at "Files left: 1" after the last file was saved: Android drops updates that come too fast | reading the code against Android's rules | never more than three updates a second, and the last one is always shown (`NotificationPermissionTest`) |
+| If Android refused the background service, SCAI would have closed | the same | the camera stays connected while SCAI is open, without the service |
+| Android 10: the second line of the heading on the Connect page came out at half its size on one of four visits | emulator, Android 10; measured in a loop | the gradient is laid over the finished letters instead of being part of the text style, which Android 10's runtime compiler got wrong (`HeadingTest`) |
 | Android's own per-app language list did not offer SCAI's languages | lint (a file nothing referred to) | `localeConfig` is now named in the manifest |
 
 ## 6. Not verified

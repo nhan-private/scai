@@ -2,7 +2,6 @@ package app.scai.ui.components
 
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.MutableTransitionState
 import androidx.compose.animation.core.animateFloatAsState
@@ -19,7 +18,6 @@ import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsFocusedAsState
-import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
@@ -70,16 +68,21 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Paint
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.withSaveLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.InputMode
 import androidx.compose.ui.input.key.Key
@@ -129,7 +132,6 @@ import app.scai.ui.glass.GlassSurface
 import app.scai.ui.glass.SoftShadow
 import app.scai.ui.glass.SurfaceLook
 import app.scai.ui.glass.focusMark
-import app.scai.ui.glass.softShadow
 import app.scai.ui.glass.surface
 import app.scai.ui.glass.touchFeedback
 import app.scai.ui.glass.well
@@ -459,19 +461,35 @@ fun GlassCard(modifier: Modifier = Modifier, padding: PaddingValues = PaddingVal
 @Composable
 fun HeroCard(status: @Composable () -> Unit, line1: String, line2: String, body: String?, modifier: Modifier = Modifier, actions: @Composable ColumnScope.() -> Unit) {
     val p = LocalScaiPalette.current
-    val accent = remember(p) { Brush.linearGradient(listOf(p.headA, p.headB)) }
     GlassSurface(modifier.fillMaxWidth(), radius = 30.dp) {
         Column(Modifier.fillMaxWidth().padding(22.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
             status()
             Column(Modifier.semantics(mergeDescendants = true) { heading() }) {
                 Text(line1, style = ScaiType.hero, color = p.ink)
-                Text(line2, style = ScaiType.hero.copy(brush = accent))
+                GradientText(line2, ScaiType.hero, p.headA, p.headB)
             }
             if (body != null) Text(body, style = ScaiType.body, color = p.ink2)
             Column(Modifier.fillMaxWidth().padding(top = 2.dp), verticalArrangement = Arrangement.spacedBy(4.dp), content = actions)
         }
     }
 }
+
+/**
+ * [text] filled with a gradient, which is laid over the finished letters. A text style with a brush does the same with less
+ * code, but on Android 10 such a line came out at half its size now and then: the font size got lost in code that Android had
+ * compiled while the app was running. With the app compiled in advance it never happened.
+ */
+@Composable
+private fun GradientText(text: String, style: TextStyle, from: Color, to: Color) = Text(text, Modifier.drawWithCache {
+    val brush = Brush.linearGradient(listOf(from, to), Offset.Zero, Offset(size.width, size.height))
+    val area = Rect(Offset.Zero, size).inflate(8.dp.toPx()) // accents may reach over the edge
+    onDrawWithContent {
+        drawContext.canvas.withSaveLayer(area, Paint()) {
+            drawContent()
+            drawRect(brush, area.topLeft, area.size, blendMode = BlendMode.SrcIn)
+        }
+    }
+}, style = style)
 
 /** One figure with its icon, two or more side by side. */
 @Composable
@@ -746,5 +764,3 @@ fun PressableBox(onClick: () -> Unit, modifier: Modifier = Modifier, radius: Dp 
     val src = remember { MutableInteractionSource() }
     Box(modifier.touchFeedback(src, Tokens.pressCard, radius).clip(RoundedCornerShape(radius)).clickable(src, null, role = Role.Button, onClickLabel = onClickLabel, onClick = onClick), content = content)
 }
-
-fun Modifier.ifTrue(cond: Boolean, block: Modifier.() -> Modifier): Modifier = if (cond) block() else this

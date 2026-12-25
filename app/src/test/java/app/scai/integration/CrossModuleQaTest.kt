@@ -1,5 +1,6 @@
 package app.scai.integration
 
+import app.scai.forgetFileProviderPaths
 import androidx.test.core.app.ApplicationProvider
 import app.scai.ScaiApplication
 import app.scai.core.connection.LinkState
@@ -58,10 +59,7 @@ class CrossModuleQaTest {
     private fun model() = (graph.connection.state.value as? LinkState.Connected)?.session?.identity?.model
 
     @Before fun setUp() {
-        runCatching {
-            val f = androidx.core.content.FileProvider::class.java.getDeclaredField("sCache").apply { isAccessible = true }
-            (f.get(null) as MutableMap<*, *>).clear()
-        }
+        forgetFileProviderPaths()
         app = ApplicationProvider.getApplicationContext()
         graph.settings.updateTransfer { it.copy(destination = StorageDestination.SCAI_PRIVATE) }
         MediaWriter.privateDir(app).listFiles()?.forEach { it.delete() }

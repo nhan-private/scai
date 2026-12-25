@@ -97,7 +97,6 @@ object Motion {
     /** Fades keep running with reduced motion: they carry meaning without moving anything. */
     fun <T> fade(): TweenSpec<T> = Tokens.tweenCalm.spec()
     fun <T> press(): FiniteAnimationSpec<T> = if (reduced) snap() else Tokens.tweenPress.spec()
-    fun <T> settle(): FiniteAnimationSpec<T> = if (reduced) snap() else Tokens.tweenSettle.spec()
     fun <T> rise(delay: Int = 0): FiniteAnimationSpec<T> = if (reduced) snap() else Tokens.tweenRise.spec(delay)
     fun <T> theme(): TweenSpec<T> = if (reduced) Tokens.tweenCalm.spec() else Tokens.tweenTheme.spec()
 

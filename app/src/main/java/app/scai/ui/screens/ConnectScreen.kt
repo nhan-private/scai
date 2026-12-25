@@ -85,7 +85,6 @@ import app.scai.ui.theme.ScaiType
 import app.scai.ui.theme.Tone
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
-import java.util.Locale
 
 @Composable
 fun ConnectScreen(vm: AppViewModel, bars: PaddingValues, onOpenMonitor: () -> Unit, onOpenLibrary: () -> Unit) {
