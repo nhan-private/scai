@@ -156,7 +156,7 @@ class TransferDatabase(context: Context) : SQLiteOpenHelper(context, "scai_libra
         }
 
     /** Marks transfers left unfinished by a previous run (created before [before]) as failed. */
-    @Synchronized fun failInterrupted(before: Long = System.currentTimeMillis(), reason: String = "Interrupted (app was closed during transfer)") {
+    @Synchronized fun failInterrupted(before: Long = System.currentTimeMillis(), reason: String = TransferManager.INTERRUPTED) {
         val cv = ContentValues().apply { put("state", TransferState.FAILED.name); put("error", reason); put("bytes", 0) }
         writableDatabase.update("transfers", cv, "state IN ('QUEUED','RECEIVING','VERIFYING') AND created_at < ?", arrayOf(before.toString()))
     }

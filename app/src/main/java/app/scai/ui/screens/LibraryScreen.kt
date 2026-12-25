@@ -100,6 +100,7 @@ import app.scai.core.media.RenameResult
 import app.scai.core.media.ResolutionBucket
 import app.scai.core.media.SizeBucket
 import app.scai.core.media.StorageReport
+import app.scai.core.transfer.files
 import app.scai.ui.AppViewModel
 import app.scai.ui.I18n
 import app.scai.ui.LocalLanguage
@@ -305,7 +306,7 @@ private fun PhoneLibrary(vm: AppViewModel, view: LibraryView, onView: (LibraryVi
             val chosen = items.filter { it.key in selected }
             scope.launch {
                 val n = withContext(Dispatchers.IO) { exportTo(context, tree, chosen) }
-                vm.toast("Exported $n of ${chosen.size} file(s)", if (n == chosen.size) ToastKind.DONE else ToastKind.PROBLEM)
+                vm.toast("Copied $n of ${files(chosen.size)}", if (n == chosen.size) ToastKind.DONE else ToastKind.PROBLEM)
             }
         }
     }

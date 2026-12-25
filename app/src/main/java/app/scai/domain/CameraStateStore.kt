@@ -10,6 +10,7 @@ import app.scai.core.camera.PropId
 import app.scai.core.connection.LinkState
 import app.scai.core.error.NotConnectedException
 import app.scai.core.camera.UnsupportedByCameraException
+import app.scai.core.log.ScaiLog
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.SharingStarted
@@ -72,7 +73,9 @@ class CameraStateStore(
         val s = requireSession()
         if (capability !in s.capabilities.value) {
             val why = s.capabilityEvidence[capability]
-            throw UnsupportedByCameraException("$what is not available: " + (why ?: "the camera does not report it on this connection"))
+            // The evidence is for the log and the diagnostics report; people only need to know that it cannot be done here.
+            ScaiLog.w("Capability", "$what refused: ${why ?: "not reported on this connection"}")
+            throw UnsupportedByCameraException("The camera does not offer this on the current connection.")
         }
         return s
     }

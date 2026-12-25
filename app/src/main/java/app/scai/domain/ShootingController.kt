@@ -119,7 +119,7 @@ class ShootingController(
     fun zoom(tele: Boolean) = launch("Zoom") {
         val s = store.requireCapability(Capability.ZOOM, "Zoom")
         (s as? RemoteApiCamera)?.zoom(if (tele) "in" else "out")
-            ?: throw UnsupportedByCameraException("Zoom is not available on this connection")
+            ?: throw UnsupportedByCameraException("The camera does not offer this on the current connection.")
     }
 
     private companion object { const val TAG = "Shooting" }

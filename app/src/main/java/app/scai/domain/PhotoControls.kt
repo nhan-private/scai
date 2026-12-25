@@ -7,7 +7,7 @@ import app.scai.core.camera.ValueTag
 
 enum class PhotoSection(val title: String) {
     MODE("Exposure mode"), EXPOSURE("Exposure"), FOCUS("Focus"), WHITE_BALANCE("White balance"),
-    METERING_DRO("Metering & dynamic range"), DRIVE("Drive"), RECORDING("Recording settings"),
+    METERING_DRO("Metering and dynamic range"), DRIVE("Drive"), RECORDING("Recording settings"),
 }
 
 /** Which panel the controls are built for. */
@@ -35,7 +35,7 @@ enum class PhotoSetting(val propId: PropId, val title: String, val section: Phot
     DRO(PropId.DRO, "DRO / Auto HDR", PhotoSection.METERING_DRO, ControlKind.CHOICE),
     DRIVE_MODE(PropId.DRIVE_MODE, "Drive mode", PhotoSection.DRIVE, ControlKind.CHOICE),
     MOVIE_FORMAT(PropId.MOVIE_FORMAT, "Movie file format", PhotoSection.RECORDING, ControlKind.CHOICE),
-    MOVIE_RECORDING(PropId.MOVIE_QUALITY, "Recording setting (resolution / frame rate / bitrate)", PhotoSection.RECORDING, ControlKind.CHOICE),
+    MOVIE_RECORDING(PropId.MOVIE_QUALITY, "Recording quality", PhotoSection.RECORDING, ControlKind.CHOICE),
     PICTURE_PROFILE(PropId.PICTURE_PROFILE, "Picture profile", PhotoSection.RECORDING, ControlKind.CHOICE),
     ;
 
@@ -120,18 +120,18 @@ object PhotoControls {
             else -> Availability.ADJUSTABLE
         }
         var note: String? = when (availability) {
-            Availability.INACTIVE -> "Disabled by the camera in its current mode"
+            Availability.INACTIVE -> "Not used in the camera's current mode"
             Availability.READ_ONLY -> readOnlyReason(s, expoTag)
             Availability.ADJUSTABLE -> null
         }
         // Kelvin only applies with colour-temperature white balance (when the WB value is known).
         if (s == PhotoSetting.COLOR_TEMP && wb?.currentTag != null && wb.currentTag != ValueTag.WB_COLOR_TEMP) {
             availability = Availability.INACTIVE
-            note = "Choose colour-temperature white balance to set Kelvin"
+            note = "Set white balance to colour temperature to choose a Kelvin value"
         }
-        if (availability == Availability.ADJUSTABLE && isAuto && s.kind == ControlKind.SCALE) note = "Auto — turn Auto off to choose a value"
+        if (availability == Availability.ADJUSTABLE && isAuto && s.kind == ControlKind.SCALE) note = "Turn Auto off to choose a value"
         if (s in rawValueSettings && p.options.all { it.tag == null } && (note == null || availability == Availability.ADJUSTABLE)) {
-            note = listOfNotNull(note, "Shown as the camera's codes: Sony does not document these values. Compare with the camera's menu.").joinToString(" ")
+            note = listOfNotNull(note, "These are the camera's own codes, because Sony does not publish their names. Compare them with the menu on the camera.").joinToString(" ")
         }
 
         val steppable = availability == Availability.ADJUSTABLE && (!isAuto || s.kind == ControlKind.CHOICE)
@@ -153,10 +153,10 @@ object PhotoControls {
         return when {
             s == PhotoSetting.APERTURE && (letter == "P" || letter == "S" || auto) -> "Set by the camera in ${modeName(expo)} mode"
             s == PhotoSetting.SHUTTER && (letter == "P" || letter == "A" || auto) -> "Set by the camera in ${modeName(expo)} mode"
-            s == PhotoSetting.EXPOSURE_MODE -> "Changed on the camera (mode dial or MENU)"
+            s == PhotoSetting.EXPOSURE_MODE -> "Change it on the camera, with the mode dial or MENU"
             s in setOf(PhotoSetting.MOVIE_FORMAT, PhotoSetting.MOVIE_RECORDING, PhotoSetting.PICTURE_PROFILE) ->
-                "The camera does not allow changing this remotely now — use the camera's menu"
-            else -> "The camera does not allow changing this now"
+                "It cannot be changed from the phone now. Use the menu on the camera."
+            else -> "The camera does not allow this change right now."
         }
     }
 
@@ -168,7 +168,7 @@ object PhotoControls {
     private val exposureGroups = listOf<Pair<String, (String?) -> Boolean>>(
         "Still" to { t -> t in setOf(ValueTag.EXPO_P, ValueTag.EXPO_A, ValueTag.EXPO_S, ValueTag.EXPO_M, ValueTag.EXPO_AUTO) },
         "Movie" to { t -> ValueTag.isMovieMode(t) },
-        "S&Q (slow & quick)" to { t -> ValueTag.isSqMode(t) },
+        "S&Q (slow and quick)" to { t -> ValueTag.isSqMode(t) },
         "High frame rate" to { t -> t == ValueTag.EXPO_HFR },
     )
 
@@ -182,7 +182,7 @@ object PhotoControls {
         if (s == PhotoSetting.EXPOSURE_MODE) {
             val out = exposureGroups.mapNotNull { (title, f) -> options.filter { f(it.tag) }.takeIf { it.isNotEmpty() }?.let { OptionGroup(title, it) } }
             val other = options.filter { o -> exposureGroups.none { it.second(o.tag) } }
-            val all = if (other.isEmpty()) out else out + OptionGroup("Other modes reported by the camera", other)
+            val all = if (other.isEmpty()) out else out + OptionGroup("Other modes on this camera", other)
             return if (all.size <= 1) listOf(OptionGroup("", options)) else all
         }
         if (s != PhotoSetting.DRIVE_MODE) return listOf(OptionGroup("", options))
@@ -190,7 +190,7 @@ object PhotoControls {
             options.filter { it.tag == tag }.takeIf { it.isNotEmpty() }?.let { OptionGroup(title, it) }
         }
         val other = options.filter { o -> driveGroups.none { it.first == o.tag } }
-        return if (other.isEmpty()) out else out + OptionGroup("Other modes reported by the camera", other)
+        return if (other.isEmpty()) out else out + OptionGroup("Other modes on this camera", other)
     }
 
     /** Expected standard modes per setting (by tag) and their display names. */

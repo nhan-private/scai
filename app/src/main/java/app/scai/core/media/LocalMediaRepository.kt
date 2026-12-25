@@ -17,7 +17,11 @@ import androidx.documentfile.provider.DocumentFile
 import androidx.exifinterface.media.ExifInterface
 import app.scai.core.camera.TransferOrigin
 import app.scai.core.camera.MediaKind
+import app.scai.core.error.ErrorMapper
+import app.scai.core.error.UserFacingException
+import app.scai.core.log.ScaiLog
 import app.scai.core.transfer.TransferDatabase
+import app.scai.core.transfer.TransferManager
 import app.scai.settings.SettingsRepository
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -254,18 +258,20 @@ class LocalMediaRepository(
         val failed = ArrayList<String>()
         for (m in items) {
             if (m.location == MediaLocation.GALLERY) { already++; continue }
-            val t = runCatching { writer.create(s, m.name, m.kind) }.getOrElse { failed += "${m.name}: ${it.message}"; continue }
+            val t = runCatching { writer.create(s, m.name, m.kind) }.getOrElse { failed += "${m.name}: ${ErrorMapper.map(it, fallback = ErrorMapper.FILE).message}"; continue }
             try {
                 val v = app.scai.core.transfer.VerifyingOutputStream(t.output)
-                (resolver.openInputStream(m.uri) ?: throw java.io.IOException("Cannot read ${m.name}")).use { it.copyTo(v, 256 * 1024) }
+                (resolver.openInputStream(m.uri) ?: throw UserFacingException("The file could not be read.")).use { it.copyTo(v, 256 * 1024) }
                 v.close()
-                app.scai.core.transfer.FormatCheck.check(m.name, v.head, v.tail(), v.count)?.let { throw java.io.IOException(it) }
-                if (m.size > 0 && v.count != m.size) throw java.io.IOException("Copied ${v.count} of ${m.size} bytes")
+                app.scai.core.transfer.FormatCheck.check(m.name, v.head, v.tail(), v.count)?.let { why ->
+                    ScaiLog.w("Library", "Check failed for ${m.name}: $why"); throw UserFacingException(TransferManager.DAMAGED)
+                }
+                if (m.size > 0 && v.count != m.size) throw UserFacingException(TransferManager.INCOMPLETE)
                 val stored = t.storedSize()
-                if (stored >= 0 && stored != v.count) throw java.io.IOException("Storage reports $stored bytes, expected ${v.count}")
+                if (stored >= 0 && stored != v.count) throw UserFacingException(TransferManager.NOT_WRITTEN)
                 t.publish(); saved++
             } catch (e: Exception) {
-                t.abort(); failed += "${m.name}: ${e.message}"
+                t.abort(); failed += "${m.name}: ${ErrorMapper.map(e, fallback = ErrorMapper.FILE).message}"
             }
         }
         SaveResult(saved, already, failed)
@@ -302,7 +308,7 @@ class LocalMediaRepository(
                     r.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull()?.let { f("Duration", formatDuration(it)) }
                     val w = r.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_WIDTH); val h = r.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_HEIGHT)
                     if (w != null && h != null) f("Resolution", "$w × $h")
-                    r.extractMetadata(MediaMetadataRetriever.METADATA_KEY_BITRATE)?.toLongOrNull()?.let { f("Bit rate (container)", String.format(locale, "%.1f Mbps", it / 1_000_000.0)) }
+                    r.extractMetadata(MediaMetadataRetriever.METADATA_KEY_BITRATE)?.toLongOrNull()?.let { f("Bitrate", String.format(locale, "%.1f Mbps", it / 1_000_000.0)) }
                     r.extractMetadata(MediaMetadataRetriever.METADATA_KEY_MIMETYPE)?.let { f("Container", it) }
                     if (Build.VERSION.SDK_INT >= 30) r.extractMetadata(MediaMetadataRetriever.METADATA_KEY_COLOR_TRANSFER)?.let {
                         f("Gamma", when (it) { "6" -> "HLG"; "7" -> "PQ"; "3" -> "SDR (BT.709)"; else -> it })
@@ -342,9 +348,9 @@ class LocalMediaRepository(
                     add("Shutter", ExifInterface.TAG_EXPOSURE_TIME) { v -> v.toDoubleOrNull()?.let { if (it < 1) "1/${Math.round(1 / it)}" else "${it}s" } ?: v }
                     add("Aperture", ExifInterface.TAG_F_NUMBER) { "f/$it" }
                     add("ISO", ExifInterface.TAG_PHOTOGRAPHIC_SENSITIVITY)
-                    add("Exposure comp.", ExifInterface.TAG_EXPOSURE_BIAS_VALUE) { v -> exposureBias(v) }
+                    add("Exposure compensation", ExifInterface.TAG_EXPOSURE_BIAS_VALUE) { v -> exposureBias(v) }
                     add("Focal length", ExifInterface.TAG_FOCAL_LENGTH) { v -> rational(v)?.let { String.format(Locale.US, "%.0f mm", it) } ?: v }
-                    add("Focal length (35mm)", ExifInterface.TAG_FOCAL_LENGTH_IN_35MM_FILM) { "$it mm" }
+                    add("Focal length (35 mm equivalent)", ExifInterface.TAG_FOCAL_LENGTH_IN_35MM_FILM) { "$it mm" }
                     // EXIF WhiteBalance only says auto (0) or manual (1); the preset itself is in Sony's maker note, which SCAI does not read.
                     add("White balance", ExifInterface.TAG_WHITE_BALANCE) { when (it) { "0" -> "Auto"; "1" -> "Manual"; else -> it } }
                     add("Metering", ExifInterface.TAG_METERING_MODE) { v -> EXIF_METERING[v] ?: v }
@@ -365,10 +371,10 @@ class LocalMediaRepository(
                 TransferOrigin.REMOTE_CAPTURE -> "Taken with SCAI"; TransferOrigin.CARD_IMPORT -> "Copied from the card"
                 TransferOrigin.AUTO_IMPORT -> "Copied automatically"; TransferOrigin.RECORDED_MOVIE -> "Recorded with SCAI"
             }, MetaSource.TRANSFER)
-            if (r.name != m.name) rows += MetaRow("Name on camera", r.name, MetaSource.TRANSFER)
-            r.sha256?.let { rows += MetaRow("SHA-256 at transfer", it.take(16) + "…", MetaSource.TRANSFER) }
-            if (r.reducedPostview) rows += MetaRow("Note", "Reduced postview (camera did not provide the original)", MetaSource.TRANSFER)
-            if (r.preview) rows += MetaRow("Note", "Optimized preview copy", MetaSource.TRANSFER)
+            if (r.name != m.name) rows += MetaRow("Name on the camera", r.name, MetaSource.TRANSFER)
+            r.sha256?.let { rows += MetaRow("Checksum when saved (SHA-256)", it.take(16) + "…", MetaSource.TRANSFER) }
+            if (r.reducedPostview) rows += MetaRow("Note", "Small copy, because the camera did not send the original", MetaSource.TRANSFER)
+            if (r.preview) rows += MetaRow("Note", "Small copy made by SCAI", MetaSource.TRANSFER)
         }
         MediaDetails(rows)
     }
@@ -389,27 +395,27 @@ class LocalMediaRepository(
             MediaLocation.PRIVATE -> {
                 val dir = app.scai.core.transfer.MediaWriter.privateDir(context)
                 val src = File(dir, m.name); val dst = File(dir, name)
-                if (dst.exists()) return@withContext RenameResult.Invalid("A file named $name already exists")
-                if (!src.exists()) return@withContext RenameResult.Failed("The file no longer exists")
-                if (!src.renameTo(dst)) return@withContext RenameResult.Failed("Android refused the rename")
+                if (dst.exists()) return@withContext RenameResult.Invalid("There is already a file named $name")
+                if (!src.exists()) return@withContext RenameResult.Failed("The file is no longer there")
+                if (!src.renameTo(dst)) return@withContext RenameResult.Failed("Android did not allow the new name")
                 m.copy(uri = FileProvider.getUriForFile(context, "${context.packageName}.files", dst), name = name)
             }
             MediaLocation.FOLDER -> {
-                val doc = DocumentFile.fromSingleUri(context, m.uri) ?: return@withContext RenameResult.Failed("The file is no longer available")
+                val doc = DocumentFile.fromSingleUri(context, m.uri) ?: return@withContext RenameResult.Failed("The file is no longer there")
                 val parent = settings.current.transfer.folderUri?.let { DocumentFile.fromTreeUri(context, it.toUri()) }
-                if (parent?.findFile(name) != null) return@withContext RenameResult.Invalid("A file named $name already exists")
+                if (parent?.findFile(name) != null) return@withContext RenameResult.Invalid("There is already a file named $name")
                 val newUri = runCatching { android.provider.DocumentsContract.renameDocument(resolver, doc.uri, name) }.getOrNull()
-                    ?: return@withContext RenameResult.Failed("The folder's storage provider refused the rename")
+                    ?: return@withContext RenameResult.Failed("The app that manages this folder did not allow the new name")
                 m.copy(uri = newUri, name = name)
             }
             MediaLocation.GALLERY -> {
-                if (existsInGallery(m, name)) return@withContext RenameResult.Invalid("A file named $name already exists")
+                if (existsInGallery(m, name)) return@withContext RenameResult.Invalid("There is already a file named $name")
                 try {
                     val n = resolver.update(m.uri, android.content.ContentValues().apply { put(MediaStore.MediaColumns.DISPLAY_NAME, name) }, null, null)
-                    if (n <= 0) return@withContext RenameResult.Failed("Android did not rename the file")
+                    if (n <= 0) return@withContext RenameResult.Failed("Android did not allow the new name")
                 } catch (e: SecurityException) {
                     if (Build.VERSION.SDK_INT >= 30) return@withContext RenameResult.NeedsPermission(MediaStore.createWriteRequest(resolver, listOf(m.uri)))
-                    return@withContext RenameResult.Failed("This file belongs to another app and cannot be renamed by SCAI")
+                    return@withContext RenameResult.Failed("This file belongs to another app, so SCAI cannot rename it")
                 }
                 m.copy(name = name)
             }
@@ -549,7 +555,7 @@ class LocalMediaRepository(
         fun validateName(base: String): String? = when {
             base.isBlank() -> "Enter a name"
             base.startsWith(".") -> "The name cannot start with a dot"
-            base.length > MAX_NAME -> "The name is too long (at most $MAX_NAME characters)"
+            base.length > MAX_NAME -> "The name is too long. Use up to $MAX_NAME characters"
             ILLEGAL.containsMatchIn(base) -> "The name cannot contain / \\ : * ? \" < > |"
             base.endsWith(".part") -> "The name cannot end with .part"
             else -> null

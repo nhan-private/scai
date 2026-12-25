@@ -56,60 +56,61 @@ object WorkflowSupport {
     private fun cinema(properties: List<CameraProp>, capabilities: Set<Capability>, modes: List<PropOption>): List<WorkflowItem> = buildList {
         val pp = prop(properties, PropId.PICTURE_PROFILE)
         add(when {
-            pp == null -> WorkflowItem("Picture Profile", SupportLevel.UNSUPPORTED, "not reported by the camera on this connection or in its current mode")
-            !pp.writable -> WorkflowItem("Picture Profile", SupportLevel.PARTIAL, "reported read-only in the current mode")
-            rawOnly(pp) -> WorkflowItem("Picture Profile", SupportLevel.PARTIAL, "selectable, but the camera reports the slots as raw codes; SCAI cannot name them")
-            else -> WorkflowItem("Picture Profile", SupportLevel.FULL, "reported and changeable")
+            pp == null -> WorkflowItem("Picture Profile", SupportLevel.UNSUPPORTED, "The camera does not report it in this mode or on this connection.")
+            !pp.writable -> WorkflowItem("Picture Profile", SupportLevel.PARTIAL, "You can see it, but not change it in the current mode.")
+            rawOnly(pp) -> WorkflowItem("Picture Profile", SupportLevel.PARTIAL, "You can choose a slot, but the camera only gives code numbers, so SCAI cannot name them.")
+            else -> WorkflowItem("Picture Profile", SupportLevel.FULL, "You can see and change it.")
         })
         // A picture-profile slot is user-configurable on the camera (gamma, colour mode, …); its number
         // does not say which gamma it holds, and SCAI knows no property that reports the gamma itself.
-        add(WorkflowItem("S-Log2 / S-Log3 / S-Cinetone / HLG", SupportLevel.UNSUPPORTED,
-            "the gamma inside a picture-profile slot is set on the camera and is not reported over PTP; " +
-                "SCAI can select a slot (when reported) but cannot tell or set which gamma it uses"))
-        add(WorkflowItem("Gamma / colour mode", SupportLevel.UNSUPPORTED, "no documented PTP property for gamma or colour mode is known to SCAI"))
-        add(WorkflowItem("Cine EI", SupportLevel.UNSUPPORTED, "no documented PTP property code for Cine EI is known to SCAI"))
-        add(WorkflowItem("Cine EI Quick", SupportLevel.UNSUPPORTED, "no documented PTP property code for Cine EI Quick is known to SCAI"))
-        add(WorkflowItem("Base ISO", SupportLevel.UNSUPPORTED, "no documented PTP property code for base ISO is known to SCAI"))
+        add(WorkflowItem("S-Log2, S-Log3, S-Cinetone, HLG", SupportLevel.UNSUPPORTED,
+            "The gamma inside a picture profile is set on the camera, and the camera does not report it. " +
+                "SCAI can choose a profile, but cannot see or change its gamma."))
+        add(WorkflowItem("Gamma and colour mode", SupportLevel.UNSUPPORTED, "Sony has not documented a way to read or change it from a phone."))
+        add(WorkflowItem("Cine EI", SupportLevel.UNSUPPORTED, "Sony has not documented a way to read or change it from a phone."))
+        add(WorkflowItem("Cine EI Quick", SupportLevel.UNSUPPORTED, "Sony has not documented a way to read or change it from a phone."))
+        add(WorkflowItem("Base ISO", SupportLevel.UNSUPPORTED, "Sony has not documented a way to read or change it from a phone."))
         val ei = prop(properties, PropId.EXPOSURE_INDEX)
         add(when {
-            ei == null -> WorkflowItem("Exposure Index (EI)", SupportLevel.UNSUPPORTED, "not reported by the camera on this connection or in its current mode")
-            !ei.writable -> WorkflowItem("Exposure Index (EI)", SupportLevel.PARTIAL, "reported read-only (shown, not changeable)")
-            else -> WorkflowItem("Exposure Index (EI)", SupportLevel.FULL, "reported and changeable")
+            ei == null -> WorkflowItem("Exposure Index (EI)", SupportLevel.UNSUPPORTED, "The camera does not report it in this mode or on this connection.")
+            !ei.writable -> WorkflowItem("Exposure Index (EI)", SupportLevel.PARTIAL, "You can see it, but not change it in the current mode.")
+            else -> WorkflowItem("Exposure Index (EI)", SupportLevel.FULL, "You can see and change it.")
         })
         val rec = prop(properties, PropId.MOVIE_QUALITY)
         add(when {
-            rec == null -> WorkflowItem("Recording frame rate / resolution / bitrate", SupportLevel.UNSUPPORTED, "movie record setting not reported")
-            rawOnly(rec) -> WorkflowItem("Recording frame rate / resolution / bitrate", SupportLevel.PARTIAL,
-                "one combined Sony setting; values are raw codes, so frame rate, resolution and bitrate cannot be named or set separately")
-            else -> WorkflowItem("Recording frame rate / resolution / bitrate", SupportLevel.PARTIAL,
-                "one combined Sony setting (as named by the camera); not separately adjustable")
+            rec == null -> WorkflowItem("Frame rate, resolution, bitrate", SupportLevel.UNSUPPORTED, "The camera does not report its recording quality.")
+            rawOnly(rec) -> WorkflowItem("Frame rate, resolution, bitrate", SupportLevel.PARTIAL,
+                "The camera has one combined setting and gives it as a code number, so the three cannot be shown or changed separately.")
+            else -> WorkflowItem("Frame rate, resolution, bitrate", SupportLevel.PARTIAL,
+                "The camera has one combined setting, so the three cannot be changed separately.")
         })
         val fmt = prop(properties, PropId.MOVIE_FORMAT)
         add(when {
-            fmt == null -> WorkflowItem("Codec / recording format", SupportLevel.UNSUPPORTED, "movie file format not reported")
-            rawOnly(fmt) -> WorkflowItem("Codec / recording format", SupportLevel.PARTIAL, "selectable; values are raw codes SCAI cannot name")
-            else -> WorkflowItem("Codec / recording format", if (fmt.writable) SupportLevel.FULL else SupportLevel.PARTIAL,
-                if (fmt.writable) "reported and changeable" else "reported read-only")
+            fmt == null -> WorkflowItem("Codec and file format", SupportLevel.UNSUPPORTED, "The camera does not report its movie file format.")
+            rawOnly(fmt) -> WorkflowItem("Codec and file format", SupportLevel.PARTIAL, "You can choose one, but the camera only gives code numbers, so SCAI cannot name them.")
+            else -> WorkflowItem("Codec and file format", if (fmt.writable) SupportLevel.FULL else SupportLevel.PARTIAL,
+                if (fmt.writable) "You can see and change it." else "You can see it, but not change it in the current mode.")
         })
-        add(WorkflowItem("Project frame rate", SupportLevel.UNSUPPORTED, "no documented PTP property code for the project (system) frame rate is known to SCAI"))
+        add(WorkflowItem("Project frame rate", SupportLevel.UNSUPPORTED, "Sony has not documented a way to read or change it from a phone."))
         val sq = modes.filter { ValueTag.isSqMode(it.tag) }
         add(when {
-            sq.isEmpty() -> WorkflowItem("Slow & Quick Motion", SupportLevel.UNSUPPORTED, "the camera lists no S&Q exposure mode")
-            else -> WorkflowItem("Slow & Quick Motion", SupportLevel.PARTIAL,
-                "S&Q modes can be selected (${sq.joinToString { it.label }}); the S&Q frame rate has no known PTP property")
+            sq.isEmpty() -> WorkflowItem("Slow and quick motion (S&Q)", SupportLevel.UNSUPPORTED, "The camera lists no S&Q mode.")
+            else -> WorkflowItem("Slow and quick motion (S&Q)", SupportLevel.PARTIAL,
+                "You can choose these S&Q modes: ${sq.joinToString { it.label }}. Sony has not documented how to change the S&Q frame rate.")
         })
-        add(WorkflowItem("Start / stop recording", if (Capability.MOVIE_RECORD in capabilities) SupportLevel.FULL else SupportLevel.UNSUPPORTED,
-            if (Capability.MOVIE_RECORD in capabilities) "camera reports movie recording on this connection" else "not available on this connection"))
-        add(WorkflowItem("LUT Preview", SupportLevel.FULL, "SCAI display only (Phase 10); nothing is sent to the camera or written to its files"))
+        add(WorkflowItem("Start and stop recording", if (Capability.MOVIE_RECORD in capabilities) SupportLevel.FULL else SupportLevel.UNSUPPORTED,
+            if (Capability.MOVIE_RECORD in capabilities) "Works on this connection." else "Not available on this connection."))
+        add(WorkflowItem("LUT preview", SupportLevel.FULL, "Only on this screen. Nothing is sent to the camera or written into your files."))
     }
 
     private fun extras(properties: List<CameraProp>): List<WorkflowItem> = listOf(
         WorkflowItem("Exposure lock (AEL)", SupportLevel.UNSUPPORTED,
-            "SCAI knows only the AE-lock indication property (0xD217), whose values are not documented; no command to lock exposure is known"),
+            // Known: only the AE-lock indication property 0xD217, whose values are not documented.
+            "Sony has not documented how to lock exposure from a phone."),
         prop(properties, PropId.EXPOSURE_MODE).let { m ->
-            if (m == null) WorkflowItem("Photo / video mode switch", SupportLevel.UNSUPPORTED, "exposure mode not reported")
-            else if (!m.writable) WorkflowItem("Photo / video mode switch", SupportLevel.PARTIAL, "exposure mode is read-only (set by the camera's mode dial)")
-            else WorkflowItem("Photo / video mode switch", SupportLevel.FULL, "by selecting one of the exposure modes the camera lists")
+            if (m == null) WorkflowItem("Switch between photo and movie", SupportLevel.UNSUPPORTED, "The camera does not report its mode.")
+            else if (!m.writable) WorkflowItem("Switch between photo and movie", SupportLevel.PARTIAL, "The mode is set with the dial on the camera.")
+            else WorkflowItem("Switch between photo and movie", SupportLevel.FULL, "Choose one of the modes the camera lists.")
         },
     )
 

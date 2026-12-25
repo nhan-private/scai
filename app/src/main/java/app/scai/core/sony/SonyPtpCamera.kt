@@ -18,6 +18,7 @@ import app.scai.core.camera.PropOption
 import app.scai.core.camera.SessionEvent
 import app.scai.core.camera.TransferOrigin
 import app.scai.core.camera.UnsupportedByCameraException
+import app.scai.core.error.ErrorMapper
 import app.scai.core.live.FrameBufferPool
 import app.scai.core.live.FrameFingerprint
 import app.scai.core.live.LiveViewMetrics
@@ -134,7 +135,7 @@ class SonyPtpCamera(
         identity = CameraIdentity(info.manufacturer.ifBlank { "Sony" }, info.model, info.deviceVersion, info.serialNumber)
         movieTracker = MovieStateTracker(cameraKey = "${info.model}#${info.serialNumber}")
         if (!info.supports(PtpOp.SonySdioConnect)) {
-            throw UnsupportedByCameraException("Camera is not in PC Remote mode (Sony remote operations missing).")
+            throw UnsupportedByCameraException("The camera is not in PC Remote mode.")
         }
         session.exclusive {
             sdio(1); sdio(2)
@@ -148,7 +149,7 @@ class SonyPtpCamera(
                 if (r.ok) { ok = true; break }
                 Thread.sleep(200)
             }
-            if (!ok) throw PtpException("Camera did not complete the remote-control handshake")
+            if (!ok) throw PtpException("The camera did not finish switching to remote control.")
             refreshDeviceInfo()
         }
         // Properties become available shortly after the handshake.
@@ -253,7 +254,7 @@ class SonyPtpCamera(
                 _events.tryEmit(SessionEvent.Message("Recording stopped on the camera. $MOVIE_TRANSFER_NOTE"))
             }
             MovieStateTracker.Event.NOT_CONFIRMED -> {
-                val issue = "The camera did not confirm the recording change. Check the camera's REC indicator."
+                val issue = "The camera did not confirm whether it is recording. Check the REC mark on its screen."
                 // If the camera's state is known (learned mapping), show what it actually does.
                 val actual = movieTracker.recordingNow
                 _status.update { it.copy(recording = actual ?: it.recording, recordingConfirmed = actual != null, recordingIssue = issue,
@@ -264,7 +265,7 @@ class SonyPtpCamera(
             MovieStateTracker.Event.UNKNOWN_CHANGE -> if (!unknownChangeReported) {
                 unknownChangeReported = true
                 ScaiLog.w(TAG, "Movie recording state changed on the camera (0x%X); meaning learned after the first REC from SCAI".format(value ?: 0))
-                _events.tryEmit(SessionEvent.Message("The camera's recording state changed. Start or stop recording once from SCAI so it can follow the camera's REC button."))
+                _events.tryEmit(SessionEvent.Message("Recording was started or stopped on the camera. Use the record button in SCAI once so that SCAI can follow it from now on."))
             }
             null -> {
                 // A known mapping (learned earlier this run, e.g. before a reconnection) tells the state at connect.
@@ -309,7 +310,7 @@ class SonyPtpCamera(
 
     override suspend fun setProperty(id: PropId, code: String, key: String) {
         val c = codeOf(code)
-        val d = descs[c] ?: throw UnsupportedByCameraException("Camera does not report ${SonyCode.name(c)}")
+        val d = descs[c] ?: throw UnsupportedByCameraException("The camera does not report this setting.")
         val value = SonyFormat.parseKey(key, d.dataType)
         settingsInFlight.incrementAndGet()
         try {
@@ -322,7 +323,7 @@ class SonyPtpCamera(
     private suspend fun setRaw(code: Int, value: PtpValue, type: Int) {
         val payload = PtpWriter().value(value, type).toByteArray()
         val r = busyRetry { tx(PtpOp.SonySetControlDeviceA, code.toLong(), dataOut = payload) }
-        if (!r.ok) throw PtpException("Camera refused ${SonyCode.name(code)}: ${PtpRc.name(r.code)}", r.code)
+        if (!r.ok) throw PtpException("The camera refused the change (${PtpRc.name(r.code)}).", r.code)
     }
 
     /** Setting changes answered DeviceBusy and retried (diagnostics). */
@@ -352,7 +353,7 @@ class SonyPtpCamera(
             repeat(steps) {
                 val b = PtpWriter().u8(if (delta > 0) 0x01 else 0xFF).toByteArray()
                 val r = busyRetry { tx(PtpOp.SonySetControlDeviceB, c.toLong(), dataOut = b) }
-                if (!r.ok) throw PtpException("Camera refused step on ${SonyCode.name(c)}: ${PtpRc.name(r.code)}", r.code)
+                if (!r.ok) throw PtpException("The camera refused the change (${PtpRc.name(r.code)}).", r.code)
                 delay(60)
             }
             refreshProperties()
@@ -361,7 +362,7 @@ class SonyPtpCamera(
 
     private fun PtpSession.button(code: Int, value: Int) {
         val r = tx(PtpOp.SonySetControlDeviceB, code.toLong(), dataOut = PtpWriter().u16(value).toByteArray())
-        if (!r.ok) throw PtpException("Control 0x%04X refused: %s".format(code, PtpRc.name(r.code)), r.code)
+        if (!r.ok) throw PtpException("The camera refused the request (${PtpRc.name(r.code)}).", r.code)
     }
 
     /**
@@ -371,7 +372,7 @@ class SonyPtpCamera(
      * are only sent when the camera lists them.
      */
     override suspend fun focusMagnifier(action: MagnifierAction) {
-        if (Capability.FOCUS_MAGNIFY !in _capabilities.value) throw UnsupportedByCameraException("The camera did not report focus magnifier controls")
+        if (Capability.FOCUS_MAGNIFY !in _capabilities.value) throw UnsupportedByCameraException("The camera does not offer this on the current connection.")
         val code = when (action) {
             MagnifierAction.STEP -> SonyCode.FocusMagnifier
             MagnifierAction.EXIT -> SonyCode.FocusMagnifierCancel
@@ -380,7 +381,7 @@ class SonyPtpCamera(
             MagnifierAction.LEFT -> SonyCode.RemoteKeyLeft
             MagnifierAction.RIGHT -> SonyCode.RemoteKeyRight
         }
-        if (code !in vendor.allCodes && code !in session.deviceInfo.properties) throw UnsupportedByCameraException("The camera did not report control ${SonyCode.name(code)}")
+        if (code !in vendor.allCodes && code !in session.deviceInfo.properties) throw UnsupportedByCameraException("The camera does not offer this on the current connection.")
         settingsInFlight.incrementAndGet()
         try {
             val r = busyRetry {
@@ -388,7 +389,7 @@ class SonyPtpCamera(
                 if (!press.ok) press
                 else tx(PtpOp.SonySetControlDeviceB, code.toLong(), dataOut = PtpWriter().u16(1).toByteArray())
             }
-            if (!r.ok) throw PtpException("Camera refused ${SonyCode.name(code)}: ${PtpRc.name(r.code)}", r.code)
+            if (!r.ok) throw PtpException("The camera refused the change (${PtpRc.name(r.code)}).", r.code)
         } finally { settingsInFlight.decrementAndGet() }
         requestRefresh(urgent = true)
     }
@@ -443,7 +444,7 @@ class SonyPtpCamera(
                 false
             } ?: false
             if (!first) {
-                _events.tryEmit(SessionEvent.Message("The camera did not deliver an image. Check that the save destination includes the phone (PC) and that a card/RAM buffer is available."))
+                _events.tryEmit(SessionEvent.Message("No photo arrived from the camera. In Settings, check where the camera saves files, then check the memory card."))
             }
             // Multi-frame drive modes (multi self-timer, WB/DRO bracket) deliver several images.
             drain(TransferOrigin.REMOTE_CAPTURE, expectFrames = plan.frames, quietMs = if (plan.frames > 1) quietMs() else 250)
@@ -561,7 +562,7 @@ class SonyPtpCamera(
                 getObject(IN_MEMORY_HANDLE, sink, timeoutMs = 60_000)
                 handle.complete(sink.written)
             } catch (e: Exception) {
-                handle.fail(e.message ?: "Transfer failed")
+                handle.fail(ErrorMapper.map(e, fallback = ErrorMapper.FILE).message)
                 throw e
             }
         }
@@ -601,7 +602,7 @@ class SonyPtpCamera(
             val r = tx(PtpOp.SonySetControlDeviceA, SonyCode.AfAreaPosition.toLong(), dataOut = payload)
             if (!r.ok) {
                 val r2 = tx(PtpOp.SonySetControlDeviceB, SonyCode.AfAreaPosition.toLong(), dataOut = payload)
-                if (!r2.ok) throw PtpException("Touch AF position refused: ${PtpRc.name(r2.code)}", r2.code)
+                if (!r2.ok) throw PtpException("The camera refused the focus point (${PtpRc.name(r2.code)}).", r2.code)
             }
             button(SonyCode.AutoFocusButton, 2)
         }
@@ -621,7 +622,7 @@ class SonyPtpCamera(
         if (s == 0) return
         session.exclusive {
             val r = tx(PtpOp.SonySetControlDeviceB, SonyCode.FocusNearFar.toLong(), dataOut = PtpWriter().u16(s and 0xFFFF).toByteArray())
-            if (!r.ok) throw PtpException("Manual focus drive refused: ${PtpRc.name(r.code)}", r.code)
+            if (!r.ok) throw PtpException("The camera refused to move the focus (${PtpRc.name(r.code)}).", r.code)
         }
     }
 
@@ -787,7 +788,7 @@ class SonyPtpCamera(
                 errors++
                 ScaiLog.w(TAG, "Property poll failed (${errors}/4)", e)
                 if (errors >= 4 || !session.transport.isOpen) {
-                    fail("Lost connection: ${e.message}")
+                    fail("Lost contact with the camera")
                     break
                 }
             }
@@ -810,7 +811,7 @@ class SonyPtpCamera(
                     failures++
                     ScaiLog.w(TAG, "Auto drain failed ($failures)", it)
                     if (failures == DRAIN_FAILURES_BEFORE_BACKOFF) {
-                        _events.tryEmit(SessionEvent.Message("A photo could not be downloaded from the camera (${it.message}). SCAI keeps retrying; it stays in the camera's buffer until then."))
+                        _events.tryEmit(SessionEvent.Message("A photo has not arrived yet. It waits in the camera while SCAI keeps trying."))
                     }
                     if (failures >= DRAIN_FAILURES_BEFORE_BACKOFF) {
                         delay(minOf(5_000L shl minOf(failures - DRAIN_FAILURES_BEFORE_BACKOFF, 6), 300_000L))
@@ -906,6 +907,6 @@ class SonyPtpCamera(
         private const val MAX_DRAIN_OBJECTS = 256
         private const val DRAIN_FAILURES_BEFORE_BACKOFF = 3
         const val MOVIE_TRANSFER_NOTE =
-            "Movie saved to the camera card. Sony PC Remote mode cannot transfer movies; switch the camera's USB mode to MTP (or use Wi-Fi contents transfer) and SCAI will import it with verification."
+            "The movie is on the memory card. To copy it, set the camera's USB mode to MTP."
     }
 }

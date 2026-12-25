@@ -103,7 +103,7 @@ class CameraControlsController(
     fun stepProperty(p: CameraProp, delta: Int): Job = scope.launch {
         tracked(p) {
             val s = store.requireCapability(Capability.PROPERTY_CONTROL, "Camera settings")
-            if (!p.writable) throw UnsupportedByCameraException("${p.label} cannot be changed right now")
+            if (!p.writable) throw UnsupportedByCameraException("The camera does not allow this change right now.")
             val before = store.state.value.propByCode(p.code)?.currentKey ?: p.currentKey
             s.stepProperty(p.id, p.code, delta)
             // Same rule as absolute changes: success only when the camera reports a different value.
@@ -112,7 +112,7 @@ class CameraControlsController(
             }
             if (moved == null) {
                 if (store.status.value.propertiesStale) throw NotAppliedException(CANNOT_CONFIRM)
-                throw NotAppliedException("The camera kept ${p.valueLabel} (no further step in that direction, or the change was not accepted)")
+                throw NotAppliedException("The camera stayed at ${p.valueLabel}.")
             }
         }
     }
@@ -167,9 +167,9 @@ class CameraControlsController(
     /** Sets [key] on [p] and waits until the camera reports it. Throws on failure. */
     suspend fun setAndVerify(p: CameraProp, key: String) {
         val s = store.requireCapability(Capability.PROPERTY_CONTROL, "Camera settings")
-        if (!p.writable) throw UnsupportedByCameraException("${p.label} cannot be changed right now")
+        if (!p.writable) throw UnsupportedByCameraException("The camera does not allow this change right now.")
         if (p.options.isNotEmpty() && p.options.none { it.key == key }) {
-            throw UnsupportedByCameraException("${p.label}: value not offered by the camera")
+            throw UnsupportedByCameraException("The camera does not offer this value.")
         }
         ScaiLog.i(TAG, "Set ${p.label} (${p.code}) ${p.currentKey} → $key")
         s.setProperty(p.id, p.code, key)
@@ -180,12 +180,12 @@ class CameraControlsController(
             if (store.status.value.propertiesStale) throw NotAppliedException(CANNOT_CONFIRM)
             val now = store.state.value.propByCode(p.code)
             val wanted = p.options.firstOrNull { it.key == key }?.label ?: key
-            throw NotAppliedException("The camera kept ${now?.valueLabel ?: "its previous value"} instead of $wanted")
+            throw NotAppliedException(now?.let { "The camera kept ${it.valueLabel} instead of $wanted." } ?: "The camera did not apply the change.")
         }
     }
 
     private companion object {
         const val TAG = "Controls"
-        const val CANNOT_CONFIRM = "The camera's settings could not be read back, so the change is not confirmed. Check the value on the camera."
+        const val CANNOT_CONFIRM = "The change is not confirmed. Check the value on the camera."
     }
 }

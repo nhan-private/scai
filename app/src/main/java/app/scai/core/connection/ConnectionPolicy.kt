@@ -59,20 +59,19 @@ object ConnectionPolicy {
     }
 
     fun modeLabel(mode: UsbCameraMode): String = when (mode) {
-        UsbCameraMode.PC_REMOTE_OR_MTP -> "Remote Shooting (PC Remote) or MTP — detected on connect"
-        UsbCameraMode.USB_STREAMING -> "USB Streaming (UVC) — use as a video source in Monitor"
-        UsbCameraMode.MASS_STORAGE -> "MassStorage (MSC) — not usable by SCAI; choose Remote Shooting or MTP"
+        UsbCameraMode.PC_REMOTE_OR_MTP -> "Remote Shooting (PC Remote) or MTP, known once connected"
+        UsbCameraMode.USB_STREAMING -> "USB Streaming: open Live View and choose the video device"
+        UsbCameraMode.MASS_STORAGE -> "Mass Storage: SCAI cannot use it. Choose Remote Shooting or MTP on the camera."
         UsbCameraMode.UNKNOWN -> "Unknown USB mode"
     }
 
     const val USB_MODE_HINT =
-        "On the camera: MENU → Setup → USB → USB Connection Mode → \"Remote Shooting\" (called \"PC Remote\" on older bodies) " +
-            "for control and direct transfer, or \"MTP\" to import from the card."
+        "On the camera, open MENU → Setup → USB → USB Connection Mode. Choose Remote Shooting (PC Remote on older cameras) " +
+            "to control it and save photos, or MTP to copy from the memory card."
 
     const val WIFI_PTPIP_HINT =
-        "On the camera: MENU → Network → Network Option → Access Authen. Settings → Access Authen. Off; " +
-            "Cnct./Remote Sht. → Remote Shoot Function → Remote Shooting On, then Pairing (first time). " +
-            "SCAI cannot use the authenticated (SSH) connection."
+        "On the camera, open MENU → Network → Network Option → Access Authen. Settings and turn Access Authen. off. " +
+            "Then open Cnct./Remote Sht. → Remote Shoot Function, turn on Remote Shooting and pair once."
 
     data class Diagnosis(val title: String, val message: String)
 
@@ -81,32 +80,31 @@ object ConnectionPolicy {
         val m = t.message.orEmpty()
         return when (kind) {
             ConnectionKind.USB_PTP_REMOTE, ConnectionKind.USB_MTP, ConnectionKind.USB_STREAMING -> when {
-                m == USB_STREAMING_MARKER -> Diagnosis("Camera is in USB Streaming mode",
-                    "Open Monitor and choose the external video source. For control, set USB Connection Mode to \"Remote Shooting\". " +
-                        "(While streaming, the camera disables its network functions.)")
-                m.contains("claim", true) -> Diagnosis("USB interface is busy",
-                    "Another app (for example Files or a photo importer) is using the camera. Close it, unplug and reconnect the cable.")
-                m.contains("permission", true) -> Diagnosis("USB access not allowed", "Tap \"Allow USB access\" and choose Allow.")
-                m.contains("No PTP interface", true) -> Diagnosis("Camera is not in a supported USB mode", USB_MODE_HINT)
-                t is UnsupportedByCameraException -> Diagnosis("Remote control not available", "${t.message} $USB_MODE_HINT")
-                t is PtpException && m.contains("timed out", true) -> Diagnosis("Camera did not answer",
-                    "Wake the camera (half-press its shutter), check the cable (data-capable USB-C, no hub), then try again.")
-                else -> Diagnosis("Could not connect over USB", "${m.ifBlank { t.javaClass.simpleName }}. $USB_MODE_HINT")
+                m == USB_STREAMING_MARKER -> Diagnosis("The camera is in USB Streaming mode",
+                    "To see the picture, open Live View and choose the video device. " +
+                        "To control the camera, set its USB Connection Mode to Remote Shooting.")
+                m.contains("claim", true) -> Diagnosis("Another app is using the camera",
+                    "Close that app, often Files or a photo app. Then unplug the cable and plug it in again.")
+                m.contains("permission", true) -> Diagnosis("USB access not allowed", "Under “Cameras on USB-C”, choose Allow, then confirm when Android asks.")
+                m.contains("No PTP interface", true) -> Diagnosis("The camera is in another USB mode", USB_MODE_HINT)
+                t is UnsupportedByCameraException -> Diagnosis("The camera cannot be controlled yet", USB_MODE_HINT)
+                t is PtpException && m.contains("timed out", true) -> Diagnosis("The camera did not answer",
+                    "Half-press the shutter button to wake the camera. Use a cable that carries data, plugged straight into the phone, then try again.")
+                else -> Diagnosis("Could not connect over USB", USB_MODE_HINT)
             }
             ConnectionKind.WIFI_PTP_IP -> when {
-                m.contains("rejected the PTP/IP", true) -> Diagnosis("Camera refused the connection", WIFI_PTPIP_HINT)
-                t is ConnectException -> Diagnosis("Remote shooting is not active",
-                    "Nothing is listening on the camera's remote port (15740). $WIFI_PTPIP_HINT")
-                t is SocketTimeoutException || t is NoRouteToHostException -> Diagnosis("Camera not reachable",
-                    "Make sure this phone is on the same Wi-Fi as the camera (its Wi-Fi Direct network or your access point).")
-                t is IOException -> Diagnosis("Wi-Fi connection dropped", m.ifBlank { "The camera closed the connection." } + " $WIFI_PTPIP_HINT")
-                else -> Diagnosis("Could not connect over Wi-Fi", "${m.ifBlank { t.javaClass.simpleName }}. $WIFI_PTPIP_HINT")
+                m.contains("rejected the PTP/IP", true) -> Diagnosis("The camera refused the connection", WIFI_PTPIP_HINT)
+                t is ConnectException -> Diagnosis("Remote shooting is off on the camera", WIFI_PTPIP_HINT)
+                t is SocketTimeoutException || t is NoRouteToHostException -> Diagnosis("The camera cannot be reached",
+                    "Check that the phone and the camera are on the same Wi-Fi network.")
+                t is IOException -> Diagnosis("The Wi-Fi connection dropped", WIFI_PTPIP_HINT)
+                else -> Diagnosis("Could not connect over Wi-Fi", WIFI_PTPIP_HINT)
             }
             ConnectionKind.WIFI_REMOTE_API -> Diagnosis("Could not connect over Wi-Fi",
-                "${m.ifBlank { t.javaClass.simpleName }}. The Camera Remote API is only offered by older bodies (about 2013–2018) in " +
-                    "\"Ctrl w/ Smartphone\"; newer cameras such as the FX30 use Remote Shooting (PTP/IP).")
-            ConnectionKind.BLUETOOTH -> Diagnosis("Bluetooth connection failed",
-                "${m.ifBlank { t.javaClass.simpleName }}. On the camera: Network → Bluetooth → Bluetooth Function On, Bluetooth Rmt Ctrl On, then Pairing.")
+                "This way of connecting only exists on older cameras (about 2013–2018), under Ctrl w/ Smartphone. " +
+                    "Recent cameras such as the FX30 use Remote Shooting.")
+            ConnectionKind.BLUETOOTH -> Diagnosis("Could not connect over Bluetooth",
+                "On the camera, open MENU → Network → Bluetooth, turn on Bluetooth Function and Bluetooth Rmt Ctrl, then choose Pairing.")
         }
     }
 

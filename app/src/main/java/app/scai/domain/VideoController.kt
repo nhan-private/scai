@@ -81,7 +81,7 @@ class VideoController(
                     ScaiLog.w(TAG, "Connection lost while recording")
                 }
                 _state.value = prev.copy(phase = RecPhase.CONNECTION_LOST, confirmed = false,
-                    issue = "Connection lost while recording. The camera normally keeps recording to its card; check the camera. " +
+                    issue = "Connection lost while recording. The camera usually keeps recording to its memory card; check it. " +
                         if (st.link is LinkState.Reconnecting) "Reconnecting…" else "Reconnect to continue.")
             } else if (lost == null) _state.value = RecordingState()
             return
@@ -97,7 +97,7 @@ class VideoController(
                 resumedStart = l.startedAtMillis
             } else {
                 afterReconnect = if (status.recordingConfirmed) AfterReconnect(false, null, "The recording ended while SCAI was disconnected.")
-                else AfterReconnect(true, l.startedAtMillis, "Reconnected. SCAI cannot tell whether the camera is still recording — check the camera's REC indicator.")
+                else AfterReconnect(true, l.startedAtMillis, "Reconnected, but SCAI cannot tell whether the camera is still recording. Check the REC mark on its screen.")
             }
         }
         if (l != null && l.cameraKey != key) { lost = null; afterReconnect = null; resumedStart = null }

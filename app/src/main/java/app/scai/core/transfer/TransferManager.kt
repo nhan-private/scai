@@ -12,6 +12,8 @@ import app.scai.core.camera.IncomingHandle
 import app.scai.core.camera.MediaKind
 import app.scai.core.camera.RemoteMediaItem
 import app.scai.core.camera.TransferOrigin
+import app.scai.core.error.ErrorMapper
+import app.scai.core.error.UserFacingException
 import app.scai.core.log.ScaiLog
 import app.scai.settings.CameraSaveTarget
 import app.scai.settings.FormatFilter
@@ -155,12 +157,12 @@ class TransferManager(
     }
 
     private fun accepts(kind: MediaKind, name: String, s: TransferSettings): Pair<Boolean, String?> {
-        if (kind == MediaKind.VIDEO && !s.transferVideos) return false to "Video transfer is turned off"
+        if (kind == MediaKind.VIDEO && !s.transferVideos) return false to "Saving movies is off"
         val isJpegLike = kind == MediaKind.PHOTO
         return when (s.formatFilter) {
             FormatFilter.ALL -> true to null
-            FormatFilter.JPEG_ONLY -> if (kind == MediaKind.RAW) false to "Filtered: JPEG-only transfer" else true to null
-            FormatFilter.RAW_ONLY -> if (isJpegLike) false to "Filtered: RAW-only transfer" else true to null
+            FormatFilter.JPEG_ONLY -> if (kind == MediaKind.RAW) false to "Only JPEG files are saved" else true to null
+            FormatFilter.RAW_ONLY -> if (isJpegLike) false to "Only RAW files are saved" else true to null
         }.also { if (name.isEmpty()) ScaiLog.w(TAG, "empty name") }
     }
 
@@ -179,7 +181,7 @@ class TransferManager(
         val skipReason: String? = when {
             isCapture && !autoTransferAllowed(s, request.connection) -> autoTransferOffReason(s, request.connection)
             !accepted -> filterReason
-            request.kind == MediaKind.RAW && s.size == TransferSize.OPTIMIZED_PREVIEW -> "RAW files are not kept in optimized-preview mode"
+            request.kind == MediaKind.RAW && s.size == TransferSize.OPTIMIZED_PREVIEW -> "RAW files are not saved while “Small copy” is chosen"
             else -> null
         }
         // A file the camera did not keep (save destination "phone only") is never discarded:
@@ -191,30 +193,31 @@ class TransferManager(
                 if (request.origin == TransferOrigin.REMOTE_CAPTURE) noticeSkipped(skipReason)
                 return Discard(db.insert(base.copy(state = TransferState.SKIPPED, error = skipReason)).also { put(it, false) })
             }
-            keptNote = "Saved although \"$skipReason\": the camera kept no copy of this file."
+            keptNote = "Saved anyway, because the camera kept no copy of this file."
             ScaiLog.w(TAG, "Keeping ${request.name} despite filter ($skipReason) — camera has no copy")
         }
         db.findSaved(request.camera.serial, request.name, request.expectedSize, request.sourceId)?.takeIf { writer.exists(it.destUri) }?.let { prev ->
             return Discard(db.insert(base.copy(state = TransferState.DUPLICATE, destUri = prev.destUri, destLabel = prev.destLabel,
-                error = "Already saved")).also { put(it, false) })
+                error = "Already on this phone")).also { put(it, false) })
         }
         storageShortfall(s, request.expectedSize, forceOriginal = keptNote != null)?.let { why ->
             if (request.onlyCopy) {
                 // Never read the only copy into nothing: leave it in the camera's buffer. The camera
                 // keeps it until it is downloaded (SCAI retries with back-off), and the user is told.
-                noticeOnce("$why The photo stays in the camera's buffer until there is room.")
+                noticeOnce("$why The photo waits in the camera until there is room.")
                 throw InsufficientStorageException(why)
             }
             ScaiLog.w(TAG, "Not saved (${request.name}): $why")
-            if (request.origin == TransferOrigin.REMOTE_CAPTURE || request.origin == TransferOrigin.AUTO_IMPORT) noticeOnce("$why The photo stays on the camera card.")
-            return Discard(db.insert(base.copy(state = TransferState.FAILED, error = "$why It stays on the camera card.", retryable = false)).also { put(it, false) })
+            if (request.origin == TransferOrigin.REMOTE_CAPTURE || request.origin == TransferOrigin.AUTO_IMPORT) noticeOnce("$why The photo stays on the memory card.")
+            return Discard(db.insert(base.copy(state = TransferState.FAILED, error = "$why It stays on the memory card.", retryable = false)).also { put(it, false) })
         }
         val record = db.insert(base.copy(error = keptNote))
         put(record, false)
         return try {
             Live(record, s, forceOriginal = keptNote != null, fallback = isCapture)
         } catch (e: Exception) {
-            put(record.copy(state = TransferState.FAILED, error = e.message))
+            ScaiLog.e(TAG, "Could not store ${record.name}", e)
+            put(record.copy(state = TransferState.FAILED, error = ErrorMapper.map(e, fallback = ErrorMapper.FILE).message))
             Discard(record, failed = true)
         }
     }
@@ -228,7 +231,7 @@ class TransferManager(
     }
 
     private fun autoTransferOffReason(s: TransferSettings, link: ConnectionKind?): String =
-        if (!s.autoTransfer) "Auto Transfer is off" else "Auto Transfer is off over ${if (link?.isUsb == true) "USB" else "Wi-Fi"}"
+        if (!s.autoTransfer) "Saving right after shooting is off" else "Saving over ${if (link?.isUsb == true) "USB" else "Wi-Fi"} is off"
 
     /**
      * Null when the destination has room for [expected] bytes plus a reserve, otherwise the reason.
@@ -258,7 +261,7 @@ class TransferManager(
         val now = System.currentTimeMillis()
         if (now - lastSkipNotice < 3000) return // RAW+JPEG / bursts: one notice
         lastSkipNotice = now
-        _notices.tryEmit("Photo taken but not transferred: $reason. It stays on the camera card.")
+        _notices.tryEmit("The photo stays on the memory card. $reason.")
     }
 
     /**
@@ -272,7 +275,7 @@ class TransferManager(
         } catch (e: Exception) {
             if (!fallback || s.destination == StorageDestination.SCAI_PRIVATE) throw e
             ScaiLog.w(TAG, "Destination failed for $name; saving to SCAI library instead", e)
-            val note = "Saved to the SCAI library because the chosen destination failed: ${e.message}"
+            val note = "The chosen place could not be used, so the file was kept in SCAI."
             _notices.tryEmit(note)
             writer.create(s.copy(destination = StorageDestination.SCAI_PRIVATE), name, kind) to note
         }
@@ -329,7 +332,7 @@ class TransferManager(
             target?.abort(); temp?.delete()
             val hint = if (record.origin == TransferOrigin.REMOTE_CAPTURE &&
                 settingsRepo.current.transfer.cameraSaveTarget == CameraSaveTarget.PHONE_AND_CARD
-            ) " The original is still on the camera card; import it from Library → Camera." else ""
+            ) " The original is still on the memory card. Copy it from Library → Camera." else ""
             put(record.copy(state = TransferState.FAILED, error = reason + hint, bytes = verifying.count))
         }
     }
@@ -346,24 +349,31 @@ class TransferManager(
             v.flush(); v.close()
             val expected = record.expectedSize
             if (expected in 1 until 0xFFFFFFFFL && v.count != expected) {
-                throw IllegalStateException("Incomplete transfer: ${v.count} of $expected bytes")
+                ScaiLog.w(TAG, "Incomplete ${record.name}: ${v.count} of $expected bytes")
+                throw UserFacingException(INCOMPLETE)
             }
-            FormatCheck.check(record.name, v.head, v.tail(), v.count)?.let { throw IllegalStateException(it) }
+            FormatCheck.check(record.name, v.head, v.tail(), v.count)?.let { why ->
+                ScaiLog.w(TAG, "Check failed for ${record.name}: $why")
+                throw UserFacingException(DAMAGED)
+            }
             val hash = v.sha256()
             db.findByHash(hash, record.id)?.takeIf { writer.exists(it.destUri) }?.let { prev ->
                 target?.abort(); temp?.delete()
-                record = record.copy(state = TransferState.DUPLICATE, sha256 = hash, destUri = prev.destUri, destLabel = prev.destLabel, error = "Identical file already saved")
+                record = record.copy(state = TransferState.DUPLICATE, sha256 = hash, destUri = prev.destUri, destLabel = prev.destLabel, error = "The same file is already on this phone")
                 put(record); return record
             }
             val (uri, label, name) = if (temp != null) {
                 savePreview(temp, record, s, fallback)
             } else {
                 val stored = target!!.storedSize()
-                if (stored >= 0 && stored != v.count) throw IllegalStateException("Storage reports $stored bytes, expected ${v.count}")
+                if (stored >= 0 && stored != v.count) {
+                    ScaiLog.w(TAG, "Storage reports $stored bytes for ${record.name}, expected ${v.count}")
+                    throw UserFacingException(NOT_WRITTEN)
+                }
                 Triple(target.publish().toString(), target.label, record.name)
             }
             val notes = listOfNotNull(
-                if (record.reducedPostview) "Reduced postview: the camera did not provide the original over this connection" else null,
+                if (record.reducedPostview) "Small copy: the camera does not send the original on this connection." else null,
                 rec.error,
             )
             record = record.copy(state = TransferState.SAVED, sha256 = hash, destUri = uri, destLabel = label,
@@ -376,7 +386,7 @@ class TransferManager(
         } catch (e: Exception) {
             ScaiLog.e(TAG, "Verification failed for ${record.name}", e)
             target?.abort(); temp?.delete()
-            record = record.copy(state = TransferState.FAILED, error = e.message ?: "Verification failed")
+            record = record.copy(state = TransferState.FAILED, error = ErrorMapper.map(e, fallback = ErrorMapper.FILE).message)
             put(record)
             return record
         }
@@ -390,7 +400,7 @@ class TransferManager(
             var sample = 1
             while (maxOf(bounds.outWidth, bounds.outHeight) / (sample * 2) >= 2048) sample *= 2
             val bmp = BitmapFactory.decodeFile(temp.path, BitmapFactory.Options().apply { inSampleSize = sample })
-                ?: throw IllegalStateException("Could not decode image for preview")
+                ?: throw UserFacingException("The small copy could not be made. The original stays on the memory card.")
             val scale = 2048f / maxOf(bmp.width, bmp.height)
             val scaled = if (scale < 1f) Bitmap.createScaledBitmap(bmp, (bmp.width * scale).toInt(), (bmp.height * scale).toInt(), true) else bmp
             val out = writer.tempFile("preview.jpg")
@@ -410,7 +420,7 @@ class TransferManager(
                 out.inputStream().use { it.copyTo(v, 256 * 1024) }
                 v.close()
                 if (FormatCheck.check(name, v.head, v.tail(), v.count) != null || (t.storedSize() >= 0 && t.storedSize() != v.count)) {
-                    throw IllegalStateException("Preview verification failed")
+                    throw UserFacingException(NOT_WRITTEN)
                 }
                 return Triple(t.publish().toString(), t.label, name)
             } catch (e: Exception) { t.abort(); throw e } finally { out.delete() }
@@ -439,7 +449,7 @@ class TransferManager(
                 if (origin == TransferOrigin.CARD_IMPORT) {
                     put(db.insert(TransferRecord(name = item.name, kind = item.kind, origin = origin, cameraModel = cam.model,
                         cameraSerial = cam.serial, sourceId = sourceId, expectedSize = item.size, state = TransferState.DUPLICATE,
-                        destUri = prev.destUri, destLabel = prev.destLabel, error = "Already saved")), false)
+                        destUri = prev.destUri, destLabel = prev.destLabel, error = "Already on this phone")), false)
                 }
                 continue
             }
@@ -503,18 +513,18 @@ class TransferManager(
             target?.abort(); temp?.delete()
             when {
                 e is InsufficientStorageException -> put(rec.copy(state = TransferState.FAILED, bytes = 0, attempts = rec.attempts - 1,
-                    error = "${e.message} Free some space, then tap Retry."))
+                    error = "${e.message} Free some space, then try again."))
                 job.recordId in cancelled -> { cancelled.remove(job.recordId); put(rec.copy(state = TransferState.CANCELLED, error = null)) }
                 settings.paused -> { put(rec.copy(state = TransferState.QUEUED, bytes = 0, error = "Paused")); queue.addFirst(job) }
                 // The link dropped: keep the job for automatic resume on reconnect (no retry used).
                 session?.identity?.serial != job.serial || session !== sess ->
                     put(rec.copy(state = TransferState.FAILED, bytes = 0, attempts = rec.attempts - 1, error = DISCONNECTED))
                 rec.attempts < s.maxRetries -> {
-                    put(rec.copy(state = TransferState.QUEUED, error = "Retrying: ${e.message}"))
+                    put(rec.copy(state = TransferState.QUEUED, error = "Trying again. ${ErrorMapper.map(e, fallback = ErrorMapper.FILE).message}"))
                     delay(1500L * rec.attempts)
                     queue.addFirst(job)
                 }
-                else -> put(rec.copy(state = TransferState.FAILED, error = e.message ?: "Transfer failed"))
+                else -> put(rec.copy(state = TransferState.FAILED, error = ErrorMapper.map(e, fallback = ErrorMapper.FILE).message))
             }
         }
     }
@@ -531,7 +541,7 @@ class TransferManager(
                     if (n == 0) put(rec.copy(error = NOT_ON_CARD))
                 }
             } else {
-                put(rec.copy(error = (rec.error ?: "") + " — Retry is only possible for files still on the camera card; import it from Library → Camera."))
+                put(rec.copy(error = "SCAI can only try again while the file is on the memory card. Copy it from Library → Camera."))
             }
             return
         }
@@ -550,7 +560,7 @@ class TransferManager(
         val since = System.currentTimeMillis() - RESUME_WINDOW_MS
         val candidates = records.values.filter {
             it.state == TransferState.FAILED && it.retryable && it.cameraSerial == serial &&
-                it.updatedAt >= since && (it.error == DISCONNECTED || it.error == INTERRUPTED)
+                it.updatedAt >= since && it.error in RESUMABLE
         }
         if (candidates.isEmpty()) return 0
         var n = 0
@@ -558,13 +568,13 @@ class TransferManager(
         for (rec in candidates) {
             val job = jobsById[rec.id]
             if (job != null && job.serial == serial) {
-                put(rec.copy(state = TransferState.QUEUED, error = "Resuming after reconnect", bytes = 0))
+                put(rec.copy(state = TransferState.QUEUED, error = "Continuing after reconnecting", bytes = 0))
                 queue.add(job); n++
             } else lost += rec
         }
         if (lost.isNotEmpty() && Capability.CONTENT_TRANSFER in sess.capabilities.value) n += requeueFromCard(sess, lost)
         wake.trySend(Unit)
-        if (n > 0) { ScaiLog.i(TAG, "Resuming $n interrupted transfer(s)"); _notices.tryEmit("Resuming $n interrupted transfer(s)") }
+        if (n > 0) { ScaiLog.i(TAG, "Resuming $n interrupted transfer(s)"); _notices.tryEmit("Copying ${files(n)} again after the interruption") }
         return n
     }
 
@@ -576,7 +586,7 @@ class TransferManager(
             val item = card[rec.sourceId]?.takeIf { rec.expectedSize <= 0 || it.size == rec.expectedSize } ?: continue
             val job = CardJob(rec.id, item, sess.identity.serial)
             jobsById[rec.id] = job
-            put(rec.copy(state = TransferState.QUEUED, attempts = 0, error = "Resuming after reconnect", bytes = 0))
+            put(rec.copy(state = TransferState.QUEUED, attempts = 0, error = "Continuing after reconnecting", bytes = 0))
             queue.add(job); n++
         }
         wake.trySend(Unit)
@@ -605,9 +615,16 @@ class TransferManager(
 
     companion object {
         private const val TAG = "TransferManager"
-        const val DISCONNECTED = "Camera disconnected. The transfer resumes when the camera reconnects (or tap Retry)."
-        const val INTERRUPTED = "Interrupted (app was closed during transfer). It resumes when the camera reconnects (or tap Retry)."
-        const val NOT_ON_CARD = "Could not find this file on the connected camera's card. Reconnect the camera that took it, or import it from Library → Camera."
+        const val INCOMPLETE = "The file arrived incomplete."
+        const val DAMAGED = "The file arrived damaged or incomplete."
+        const val NOT_WRITTEN = "The file could not be written completely."
+        const val DISCONNECTED = "The camera disconnected. Copying continues when it reconnects, or choose Try again."
+        const val INTERRUPTED = "SCAI was closed while copying. Copying continues when the camera reconnects, or choose Try again."
+        /** Failures that continue by themselves after a reconnect; the last two are the wording used up to 0.6.7. */
+        private val RESUMABLE = setOf(DISCONNECTED, INTERRUPTED,
+            "Camera disconnected. The transfer resumes when the camera reconnects (or tap Retry).",
+            "Interrupted (app was closed during transfer). It resumes when the camera reconnects (or tap Retry).")
+        const val NOT_ON_CARD = "This file is not on the memory card of the connected camera. Connect the camera that took it, or copy it from Library → Camera."
         const val RESUME_WINDOW_MS = 7L * 24 * 3600 * 1000
         const val NOT_ENOUGH_STORAGE = "Not enough free space on this phone"
         /** Kept free beyond the file itself so Android and other apps are not starved. */
@@ -618,5 +635,8 @@ class TransferManager(
     }
 }
 
+/** "1 file", "3 files": counts inside messages that are shown to people. */
+fun files(n: Int): String = if (n == 1) "1 file" else "$n files"
+
 /** The destination has too little free space; nothing was read from the camera. */
-class InsufficientStorageException(message: String) : java.io.IOException(message)
+class InsufficientStorageException(message: String) : UserFacingException(message)

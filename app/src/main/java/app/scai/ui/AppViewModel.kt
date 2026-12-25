@@ -15,6 +15,7 @@ import app.scai.core.camera.PropId
 import app.scai.core.camera.RemoteMediaItem
 import app.scai.core.media.LocalMedia
 import app.scai.core.transfer.TransferRecord
+import app.scai.core.transfer.files
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
@@ -117,14 +118,14 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     fun importFromCard(items: List<RemoteMediaItem>) {
         val n = media.importFromCard(items)
-        toast(if (n == 0) "Nothing new to import" else "Importing $n file(s)")
+        toast(if (n == 0) "Nothing new to copy" else "Copying ${files(n)}")
     }
 
     /** Deletes card files after the user confirmed; the message reports only confirmed deletions. */
     fun deleteFromCard(items: List<RemoteMediaItem>) = media.deleteFromCard(items) { r ->
         val parts = buildList {
-            if (r.deleted.isNotEmpty()) add("Deleted ${r.deleted.size} file(s) from the camera")
-            if (r.failed.isNotEmpty()) add("${r.failed.size} not deleted: ${r.failed.first()}")
+            if (r.deleted.isNotEmpty()) add("Deleted ${files(r.deleted.size)} from the memory card")
+            if (r.failed.isNotEmpty()) add("${files(r.failed.size)} not deleted. ${r.failed.first()}")
         }
         if (parts.isNotEmpty()) toast(parts.joinToString(". "), if (r.failed.isEmpty()) ToastKind.DONE else ToastKind.PROBLEM)
     }
@@ -138,18 +139,18 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     /** Save to Gallery with an honest result message; [onDone] runs after (e.g. to refresh the library view). */
     fun saveToGallery(items: Collection<LocalMedia>, onDone: () -> Unit) = media.saveToGallery(items) { r ->
         val parts = buildList {
-            if (r.saved > 0) add("Saved ${r.saved} to Gallery")
-            if (r.alreadyInGallery > 0) add("${r.alreadyInGallery} already in Gallery")
-            if (r.failed.isNotEmpty()) add("${r.failed.size} failed: ${r.failed.first()}")
+            if (r.saved > 0) add("Saved ${files(r.saved)} to Gallery")
+            if (r.alreadyInGallery > 0) add("${files(r.alreadyInGallery)} already in Gallery")
+            if (r.failed.isNotEmpty()) add("${files(r.failed.size)} not saved. ${r.failed.first()}")
         }
-        toast(parts.joinToString(" · ").ifEmpty { "Nothing to save" }, if (r.failed.isNotEmpty()) ToastKind.PROBLEM else if (r.saved > 0) ToastKind.DONE else ToastKind.INFO)
+        toast(parts.joinToString(". ").ifEmpty { "Nothing to save" }, if (r.failed.isNotEmpty()) ToastKind.PROBLEM else if (r.saved > 0) ToastKind.DONE else ToastKind.INFO)
         onDone()
     }
     fun deleteMedia(items: Collection<LocalMedia>, onConfirmNeeded: (android.app.PendingIntent) -> Unit) = media.deleteMedia(items, onConfirmNeeded)
     fun renameMedia(m: LocalMedia, newBase: String, onResult: (app.scai.core.media.RenameResult) -> Unit) = media.rename(m, newBase, onResult)
     fun storageReport() = media.storageReport()
     fun clearCaches(onDone: () -> Unit = {}) = media.clearCaches { freed ->
-        toast(if (freed > 0) "Cache cleared · %s freed".format(app.scai.core.media.LocalMediaRepository.formatBytes(freed)) else "Cache cleared", ToastKind.DONE)
+        toast(if (freed > 0) "Temporary files cleared. ${app.scai.core.media.LocalMediaRepository.formatBytes(freed, I18n.locale(I18n.resolve(settings.value.language)))} is free again." else "Temporary files cleared", ToastKind.DONE)
         onDone()
     }
 

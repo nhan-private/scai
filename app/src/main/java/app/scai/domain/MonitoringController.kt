@@ -89,22 +89,22 @@ class MonitoringController(
 
     companion object {
         fun lutMessage(e: Throwable): String {
-            val le = e as? LutException ?: return "Could not read the LUT: ${e.message}"
+            val le = e as? LutException ?: return "The LUT could not be read. Choose another .cube file."
             return when (le.kind) {
                 LutErrorKind.Empty -> "This file has no LUT data. Choose another .cube file."
                 LutErrorKind.ReadFailed -> "Could not open the selected file. Try choosing it again."
-                LutErrorKind.TooLarge -> "The LUT is too large. Use a smaller LUT, e.g. 33 or 65 points."
-                LutErrorKind.LineTooLong -> "Line ${le.line} is too long. This does not look like a .cube LUT."
-                LutErrorKind.InvalidTitle -> "The LUT title on line ${le.line} must be in double quotes."
-                LutErrorKind.DuplicateKeyword -> "Line ${le.line} repeats a setting that was already declared."
+                LutErrorKind.TooLarge -> "The LUT is too large. Use one with 33 or 65 points."
+                LutErrorKind.LineTooLong -> "Line ${le.line} is too long. This does not look like a .cube file."
+                LutErrorKind.InvalidTitle -> "The title on line ${le.line} must be in double quotes."
+                LutErrorKind.DuplicateKeyword -> "Line ${le.line} sets something that was already set."
                 LutErrorKind.InvalidSize -> "The size on line ${le.line} is invalid. SCAI supports 3D LUTs from 2 to 256 points."
-                LutErrorKind.InvalidDomain -> "DOMAIN_MIN must be lower than DOMAIN_MAX for every channel."
-                LutErrorKind.KeywordAfterData -> "Line ${le.line} has a keyword after the data, so the LUT cannot be read reliably."
-                LutErrorKind.UnsupportedKeyword -> "Line ${le.line} uses a setting SCAI does not support; the LUT was not applied to avoid wrong colours."
-                LutErrorKind.InvalidData -> "Line ${le.line} must contain exactly 3 numbers. Re-export the LUT."
-                LutErrorKind.MissingSize -> "The file does not declare LUT_1D_SIZE or LUT_3D_SIZE."
-                LutErrorKind.WrongEntryCount -> "The number of data lines does not match the declared LUT size."
-                LutErrorKind.CombinedUnsupported -> "The file contains both a 1D and a 3D LUT; only one per file is supported."
+                LutErrorKind.InvalidDomain -> "DOMAIN_MIN must be lower than DOMAIN_MAX for each colour channel."
+                LutErrorKind.KeywordAfterData -> "Line ${le.line} has a setting after the colour data, so the LUT cannot be read safely."
+                LutErrorKind.UnsupportedKeyword -> "Line ${le.line} uses a setting SCAI does not know. The LUT was not imported, to avoid wrong colours."
+                LutErrorKind.InvalidData -> "Line ${le.line} must hold exactly 3 numbers. Export the LUT again."
+                LutErrorKind.MissingSize -> "The file does not say its LUT size (LUT_1D_SIZE or LUT_3D_SIZE)."
+                LutErrorKind.WrongEntryCount -> "The number of colour lines does not match the LUT size in the file."
+                LutErrorKind.CombinedUnsupported -> "The file holds both a 1D and a 3D LUT. SCAI reads only one per file."
             }
         }
     }

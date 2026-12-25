@@ -184,7 +184,7 @@ class ConnectionManager(
                     log('I', "USB permission ${if (granted) "granted" else "denied"} for ${device?.productName}")
                     if (granted && device != null) scope.launch { connectUsb(device) }
                     else if (!granted) _state.value = LinkState.Failed(ConnectionKind.USB_PTP_REMOTE, "USB access not allowed",
-                        "Tap \"Allow USB access\" and choose Allow when Android asks.")
+                        "Under “Cameras on USB-C”, choose Allow, then confirm when Android asks.")
                 }
             }
         }
@@ -265,7 +265,7 @@ class ConnectionManager(
         detachedUsb -= device.deviceName
         closeSessionLocked()
         lastTarget = target
-        _state.value = LinkState.Connecting(ConnectionKind.USB_PTP_REMOTE, "Opening USB connection")
+        _state.value = LinkState.Connecting(ConnectionKind.USB_PTP_REMOTE, "Opening the USB connection")
         event(LogLevel.INFO, "connection.connecting", "Connecting over USB to ${device.productName} (%04X:%04X)".format(device.vendorId, device.productId),
             "transport" to "usb", "vid" to "%04X".format(device.vendorId), "pid" to "%04X".format(device.productId))
         try {
@@ -301,7 +301,7 @@ class ConnectionManager(
                 pollIntervalMs = { if (AppVisibility.foreground) SonyPtpCamera.POLL_FOREGROUND_MS else SonyPtpCamera.POLL_BACKGROUND_MS })
                 .also { cam -> runCatching { cam.start() }.onFailure { cam.close(); throw it } }
         } else {
-            _state.value = LinkState.Connecting(ConnectionKind.USB_MTP, "Reading memory card")
+            _state.value = LinkState.Connecting(ConnectionKind.USB_MTP, "Reading the memory card")
             PtpCardSession(ptp, scope) { settings.current.transfer.autoImportNewCardFiles && settings.current.transfer.overUsb }
                 .also { cam -> runCatching { cam.start() }.onFailure { cam.close(); throw it } }
         }
@@ -359,7 +359,7 @@ class ConnectionManager(
             .addTransportType(NetworkCapabilities.TRANSPORT_WIFI)
             .removeCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
             .setNetworkSpecifier(spec).build()
-        _state.value = LinkState.Connecting(ConnectionKind.WIFI_REMOTE_API, "Joining $ssid — approve on screen if Android asks")
+        _state.value = LinkState.Connecting(ConnectionKind.WIFI_REMOTE_API, "Joining $ssid. Confirm if Android asks.")
         log('I', "Requesting Wi-Fi network $ssid")
         val cb = object : ConnectivityManager.NetworkCallback() {
             override fun onAvailable(network: Network) {
@@ -372,7 +372,7 @@ class ConnectionManager(
             override fun onUnavailable() {
                 log('W', "Could not join $ssid")
                 _state.value = LinkState.Failed(ConnectionKind.WIFI_REMOTE_API, "Could not join the camera's Wi-Fi",
-                    "Make sure the camera is showing its SSID/QR screen (\"Ctrl w/ Smartphone\" or \"PC Remote\") and the password is correct.")
+                    "Keep the camera on the screen that shows its network name and QR code, then check the password.")
             }
             override fun onLost(network: Network) { log('W', "Camera Wi-Fi lost") }
         }
@@ -396,8 +396,8 @@ class ConnectionManager(
         try {
             val network = bindToWifi()
             if (network == null) {
-                _state.value = LinkState.Failed(ConnectionKind.WIFI_REMOTE_API, "Not on the camera's Wi-Fi",
-                    "Connect this phone to the camera's Wi-Fi network (DIRECT-xxxx) or join it from the Connect tab.")
+                _state.value = LinkState.Failed(ConnectionKind.WIFI_REMOTE_API, "This phone is not on Wi-Fi",
+                    "Join the camera's own Wi-Fi (its name starts with DIRECT-), or put the phone and the camera on the same network.")
                 return
             }
             val lock = wifiManager?.createMulticastLock("scai-ssdp")?.apply { setReferenceCounted(false); acquire() }
@@ -459,7 +459,7 @@ class ConnectionManager(
                     RemoteApiCamera(RemoteApiClient(cam.remoteApiBase, network), cam, transfers, scope)
                         .also { c -> runCatching { c.start() }.onFailure { runCatching { c.close() }; throw it } }
                 } else {
-                    _state.value = LinkState.Connecting(ConnectionKind.WIFI_PTP_IP, "Pairing — confirm on the camera if asked")
+                    _state.value = LinkState.Connecting(ConnectionKind.WIFI_PTP_IP, "Pairing. Confirm on the camera if it asks.")
                     log('I', "Connecting via PTP/IP to ${cam.host}")
                     trace.clear()
                     val transport = TracingPtpTransport(PtpIpTransport.connect(cam.host, settings.installationGuid, "SCAI ${Build.MODEL}",

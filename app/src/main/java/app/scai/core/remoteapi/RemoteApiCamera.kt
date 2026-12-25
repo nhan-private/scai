@@ -18,9 +18,12 @@ import app.scai.core.camera.SessionEvent
 import app.scai.core.camera.TransferOrigin
 import app.scai.core.camera.UnsupportedByCameraException
 import app.scai.core.camera.ValueTag
+import app.scai.core.error.ErrorMapper
+import app.scai.core.error.UserFacingException
 import app.scai.core.live.FrameBufferPool
 import app.scai.core.live.LiveViewMetrics
 import app.scai.core.log.ScaiLog
+import app.scai.core.transfer.TransferManager
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -180,7 +183,7 @@ class RemoteApiCamera(
                 // Settings shown are from the last good event; mark them as possibly out of date.
                 _status.update { it.copy(propertiesStale = true) }
                 if (++errors >= 3) {
-                    _events.tryEmit(SessionEvent.Disconnected("Lost Wi-Fi connection: ${e.message}"))
+                    _events.tryEmit(SessionEvent.Disconnected("Lost contact with the camera"))
                     break
                 }
                 delay(800)
@@ -320,7 +323,7 @@ class RemoteApiCamera(
 
     override suspend fun setProperty(id: PropId, code: String, key: String) = withContext(Dispatchers.IO) {
         val (type, setter) = code.split('|').let { it[0] to it.getOrElse(1) { "" } }
-        if (setter !in apis) throw UnsupportedByCameraException("The camera does not accept $type changes now")
+        if (setter !in apis) throw UnsupportedByCameraException("The camera does not allow this change right now.")
         when (type) {
             "fNumber" -> client.camera(setter, key.removePrefix("F"))
             "exposureCompensation", "selfTimer" -> client.camera(setter, key.toInt())
@@ -398,7 +401,7 @@ class RemoteApiCamera(
                 }
                 handle.complete(written)
             } catch (e: Exception) {
-                handle.fail(e.message ?: "Download failed"); throw e
+                handle.fail(ErrorMapper.map(e, fallback = ErrorMapper.FILE).message); throw e
             }
         } finally {
             c.disconnect()
@@ -437,10 +440,10 @@ class RemoteApiCamera(
         _events.tryEmit(SessionEvent.RecordingChanged(false))
         if ("setCameraFunction" in apis) {
             scope.launch(Dispatchers.IO) { runCatching { importLatestMovie() }.onFailure {
-                _events.tryEmit(SessionEvent.Message("Movie stays on the camera card: ${it.message}"))
+                _events.tryEmit(SessionEvent.Message("The movie is on the memory card. SCAI could not copy it over Wi-Fi."))
             } }
         } else {
-            _events.tryEmit(SessionEvent.Message("Movie saved to the camera card. This camera cannot transfer movies over Wi-Fi remote control."))
+            _events.tryEmit(SessionEvent.Message("The movie is on the memory card. This camera cannot send movies over Wi-Fi."))
         }
         Unit
     }
@@ -451,7 +454,7 @@ class RemoteApiCamera(
         val items = listMedia()
         val movie = items.filter { it.kind == MediaKind.VIDEO }.maxByOrNull { it.dateMillis ?: 0 }
         if (movie == null) {
-            _events.tryEmit(SessionEvent.Message("Recorded movie is not transferable over Wi-Fi (format not offered by the camera)."))
+            _events.tryEmit(SessionEvent.Message("The movie is on the memory card. The camera does not offer this format over Wi-Fi."))
         } else {
             _events.tryEmit(SessionEvent.NewRemoteMedia(movie))
         }
@@ -465,7 +468,7 @@ class RemoteApiCamera(
     }
 
     override suspend fun driveFocus(step: Int) {
-        throw UnsupportedByCameraException("Manual focus drive is not available through the Wi-Fi Remote API")
+        throw UnsupportedByCameraException("The camera does not offer this on the current connection.")
     }
 
     suspend fun zoom(direction: String) = withContext(Dispatchers.IO) { client.camera("actZoom", direction, "1shot"); Unit }
@@ -588,7 +591,7 @@ class RemoteApiCamera(
     override suspend fun download(item: RemoteMediaItem, out: OutputStream, onProgress: (Long, Long) -> Unit): Long =
         withContext(Dispatchers.IO) {
             inContentsTransfer {
-                val url = contentUrls[item.id]?.first ?: throw UnsupportedByCameraException("Original file is not offered by the camera")
+                val url = contentUrls[item.id]?.first ?: throw UnsupportedByCameraException("The camera does not offer the original file.")
                 val c = client.open(url)
                 c.connectTimeout = 5000; c.readTimeout = 60_000
                 try {
@@ -601,7 +604,7 @@ class RemoteApiCamera(
                             out.write(buf, 0, n); written += n; onProgress(written, total)
                         }
                     }
-                    if (total > 0 && written != total) throw java.io.IOException("Incomplete download: $written of $total bytes")
+                    if (total > 0 && written != total) throw UserFacingException(TransferManager.INCOMPLETE)
                     written
                 } finally { c.disconnect() }
             }

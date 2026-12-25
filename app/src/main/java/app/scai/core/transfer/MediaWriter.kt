@@ -10,6 +10,7 @@ import android.provider.MediaStore
 import androidx.core.content.FileProvider
 import androidx.documentfile.provider.DocumentFile
 import app.scai.core.camera.MediaKind
+import app.scai.core.error.UserFacingException
 import app.scai.settings.StorageDestination
 import app.scai.settings.TransferSettings
 import java.io.File
@@ -180,8 +181,8 @@ class MediaWriter(private val context: Context) {
         val uri = insert(collection, base, mime)
             ?: insert(MediaStore.Downloads.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY), Environment.DIRECTORY_DOWNLOADS, mime)
                 ?.also { dirUsed = Environment.DIRECTORY_DOWNLOADS }
-            ?: throw IOException("Android storage refused to create $name (storage full or unavailable)")
-        val out = resolver.openOutputStream(uri, "w") ?: run { resolver.delete(uri, null, null); throw IOException("Cannot open $name for writing") }
+            ?: throw UserFacingException("Android did not let SCAI create the file. The phone may be full.")
+        val out = resolver.openOutputStream(uri, "w") ?: run { resolver.delete(uri, null, null); throw UserFacingException("The file could not be written.") }
         return WriteTarget(
             output = out.buffered(256 * 1024),
             label = "Gallery · $dirUsed/$safeAlbum",
@@ -213,12 +214,12 @@ class MediaWriter(private val context: Context) {
         val out = FileOutputStream(part)
         return WriteTarget(
             output = out.buffered(256 * 1024),
-            label = "SCAI library (private)",
+            label = "Only in SCAI",
             sizeOnDisk = { part.length().takeIf { part.exists() } ?: final.length() },
             doPublish = {
                 // Resolve the URI before renaming so a failure can never orphan a published file.
                 val uri = FileProvider.getUriForFile(context, "${context.packageName}.files", final)
-                if (!part.renameTo(final)) throw IOException("Could not finalise ${final.name}")
+                if (!part.renameTo(final)) throw UserFacingException("The file could not be written.")
                 uri
             },
             doAbort = { part.delete() },
@@ -226,12 +227,12 @@ class MediaWriter(private val context: Context) {
     }
 
     private fun folder(tree: Uri, name: String, kind: MediaKind, label: String?, sub: String? = null): WriteTarget {
-        val root = DocumentFile.fromTreeUri(context, tree) ?: throw IOException("Selected folder is no longer available")
-        if (!root.canWrite()) throw IOException("SCAI no longer has permission to write to the selected folder. Choose it again in Settings.")
+        val root = DocumentFile.fromTreeUri(context, tree) ?: throw UserFacingException("The folder you chose is no longer there. Choose another one in Settings.")
+        if (!root.canWrite()) throw UserFacingException("SCAI may no longer write to the folder you chose. Choose it again in Settings.")
         val dir = if (sub == null) root else (root.findFile(sub)?.takeIf { it.isDirectory } ?: root.createDirectory(sub)
-            ?: throw IOException("Could not create the folder $sub in the selected folder"))
-        val doc = dir.createFile("application/octet-stream", "$name.part") ?: throw IOException("Could not create $name in the selected folder")
-        val out = resolver.openOutputStream(doc.uri, "w") ?: throw IOException("Cannot write to the selected folder")
+            ?: throw UserFacingException("The file could not be written to the folder you chose."))
+        val doc = dir.createFile("application/octet-stream", "$name.part") ?: throw UserFacingException("The file could not be written to the folder you chose.")
+        val out = resolver.openOutputStream(doc.uri, "w") ?: throw UserFacingException("The file could not be written to the folder you chose.")
         return WriteTarget(
             output = out.buffered(256 * 1024),
             label = "Folder · ${label ?: root.name ?: "selected"}" + (sub?.let { "/$it" } ?: ""),

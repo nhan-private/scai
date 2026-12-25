@@ -239,7 +239,7 @@ private fun ZoomableImage(vm: AppViewModel, m: LocalMedia, turns: Int, lutFile: 
                 }
             }
         }.fold({ (b, facts) -> rawNote = I18n.translate(lang, "Simple RAW view (%s). Colours are not calibrated. The file stays as it is.").format(facts); b },
-            { e -> rawNote = I18n.translate(lang, "SCAI cannot read this RAW data (%s). You see the preview stored in the file.").format((e as? ArwDecoder.Unsupported)?.message ?: e.javaClass.simpleName); null })
+            { e -> rawNote = I18n.translate(lang, "SCAI cannot read this RAW data (%s). You see the preview stored in the file.").format(I18n.translate(lang, (e as? ArwDecoder.Unsupported)?.message ?: "the file is damaged")); null })
     }
     val bmp = rawBmp ?: preview
     // LUT preview on a copy limited to 2048 px (display-only; the file is not changed).

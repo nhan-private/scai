@@ -274,7 +274,7 @@ object FalseColorTool {
     val bands = listOf(
         Band(0, 2, PURPLE, "Crushed black"),
         Band(3, 9, BLUE, "Near black"),
-        Band(38, 44, GREEN, "Mid grey (18 %)"),
+        Band(38, 44, GREEN, "Mid grey (18%)"),
         Band(52, 58, PINK, "Skin / +1 stop"),
         Band(93, 97, YELLOW, "Near clip"),
         Band(98, 100, RED, "Clipped"),
@@ -315,7 +315,7 @@ object FalseColorTool {
     private fun build(curve: InputProfile): Pair<IntArray, List<Band>> {
         val zones = listOf(
             Triple(PURPLE, "No scene light (black)") { st: Double, l: Int -> st == Double.NEGATIVE_INFINITY && l < 128 },
-            Triple(GREEN, "Mid grey (18 %)") { st: Double, _: Int -> kotlin.math.abs(st) <= 1.0 / 6 },
+            Triple(GREEN, "Mid grey (18%)") { st: Double, _: Int -> kotlin.math.abs(st) <= 1.0 / 6 },
             Triple(PINK, "+1 stop") { st: Double, _: Int -> kotlin.math.abs(st - 1.0) <= 1.0 / 6 },
             Triple(RED, "Signal clipped") { _: Double, l: Int -> l >= 253 },
         )

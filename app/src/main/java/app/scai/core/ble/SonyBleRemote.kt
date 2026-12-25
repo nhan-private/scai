@@ -15,6 +15,7 @@ import android.bluetooth.le.ScanResult
 import android.bluetooth.le.ScanSettings
 import android.content.Context
 import android.os.Build
+import app.scai.core.error.ErrorMapper
 import app.scai.core.log.ScaiLog
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.delay
@@ -80,19 +81,23 @@ class SonyBleRemote(private val context: Context) {
             _found.value = (_found.value.filter { it.address != cam.address } + cam).sortedByDescending { it.rssi }
         }
         override fun onScanFailed(errorCode: Int) {
-            _status.value = _status.value.copy(state = BleState.ERROR, message = "Bluetooth scan failed ($errorCode)")
+            _status.value = _status.value.copy(state = BleState.ERROR, message = "Scanning did not start (error $errorCode). Turn Bluetooth off and on, then scan again.")
         }
     }
 
     fun startScan() {
         val scanner = adapter?.bluetoothLeScanner ?: run {
-            _status.value = BleRemoteStatus(BleState.ERROR, message = "Bluetooth is off or unavailable"); return
+            _status.value = BleRemoteStatus(BleState.ERROR, message = "Turn on Bluetooth on this phone first."); return
         }
         _found.value = bondedSonyCameras()
         val filter = ScanFilter.Builder().setManufacturerData(SONY_COMPANY_ID, byteArrayOf(0x03, 0x00), byteArrayOf(0xFF.toByte(), 0x00)).build()
         val settings = ScanSettings.Builder().setScanMode(ScanSettings.SCAN_MODE_LOW_LATENCY).build()
         runCatching { scanner.startScan(listOf(filter), settings, scanCallback) }
-            .onFailure { _status.value = BleRemoteStatus(BleState.ERROR, message = it.message) }
+            .onFailure {
+                ScaiLog.w(TAG, "Scan did not start", it)
+                _status.value = BleRemoteStatus(BleState.ERROR, message = ErrorMapper.map(it, fallback = "Scanning did not start. Turn Bluetooth off and on, then scan again.").message)
+                return
+            }
         _status.value = _status.value.copy(state = BleState.SCANNING, message = null)
     }
 
@@ -116,7 +121,7 @@ class SonyBleRemote(private val context: Context) {
             } else if (newState == BluetoothProfile.STATE_DISCONNECTED) {
                 command = null
                 servicesReady?.complete(false)
-                _status.value = _status.value.copy(state = BleState.IDLE, message = "Bluetooth remote disconnected")
+                _status.value = _status.value.copy(state = BleState.IDLE, message = "The Bluetooth remote disconnected.")
                 g.close()
                 if (gatt == g) gatt = null
             }
@@ -176,11 +181,11 @@ class SonyBleRemote(private val context: Context) {
         val cam = _found.value.firstOrNull { it.address == address } ?: BleCamera(address, device.name ?: address, 0, false)
         _status.value = BleRemoteStatus(BleState.CONNECTING, cam)
         if (device.bondState != BluetoothDevice.BOND_BONDED) {
-            _status.value = _status.value.copy(state = BleState.BONDING, message = "Confirm pairing on the camera if asked")
+            _status.value = _status.value.copy(state = BleState.BONDING, message = "Confirm pairing on the camera if it asks.")
             device.createBond()
             withTimeoutOrNull(30_000) { while (device.bondState != BluetoothDevice.BOND_BONDED) delay(300) }
                 ?: run {
-                    _status.value = _status.value.copy(state = BleState.ERROR, message = "Pairing was not completed. Turn on \"Bluetooth Rmt Ctrl\" and pair from the camera's menu.")
+                    _status.value = _status.value.copy(state = BleState.ERROR, message = "Pairing did not finish. On the camera, turn on Bluetooth Rmt Ctrl, then choose Pairing.")
                     return false
                 }
         }
@@ -188,7 +193,7 @@ class SonyBleRemote(private val context: Context) {
         gatt = device.connectGatt(context, false, gattCallback, BluetoothDevice.TRANSPORT_LE)
         val ok = withTimeoutOrNull(15_000) { servicesReady!!.await() } ?: false
         _status.value = if (ok) _status.value.copy(state = BleState.READY, message = null, device = cam.copy(bonded = true))
-        else _status.value.copy(state = BleState.ERROR, message = "This camera does not expose the Sony remote service. Enable \"Bluetooth Rmt Ctrl\" on the camera.")
+        else _status.value.copy(state = BleState.ERROR, message = "The camera does not offer its Bluetooth remote. Turn on Bluetooth Rmt Ctrl on the camera.")
         // Wi-Fi handoff (readWifiCredentials) is intentionally not used; see class documentation.
         ScaiLog.i(TAG, if (ok) "Bluetooth remote ready (${cam.name})" else "Bluetooth remote service not found on ${cam.name}")
         return ok

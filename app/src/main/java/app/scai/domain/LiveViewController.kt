@@ -2,7 +2,10 @@ package app.scai.domain
 
 import android.graphics.SurfaceTexture
 import app.scai.core.camera.Capability
+import app.scai.core.error.ErrorCategory
+import app.scai.core.error.ErrorMapper
 import app.scai.core.error.ErrorReporter
+import app.scai.core.error.UserFacingException
 import app.scai.core.live.MonitorPipeline
 import app.scai.core.live.PipelineCounters
 import app.scai.core.log.ScaiLog
@@ -162,7 +165,7 @@ class LiveViewController(
                 try {
                     pipeline.runJpeg(s.liveView())
                     if (store.state.value.session !== s) break // session closed: nothing to recover
-                    throw IllegalStateException("The camera ended the live view stream")
+                    throw UserFacingException("The camera stopped sending the picture.", ErrorCategory.CONNECTION_LOST)
                 } catch (e: CancellationException) {
                     throw e
                 } catch (e: Exception) {
@@ -174,8 +177,8 @@ class LiveViewController(
                     ScaiLog.w(TAG, "Live view interrupted (attempt $attempt/$MAX_ATTEMPTS)", e)
                     if (attempt >= MAX_ATTEMPTS) {
                         recovering = false
-                        failedMessage = e.message ?: e.javaClass.simpleName
-                        errors.report(e, "Live view", TAG)
+                        failedMessage = ErrorMapper.map(e, fallback = ErrorMapper.PICTURE).message
+                        errors.report(e, "Live View", TAG, ErrorMapper.PICTURE)
                         break
                     }
                     recovering = true

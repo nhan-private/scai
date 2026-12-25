@@ -77,9 +77,9 @@ class ExternalVideoSource(private val context: Context) {
             manager.cameraIdList.map { id ->
                 val facing = manager.getCameraCharacteristics(id).get(CameraCharacteristics.LENS_FACING) ?: -1
                 VideoSourceInfo(id, facing, when (facing) {
-                    CameraCharacteristics.LENS_FACING_EXTERNAL -> "External video device $id"
-                    CameraCharacteristics.LENS_FACING_BACK -> "Phone rear camera"
-                    else -> "Phone front camera"
+                    CameraCharacteristics.LENS_FACING_EXTERNAL -> "USB video device $id"
+                    CameraCharacteristics.LENS_FACING_BACK -> "Back camera of this phone"
+                    else -> "Front camera of this phone"
                 })
             }.sortedBy { if (it.external) 0 else 1 }
         }.getOrDefault(emptyList())
@@ -93,14 +93,14 @@ class ExternalVideoSource(private val context: Context) {
         thread = t; handler = Handler(t.looper)
         val chars = manager.getCameraCharacteristics(id)
         val map = chars.get(CameraCharacteristics.SCALER_STREAM_CONFIGURATION_MAP)
-            ?: run { _state.value = VideoSourceState(error = "Video source reports no stream formats"); return }
+            ?: run { _state.value = VideoSourceState(error = "This video device offers no format SCAI can use."); return }
         val previewSizes = map.getOutputSizes(SurfaceTexture::class.java).orEmpty()
         val yuvSizes = map.getOutputSizes(ImageFormat.YUV_420_888).orEmpty()
         val previewSize = previewSizes.filter { it.width <= 3840 }.maxByOrNull { it.width * it.height } ?: previewSizes.firstOrNull()
         val aspect = previewSize?.let { it.width.toFloat() / it.height } ?: (16f / 9f)
         val analysis = yuvSizes.filter { kotlin.math.abs(it.width.toFloat() / it.height - aspect) < 0.05f && it.width <= processingWidth }
             .maxByOrNull { it.width } ?: yuvSizes.minByOrNull { kotlin.math.abs(it.width - processingWidth) }
-        if (analysis == null) { _state.value = VideoSourceState(error = "No YUV output for analysis"); return }
+        if (analysis == null) { _state.value = VideoSourceState(error = "This video device offers no format SCAI can use."); return }
         val r = ImageReader.newInstance(analysis.width, analysis.height, ImageFormat.YUV_420_888, 3)
         r.setOnImageAvailableListener({ rd -> rd.acquireLatestImage()?.use { img -> convert(img, previewSize ?: analysis) } }, handler)
         reader = r
@@ -122,31 +122,32 @@ class ExternalVideoSource(private val context: Context) {
                                 session = s
                                 val req = d.createCaptureRequest(CameraDevice.TEMPLATE_PREVIEW).apply { surfaces.forEach { addTarget(it) } }
                                 runCatching { s.setRepeatingRequest(req.build(), null, handler) }
-                                    .onFailure { _state.value = _state.value.copy(error = it.message) }
+                                    .onFailure { ScaiLog.w("ExternalVideo", "Preview request", it); _state.value = _state.value.copy(error = NOT_STARTED) }
                             }
                             override fun onConfigureFailed(s: CameraCaptureSession) {
-                                _state.value = _state.value.copy(error = "This video format is not supported. Change resolution or frame rate on the camera/capture card.")
+                                _state.value = _state.value.copy(error = "SCAI cannot use this video format. Change the resolution or the frame rate on the camera or the HDMI capture device.")
                             }
                         })
                     d.createCaptureSession(cfg)
                 }
                 override fun onDisconnected(d: CameraDevice) {
                     d.close(); device = null
-                    _state.value = _state.value.copy(disconnected = true, error = "Video source disconnected")
+                    _state.value = _state.value.copy(disconnected = true, error = "The video device disconnected.")
                 }
                 override fun onError(d: CameraDevice, error: Int) {
                     d.close(); device = null
                     _state.value = _state.value.copy(error = when (error) {
-                        ERROR_CAMERA_IN_USE, ERROR_MAX_CAMERAS_IN_USE -> "Video source is in use by another app"
-                        ERROR_CAMERA_DISABLED -> "Camera access is disabled by policy"
-                        else -> "Video source error $error"
+                        ERROR_CAMERA_IN_USE, ERROR_MAX_CAMERAS_IN_USE -> "Another app is using this video device."
+                        ERROR_CAMERA_DISABLED -> "This phone does not allow apps to use a camera."
+                        else -> "The video device reported error $error."
                     })
                 }
             }, handler)
         } catch (e: SecurityException) {
-            _state.value = VideoSourceState(error = "Camera permission is required to receive video")
+            _state.value = VideoSourceState(error = "Allow camera access so that SCAI can receive video.")
         } catch (e: Exception) {
-            _state.value = VideoSourceState(error = e.message)
+            ScaiLog.w("ExternalVideo", "Open $id", e)
+            _state.value = VideoSourceState(error = NOT_STARTED)
         }
     }
 
@@ -206,5 +207,9 @@ class ExternalVideoSource(private val context: Context) {
         sink = null
         _state.value = VideoSourceState()
         ScaiLog.d("ExternalVideoSource", "closed")
+    }
+
+    private companion object {
+        const val NOT_STARTED = "The video device did not start. Unplug it, then plug it in again."
     }
 }

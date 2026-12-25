@@ -14,13 +14,13 @@ import app.scai.core.ptp.LinkSpeed
 /** The four support states used everywhere (compatibility architecture §3). */
 enum class Verification(val label: String) {
     /** Confirmed by a recorded hardware test on this model × connection × firmware. */
-    FULL("Fully supported"),
+    FULL("Works"),
     /** Works with documented limits, confirmed on hardware or documented by Sony with limits. */
-    PARTIAL("Partially supported"),
+    PARTIAL("Partly works"),
     /** Documented by Sony as unavailable, or impossible with the protocol / Android. */
-    UNSUPPORTED("Unsupported"),
+    UNSUPPORTED("Not supported"),
     /** Expected from documentation or protocol knowledge, never tested on hardware. */
-    NOT_VERIFIED("Not yet verified"),
+    NOT_VERIFIED("Not tested yet"),
 }
 
 /** Protocol family of a session; one adapter per family, never per model. */

@@ -4,7 +4,9 @@ import android.app.PendingIntent
 import app.scai.core.camera.Capability
 import app.scai.core.camera.RemoteMediaItem
 import app.scai.core.camera.TransferOrigin
+import app.scai.core.error.ErrorMapper
 import app.scai.core.error.ErrorReporter
+import app.scai.core.log.ScaiLog
 import app.scai.core.media.LocalMedia
 import app.scai.core.media.LocalMediaRepository
 import app.scai.core.media.RenameResult
@@ -39,7 +41,7 @@ class MediaController(
     fun loadCard(): Job = scope.launch {
         _cardLoading.value = true
         try {
-            errors.guard("Reading card") {
+            errors.guard("Memory card") {
                 _cardItems.value = store.requireCapability(Capability.CONTENT_BROWSE, "Card browsing").listMedia()
             }
         } finally { _cardLoading.value = false }
@@ -78,12 +80,12 @@ class MediaController(
      */
     fun deleteFromCard(items: List<RemoteMediaItem>, onResult: (CardDeleteResult) -> Unit): Job = scope.launch {
         val deleted = ArrayList<String>(); val failed = ArrayList<String>()
-        errors.guard("Delete from camera") {
+        errors.guard("Delete from the camera") {
             val s = store.requireCapability(Capability.CONTENT_DELETE, "Deleting files on the camera")
             for (item in items) {
                 runCatching { s.deleteMedia(item) }
                     .onSuccess { deleted += item.name; _cardItems.value = _cardItems.value.filterNot { it.id == item.id } }
-                    .onFailure { failed += "${item.name}: ${it.message}" }
+                    .onFailure { ScaiLog.w("Media", "Delete ${item.name}", it); failed += "${item.name}: ${ErrorMapper.map(it).message}" }
             }
         }
         onResult(CardDeleteResult(deleted, failed))

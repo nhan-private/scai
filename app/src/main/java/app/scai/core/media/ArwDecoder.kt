@@ -53,7 +53,7 @@ object ArwDecoder {
     /** Decodes [channel] (the whole .ARW file) to an image whose long edge is at most [maxEdge] pixels. */
     fun decode(channel: FileChannel, maxEdge: Int = 3000): Image {
         val tiff = Tiff(channel)
-        val raw = findRaw(tiff) ?: throw Unsupported("No CFA raw image found in this file")
+        val raw = findRaw(tiff) ?: throw Unsupported("no RAW picture found in the file")
         val orientation = tiff.ifd0[T_ORIENTATION]?.let { tiff.ints(it).firstOrNull() } ?: 1
         return render(channel, raw, maxEdge, orientation)
     }
@@ -99,8 +99,8 @@ object ArwDecoder {
     private interface RowSource { val black: Int; val white: Int; fun read(row: Int, out: IntArray) }
 
     private fun rowSource(ch: FileChannel, r: RawIfd): RowSource {
-        if (r.tiled) throw Unsupported("Tiled RAW data (ARW 4.0+ lossless compression) is not decoded yet")
-        if (r.dataOffset < 0 || r.dataBytes < 0) throw Unsupported("RAW data in several strips is not supported")
+        if (r.tiled) throw Unsupported("losslessly compressed RAW, which SCAI cannot read yet")
+        if (r.dataOffset < 0 || r.dataBytes < 0) throw Unsupported("RAW data stored in several parts")
         val w = r.width; val h = r.height
         return when {
             r.compression == COMPRESSION_NONE && r.dataBytes == w.toLong() * h * 2 && r.bitsPerSample in 12..16 -> object : RowSource {
@@ -126,7 +126,7 @@ object ArwDecoder {
                     }
                 }
             }
-            else -> throw Unsupported("Unsupported ARW layout (compression ${r.compression}, ${r.bitsPerSample} bits, ${r.dataBytes} bytes for ${w}×$h)")
+            else -> throw Unsupported("a RAW format SCAI does not know")
         }
     }
 
@@ -181,7 +181,7 @@ object ArwDecoder {
         val spW = r.cropWidth / 2; val spH = r.cropHeight / 2
         val k = max(1, ceil(max(spW, spH).toDouble() / maxEdge).toInt())
         val outW = spW / k; val outH = spH / k
-        if (outW <= 0 || outH <= 0) throw Unsupported("RAW image too small")
+        if (outW <= 0 || outH <= 0) throw Unsupported("the picture is too small")
         val rgb = FloatArray(outW * outH * 3)
         val rowA = IntArray(r.width); val rowB = IntArray(r.width)
         val range = (src.white - src.black).coerceAtLeast(1).toFloat()
@@ -266,16 +266,16 @@ object ArwDecoder {
             order = when {
                 head[0] == 'I'.code.toByte() && head[1] == 'I'.code.toByte() -> ByteOrder.LITTLE_ENDIAN
                 head[0] == 'M'.code.toByte() && head[1] == 'M'.code.toByte() -> ByteOrder.BIG_ENDIAN
-                else -> throw Unsupported("Not a TIFF-based RAW file")
+                else -> throw Unsupported("not a Sony RAW file")
             }
             val bb = ByteBuffer.wrap(head).order(order)
-            if (bb.getShort(2).toInt() != 42) throw Unsupported("Not a TIFF-based RAW file")
+            if (bb.getShort(2).toInt() != 42) throw Unsupported("not a Sony RAW file")
             var off = bb.getInt(4).toLong() and 0xFFFFFFFFL
             while (off in 8 until ch.size() && ifdChain.size < 8 && off !in ifdChain) {
                 ifdChain += off
                 off = nextIfd(off)
             }
-            ifd0 = ifdChain.firstOrNull()?.let { readIfd(it) } ?: throw Unsupported("TIFF without IFD")
+            ifd0 = ifdChain.firstOrNull()?.let { readIfd(it) } ?: throw Unsupported("the file is damaged")
         }
 
         private fun read(pos: Long, n: Int): ByteArray {

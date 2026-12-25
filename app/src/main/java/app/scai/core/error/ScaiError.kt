@@ -59,39 +59,54 @@ class NotConnectedException(message: String = "Connect a camera first") : Except
 /** Raised when the camera accepted a value change but reports a different value afterwards. */
 class NotAppliedException(message: String) : Exception(message)
 
+/**
+ * Thrown where SCAI itself wrote [message] as a full sentence for the person using the app. Every other
+ * exception text is technical: people read the fallback of [ErrorMapper.map], and the text goes to the log.
+ */
+open class UserFacingException(message: String, val category: ErrorCategory = ErrorCategory.STORAGE) : IOException(message)
+
 /** Single place that turns exceptions into [ScaiError]s. Pure Kotlin; unit-tested. */
 object ErrorMapper {
-    fun map(t: Throwable, action: String? = null): ScaiError {
+    const val UNEXPECTED = "SCAI ran into an unexpected problem. Try again."
+    const val FILE = "The file could not be read or written."
+    const val PICTURE = "The picture from the camera could not be shown."
+    const val PHONE_FULL = "This phone is full. Free some space, then try again."
+
+    /** [fallback] is what people read when the exception only carries a technical text. */
+    fun map(t: Throwable, action: String? = null, fallback: String = UNEXPECTED): ScaiError {
         val detail = "${t.javaClass.simpleName}: ${t.message}"
         fun err(c: ErrorCategory, msg: String) = ScaiError(c, action, msg, detail)
         return when (t) {
+            is UserFacingException -> err(t.category, t.message ?: fallback)
             is NotConnectedException -> err(ErrorCategory.NOT_CONNECTED, t.message ?: "Connect a camera first")
             is UnsupportedByCameraException -> err(ErrorCategory.UNSUPPORTED, t.message ?: "Not supported by this camera")
             is NotAppliedException -> err(ErrorCategory.NOT_APPLIED, t.message ?: "The camera did not apply the change")
             is PtpException -> when (t.responseCode) {
                 PtpRc.DeviceBusy -> err(ErrorCategory.CAMERA_BUSY, "The camera is busy. Try again in a moment.")
-                PtpRc.OperationNotSupported -> err(ErrorCategory.UNSUPPORTED, "The camera does not support this operation.")
-                PtpRc.SessionNotOpen -> err(ErrorCategory.CONNECTION_LOST, "The camera session was closed.")
+                PtpRc.OperationNotSupported -> err(ErrorCategory.UNSUPPORTED, "This camera cannot do this.")
+                PtpRc.SessionNotOpen -> err(ErrorCategory.CONNECTION_LOST, "Lost contact with the camera.")
                 PtpRc.StoreFull -> err(ErrorCategory.CAMERA_REFUSED, "The camera's memory card is full.")
                 0 -> if (looksLikeLinkLoss(t.message)) err(ErrorCategory.CONNECTION_LOST, "Lost contact with the camera.")
-                    else err(ErrorCategory.PROTOCOL, t.message ?: "Unexpected camera response")
+                    else err(ErrorCategory.PROTOCOL, "SCAI did not understand the camera's answer.")
                 else -> err(ErrorCategory.CAMERA_REFUSED, "The camera refused the request (${PtpRc.name(t.responseCode)}).")
             }
             is RemoteApiException -> when (t.code) {
-                RemoteApiClient.ERR_NOT_AVAILABLE_NOW -> err(ErrorCategory.CAMERA_BUSY, "Not available in the camera's current state.")
-                RemoteApiClient.ERR_NO_SUCH_METHOD -> err(ErrorCategory.UNSUPPORTED, "The camera does not support this function.")
-                else -> err(ErrorCategory.CAMERA_REFUSED, t.message ?: "The camera refused the request")
+                RemoteApiClient.ERR_NOT_AVAILABLE_NOW -> err(ErrorCategory.CAMERA_BUSY, "The camera cannot do this right now.")
+                RemoteApiClient.ERR_NO_SUCH_METHOD -> err(ErrorCategory.UNSUPPORTED, "This camera cannot do this.")
+                else -> err(ErrorCategory.CAMERA_REFUSED, "The camera refused the request (${t.code}).")
             }
             is TimeoutCancellationException, is SocketTimeoutException -> err(ErrorCategory.TIMEOUT, "The camera did not answer in time.")
-            is SecurityException -> err(ErrorCategory.PERMISSION, "Android permission is missing: ${t.message}")
+            is SecurityException -> err(ErrorCategory.PERMISSION, "SCAI needs a permission from Android for this.")
             is ConnectException, is EOFException, is SocketException -> err(ErrorCategory.CONNECTION_LOST, "Lost contact with the camera.")
             is IOException -> if (looksLikeLinkLoss(t.message)) err(ErrorCategory.CONNECTION_LOST, "Lost contact with the camera.")
-                else err(ErrorCategory.STORAGE, t.message ?: "Input/output error")
+                else err(ErrorCategory.STORAGE, if (isPhoneFull(t.message)) PHONE_FULL else fallback)
             is IllegalStateException -> if (looksLikeLinkLoss(t.message)) err(ErrorCategory.CONNECTION_LOST, "Lost contact with the camera.")
-                else err(ErrorCategory.UNKNOWN, t.message ?: t.javaClass.simpleName)
-            else -> err(ErrorCategory.UNKNOWN, t.message ?: t.javaClass.simpleName)
+                else err(ErrorCategory.UNKNOWN, fallback)
+            else -> err(ErrorCategory.UNKNOWN, fallback)
         }
     }
+
+    private fun isPhoneFull(msg: String?) = msg != null && ("ENOSPC" in msg || "No space left" in msg)
 
     private fun looksLikeLinkLoss(msg: String?): Boolean {
         val m = msg?.lowercase() ?: return false
@@ -107,9 +122,9 @@ class ErrorReporter {
     private val _errors = MutableSharedFlow<ScaiError>(extraBufferCapacity = 32)
     val errors: SharedFlow<ScaiError> = _errors.asSharedFlow()
 
-    fun report(t: Throwable, action: String? = null, tag: String = "SCAI"): ScaiError? {
+    fun report(t: Throwable, action: String? = null, tag: String = "SCAI", fallback: String = ErrorMapper.UNEXPECTED): ScaiError? {
         if (t is CancellationException && t !is TimeoutCancellationException) return null
-        val e = ErrorMapper.map(t, action)
+        val e = ErrorMapper.map(t, action, fallback)
         val level = if (e.category == ErrorCategory.UNSUPPORTED || e.category == ErrorCategory.NOT_CONNECTED) "W" else "E"
         if (level == "W") ScaiLog.w(tag, "${e.display} [${e.category}] ${e.detail}") else ScaiLog.e(tag, "${e.display} [${e.category}]", t)
         _errors.tryEmit(e)

@@ -4,7 +4,9 @@ import app.scai.core.camera.CameraProp
 import app.scai.core.camera.Capability
 import app.scai.core.camera.ControlDomain
 import app.scai.core.camera.PropId
+import app.scai.core.error.ErrorMapper
 import app.scai.core.error.ErrorReporter
+import app.scai.core.error.UserFacingException
 import app.scai.core.log.ScaiLog
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -142,10 +144,10 @@ object Presets {
         PresetPlan(preset, preset.values.sortedBy { order(it.propId) }.map { planItem(it, props) }, model, blockedReason)
 
     fun reasonOf(s: PlanStatus): String = when (s) {
-        PlanStatus.NOT_REPORTED -> "not reported by the camera in its current mode or on this connection"
-        PlanStatus.READ_ONLY -> "read-only on the camera right now"
-        PlanStatus.NOT_OFFERED -> "the saved value is not offered by the camera now"
-        PlanStatus.STEP_ONLY -> "the camera accepts only relative steps for this setting"
+        PlanStatus.NOT_REPORTED -> "The camera does not report it in this mode or on this connection."
+        PlanStatus.READ_ONLY -> "The camera does not allow changing it right now."
+        PlanStatus.NOT_OFFERED -> "The camera does not offer the saved value now."
+        PlanStatus.STEP_ONLY -> "The camera only changes it one step at a time."
         PlanStatus.READY, PlanStatus.ALREADY -> ""
     }
 
@@ -191,7 +193,7 @@ class PresetStore(private val file: File) {
         file.parentFile?.mkdirs()
         val tmp = File(file.parentFile, file.name + ".tmp")
         tmp.writeText(Presets.toJson(list))
-        if (!tmp.renameTo(file)) { file.delete(); check(tmp.renameTo(file)) { "Could not save presets" } }
+        if (!tmp.renameTo(file)) { file.delete(); if (!tmp.renameTo(file)) throw UserFacingException("The preset could not be saved. Free some space on this phone, then try again.") }
     }
 }
 
@@ -221,9 +223,9 @@ class PresetController(
         val st = store.state.value
         return when {
             !st.connected -> "No camera connected"
-            Capability.PROPERTY_CONTROL !in st.capabilities -> "This connection does not allow changing camera settings"
-            st.status.recording -> "The camera is recording; presets are not applied while recording"
-            st.status.propertiesStale -> "The camera's settings could not be read; reconnect or wait before applying a preset"
+            Capability.PROPERTY_CONTROL !in st.capabilities -> "Camera settings cannot be changed on this connection."
+            st.status.recording -> "The camera is recording. Apply the preset after the recording ends."
+            st.status.propertiesStale -> "The camera's settings could not be read. Wait a moment or reconnect, then try again."
             else -> null
         }
     }
@@ -236,13 +238,13 @@ class PresetController(
         val why = when {
             !st.connected -> "No camera connected"
             name.isBlank() -> "Enter a name"
-            _presets.value.size >= Presets.MAX_PRESETS -> "At most ${Presets.MAX_PRESETS} presets can be saved"
+            _presets.value.size >= Presets.MAX_PRESETS -> "You can keep up to ${Presets.MAX_PRESETS} presets. Delete one first."
             else -> null
         }
         if (why != null) { errors.report(IllegalStateException(why), "Save preset", TAG); return null }
         val p = Presets.capture(name, kind, st.properties, model().orEmpty())
         if (p.values.isEmpty()) {
-            errors.report(IllegalStateException("The camera reports no changeable settings to save"), "Save preset", TAG)
+            errors.report(IllegalStateException("The camera reports no settings that can be saved."), "Save preset", TAG)
             return null
         }
         mutate { it + p }
@@ -265,7 +267,7 @@ class PresetController(
                 val next = f(_presets.value)
                 runCatching { presetStore.save(next) }
                     .onSuccess { _presets.value = next }
-                    .onFailure { errors.report(it, "Save presets", TAG) }
+                    .onFailure { errors.report(it, "Save preset", TAG) }
             }
         }
     }
@@ -279,7 +281,7 @@ class PresetController(
      */
     suspend fun apply(preset: ShootingPreset): PresetResult {
         if (!single.tryLock()) {
-            return PresetResult(preset, emptyList(), "Another preset is being applied").also { _lastResult.value = it }
+            return PresetResult(preset, emptyList(), "Another preset is still being applied.").also { _lastResult.value = it }
         }
         try {
             _applying.value = preset.id
@@ -299,7 +301,8 @@ class PresetController(
                         } catch (c: CancellationException) {
                             throw c
                         } catch (t: Throwable) {
-                            ApplyItem(v, ApplyStatus.FAILED, t.message ?: t.javaClass.simpleName)
+                            ScaiLog.w(TAG, "${v.label} not applied", t)
+                            ApplyItem(v, ApplyStatus.FAILED, ErrorMapper.map(t).message)
                         }
                     }
                     else -> ApplyItem(v, ApplyStatus.SKIPPED, Presets.reasonOf(item.status))

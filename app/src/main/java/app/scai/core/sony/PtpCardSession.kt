@@ -12,6 +12,8 @@ import app.scai.core.camera.PropId
 import app.scai.core.camera.RemoteMediaItem
 import app.scai.core.camera.SessionEvent
 import app.scai.core.camera.UnsupportedByCameraException
+import app.scai.core.error.ErrorCategory
+import app.scai.core.error.UserFacingException
 import app.scai.core.log.ScaiLog
 import app.scai.core.ptp.PtpException
 import app.scai.core.ptp.PtpObjectInfo
@@ -114,7 +116,7 @@ class PtpCardSession(
             } catch (e: Exception) {
                 ScaiLog.w("PtpCardSession", "Card watch failed (${errors + 1}/3)", e)
                 if (++errors >= 3) {
-                    _events.tryEmit(SessionEvent.Disconnected("Lost connection: ${e.message}"))
+                    _events.tryEmit(SessionEvent.Disconnected("Lost contact with the camera"))
                     break
                 }
             }
@@ -164,23 +166,23 @@ class PtpCardSession(
      * name and size. Success is reported only when the camera no longer knows the handle.
      */
     override suspend fun deleteMedia(item: RemoteMediaItem) {
-        if (Capability.CONTENT_DELETE !in _caps.value) throw UnsupportedByCameraException("This camera does not offer deleting files over this connection.")
-        val handle = item.id.toLongOrNull() ?: throw IllegalArgumentException("Not a card file: ${item.name}")
+        if (Capability.CONTENT_DELETE !in _caps.value) throw UnsupportedByCameraException("The camera does not offer this on the current connection.")
+        val handle = item.id.toLongOrNull() ?: throw UserFacingException("This file is not on the memory card.", ErrorCategory.CAMERA_REFUSED)
         session.exclusive {
             val info = runCatching { objectInfo(handle) }.getOrNull()
-                ?: throw IllegalStateException("${item.name} is no longer on the card.")
+                ?: throw UserFacingException("The file is no longer on the memory card.", ErrorCategory.CAMERA_REFUSED)
             if (info.filename != item.name || (item.size > 0 && info.compressedSize != item.size)) {
-                throw IllegalStateException("The card changed: ${item.name} is no longer at the same place. Refresh the list and try again.")
+                throw UserFacingException("The memory card has changed. Read it again, then try once more.", ErrorCategory.CAMERA_REFUSED)
             }
-            if (info.protection != 0) throw IllegalStateException("${item.name} is protected on the camera. Remove the protection on the camera first.")
+            if (info.protection != 0) throw UserFacingException("The file is protected. Remove the protection on the camera first.", ErrorCategory.CAMERA_REFUSED)
             val r = tx(PtpOp.DeleteObject, handle, 0L)
-            if (!r.ok) throw PtpException("The camera refused to delete ${item.name}: ${PtpRc.name(r.code)}", r.code)
+            if (!r.ok) throw PtpException("The camera refused to delete the file (${PtpRc.name(r.code)}).", r.code)
             val after = runCatching { objectInfo(handle) }
-            if (after.isSuccess) throw IllegalStateException("The camera reported ${item.name} as deleted, but still lists it.")
+            if (after.isSuccess) throw UserFacingException("The file is still on the memory card, although the camera said it was deleted.", ErrorCategory.NOT_APPLIED)
             // Only "no such object" confirms the deletion; a broken link or another error does not.
             val code = (after.exceptionOrNull() as? PtpException)?.responseCode
             if (code != PtpRc.InvalidObjectHandle) {
-                throw IllegalStateException("Could not confirm that ${item.name} was deleted (${after.exceptionOrNull()?.message}). Refresh the list to check.")
+                throw UserFacingException("SCAI could not confirm that the file was deleted. Read the card again to check.", ErrorCategory.NOT_APPLIED)
             }
         }
         infoCache.remove(handle)
@@ -189,7 +191,7 @@ class PtpCardSession(
     }
 
     private val unsupported get() = UnsupportedByCameraException(
-        "The camera is in MTP (file transfer) mode. Select \"PC Remote\" as the camera's USB connection mode for remote control."
+        "The camera is in MTP mode. To control it, set its USB mode to PC Remote."
     )
 
     override fun liveView(): Flow<LiveFrame> = emptyFlow()
