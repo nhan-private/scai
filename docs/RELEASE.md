@@ -12,6 +12,8 @@ every launch. So a version is released only after these steps, in this order:
      "not responding" for apps that are fine;
    * include the oldest supported Android. Open each tab several times and enlarge the pictures, in both appearances:
      Android 10 showed two faults of the drawing that no other version and no unit test showed (0.7.0);
+   * connect the simulated camera, turn the phone sideways and back while its picture runs, and look at every step. A
+     page without a picture looks right where a page with one does not (0.7.0);
    * run the conditions listed in `docs/design/TEST_REPORT.md`, section 3.
 4. Store the R8 mapping file in `docs/release-mapping/`, so a crash report from this version can be read.
 

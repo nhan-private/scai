@@ -41,7 +41,7 @@ One light from the top left, for icons, cards and buttons alike.
 |---|---|---|
 | Card, Tile | content on a page | gradient body, faint outline, light on the upper edge, one soft shadow; no blur |
 | Bar | tab bar | the same with a 22 dp blur of what is behind (Android 12+); opaque where blur is unavailable |
-| Overlay, Panel | read-outs, strips and tool panels over live view | always dark; denser over a bright picture; panels denser than read-outs |
+| Overlay, Panel | read-outs, strips and tool panels over live view | always dark, and dense enough for a white sky behind it (`PICTURE` in the tokens); panels denser than read-outs, and all of them denser without blur |
 | Sheet | dialogs and pickers | opaque, so text never competes with what is behind |
 | Well | fields, segment tracks, chips | sunk into the surface |
 
@@ -71,7 +71,9 @@ transparency* slider lead to opaque surfaces step by step.
 
 ## Accessibility
 
-- Text contrast at least 4.5 : 1 on every surface in both appearances (`node tools/design/contrast.mjs --strict`).
+- Text contrast at least 4.5 : 1 on every surface in both appearances, and on the glass over a picture even if the
+  picture is pure white; symbols of the round buttons there at least 3 : 1 (`node tools/design/contrast.mjs --strict`,
+  measured in the drawn app by `OnPictureTest`).
 - Every icon button has a spoken name; tabs, switches and segments report their state.
 - Every control can be touched on an area of at least 44 × 44 dp, also where it is drawn smaller
   (`AccessibilityUiTest`, all tabs and the tools panel with a camera attached).

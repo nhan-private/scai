@@ -30,6 +30,7 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.asImageBitmap
@@ -92,7 +93,8 @@ internal fun ScopesDock(frameState: State<MonitorFrame?>, m: MonitorSettings, vm
     val k = m.scopeSize.factor * scale
     // Only the panels take touches. The rest of the row is picture, where a tap sets the focus.
     Box(Modifier.fillMaxWidth(), contentAlignment = if (end) Alignment.CenterEnd else Alignment.CenterStart) {
-        Row(Modifier.horizontalScroll(rememberScrollState()).graphicsLayer { alpha = m.scopeOpacity }, horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = if (top) Alignment.Top else Alignment.Bottom) {
+        // The opacity goes into every stroke instead of a layer of its own: a layer ends at the row and cut the panels' shadows off in a hard edge.
+        Row(Modifier.horizontalScroll(rememberScrollState()).graphicsLayer { alpha = m.scopeOpacity; compositingStrategy = CompositingStrategy.ModulateAlpha }, horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = if (top) Alignment.Top else Alignment.Bottom) {
             if (m.histogram && scopes?.hasLumaHistogram == true) ScopePanel(t("Histogram"), scale = k) { Histogram(scopes, rgb = false) }
             if (m.rgbHistogram && scopes?.hasRgbHistogram == true) ScopePanel(t(histogramTitle(m.histogramChannels)), scale = k) { Histogram(scopes, rgb = true, channels = m.histogramChannels) }
             if (m.falseColor) ScopePanel(t("False Color"), width = 160) { FalseColorLegend(ExposureTool.curveFor(m.scopesSource, m.profile)) }

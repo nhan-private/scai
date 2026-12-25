@@ -5,7 +5,7 @@ import { readFileSync, writeFileSync, existsSync, mkdirSync } from 'fs'
 import { dirname, join } from 'path'
 import { fileURLToPath } from 'url'
 import { GLYPHS } from './glyphs.mjs'
-import { COLORS, TONES, GLASS, SHAPE, RADII, MOTION, TYPE, css, argb } from './tokens.mjs'
+import { COLORS, TONES, GLASS, PICTURE, SHAPE, RADII, MOTION, TYPE, css, argb } from './tokens.mjs'
 
 const here = dirname(fileURLToPath(import.meta.url)), root = join(here, '..', '..'), app = join(root, 'app/src/main/java/app/scai/ui')
 const pascal = (n) => n.split('-').map((w) => w[0].toUpperCase() + w.slice(1)).join('')
@@ -48,6 +48,9 @@ internal object Tokens {
     // icon tile proportions
 ${Object.entries(SHAPE).map(([n, v]) => `    const val ${n} = ${f(v)}`).join('\n')}
 
+    // density of the dark glass over a picture
+${Object.entries(PICTURE).map(([n, v]) => `    const val over${pascal(n)} = ${f(v)}`).join('\n')}
+
     // corner radii (dp)
 ${Object.entries(RADII).map(([n, v]) => `    const val radius${pascal(n)} = ${v}`).join('\n')}
 
@@ -71,7 +74,7 @@ const [dr, ks] = MOTION.spring.release
 const fill = {
   GLYPHS: JSON.stringify(GLYPHS, (k, v) => v).replace(/\],"/g, '],\n    "'), TONES: JSON.stringify(Object.fromEntries(Object.entries(TONES).map(([n, t]) => [n, themes(t)]))),
   GLASS: JSON.stringify(themes(GLASS)), INK: JSON.stringify({ light: css(COLORS.ink[0]), dark: css(COLORS.ink[1]) }),
-  FOCUS: JSON.stringify(themes({ line: COLORS.accent, gap: COLORS.bgMid })), SHAPE: JSON.stringify(SHAPE),
+  FOCUS: JSON.stringify(themes({ line: COLORS.accent, gap: COLORS.bgMid })), SHAPE: JSON.stringify(SHAPE), PICTURE: css(`${COLORS.picture[1]}/${PICTURE.plain}`),
   STIFF: ks, DAMP: +(2 * dr * Math.sqrt(ks)).toFixed(1), TILE_SCALE: MOTION.scale.tile, GLYPH_SCALE: MOTION.scale.glyph,
 }
 const framer = readFileSync(join(here, 'framer/ScaiGlassIcon.template.tsx'), 'utf8').replace(/__([A-Z_]+?)__/g, (_, k) => String(fill[k]))

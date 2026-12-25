@@ -21,8 +21,8 @@ data class ScaiPalette(
     val rec: Color, val recDeep: Color, val tally: Color,
     /** Glass cards: [fillTop] → [fill]; [fillStrong] for glass buttons; [well] is a surface sunk into a card. */
     val fill: Color, val fillTop: Color, val fillStrong: Color, val well: Color,
-    /** Floating bars (blurred) and solid sheets. */
-    val bar: Color, val solid: Color,
+    /** Floating bars (blurred) and solid sheets; [picture] is the dark glass that lies on a picture. */
+    val bar: Color, val solid: Color, val picture: Color,
     val rim: Color, val rimLow: Color, val hair: Color, val shade: Color, val scrim: Color,
     val glass: GlassMaterial,
     val tones: ToneSet,

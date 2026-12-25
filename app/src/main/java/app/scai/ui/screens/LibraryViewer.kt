@@ -137,7 +137,7 @@ internal fun Viewer(vm: AppViewModel, items: List<LocalMedia>, start: Int, favor
                 AnimatedVisibility(chrome, Modifier.align(Alignment.TopCenter), enter = fadeIn(Motion.fade()), exit = fadeOut(Motion.fade())) {
                     Column(Modifier.safeDrawingPadding().padding(horizontal = 14.dp, vertical = 8.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                            GlassIconButton(Glyph.Close, t("Close"), onClose, size = 44.dp)
+                            GlassIconButton(Glyph.Close, t("Close"), onClose, size = 44.dp, onPicture = true)
                             GlassSurface(Modifier.weight(1f, fill = false), radius = 22.dp, kind = GlassKind.Overlay, blur = false) {
                                 Column(Modifier.padding(horizontal = 16.dp, vertical = 6.dp)) {
                                     Text(cur.name, style = ScaiType.headline, color = ScaiColors.TextPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis)

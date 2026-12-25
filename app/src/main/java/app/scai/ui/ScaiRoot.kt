@@ -237,7 +237,7 @@ private fun ScaiContent(vm: AppViewModel, dark: Boolean, onLanguageChanged: () -
             exit = (if (rail) slideOutHorizontally(Motion.plain()) { -it } else slideOutVertically(Motion.plain()) { it }) + fadeOut(Motion.fade()),
             modifier = Modifier.align(if (rail) Alignment.CenterStart else Alignment.BottomCenter),
         ) { Appearance(palette) { TabBar(tab, link, vertical = rail, blur = tab != Tab.MONITOR) { tab = it } } }
-        Column(Modifier.align(Alignment.TopCenter).windowInsetsPadding(WindowInsets.statusBars).padding(top = 6.dp, start = 16.dp, end = 16.dp),
+        Column(Modifier.align(Alignment.TopCenter).windowInsetsPadding(WindowInsets.statusBars.union(WindowInsets.displayCutout)).padding(top = 6.dp, start = 16.dp, end = 16.dp),
             horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
             // The island is black glass in both appearances, like the camera cut-out it sits under.
             Appearance(DarkPalette) { ToastHost(vm); CaptureConfirmation(vm) }

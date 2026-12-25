@@ -17,7 +17,7 @@ SCAI has its own set of 109 icons. They replace the Material icons that the app 
 | Form | Composable | Where |
 |---|---|---|
 | Glass tile | `GlassIcon` | start of a setting, empty states, the app mark; 34–72 dp |
-| Glass button | `GlassIconButton` | actions and monitor tools; the glass lights up from inside when the tool is on |
+| Glass button | `GlassIconButton` | actions and monitor tools; the glass lights up from inside when the tool is on; `onPicture = true` where it lies on a picture |
 | Line | `ScaiIcon` | inside labelled buttons, chips, the tab bar and rows; 14–24 dp |
 
 ## The six layers of a glass icon
@@ -31,6 +31,10 @@ Each layer is drawn on its own (`glassIcon` in `ui/icons/Icon.kt`):
 4. **Refraction** — a pool of the tone's colour gathering at the lower right, as light does in thick glass.
 5. **Symbol** — a gradient from light to deep with its own depth line below it.
 6. **Specular highlight** — a small light spot and a wide sheen at the top left.
+
+**On a picture.** A button that lies directly on the live view, a photo or a video gets dark glass under layer 3
+(`onPicture = true`). Clear glass takes on the brightness behind it: on a white sky the white symbol was left with a
+contrast of 1.3 : 1. With the dark glass it is at least 3 : 1 in every tone, switched on or off (`OnPictureTest`).
 
 **By size.** Below 34 dp layers 4 and the small spot of layer 6 are left out: they would only blur the symbol. Below
 16 dp the line becomes slightly bolder. **Active** raises layers 3, 4 and 6 and gives the body the tone's colour.

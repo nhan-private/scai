@@ -1,5 +1,5 @@
 // Contrast of text colours on the surfaces they are used on (WCAG 2.x ratio). Run: node tools/design/contrast.mjs
-import { COLORS, parse } from './tokens.mjs'
+import { COLORS, TONES, GLASS, PICTURE, parse } from './tokens.mjs'
 const lin = (c) => { c /= 255; return c <= .04045 ? c / 12.92 : ((c + .055) / 1.055) ** 2.4 }
 const lum = (c) => .2126 * lin(c.r) + .7152 * lin(c.g) + .0722 * lin(c.b)
 const over = (top, under) => { const m = (k) => top[k] * top.a + under[k] * (1 - top.a); return { r: m('r'), g: m('g'), b: m('b'), a: 1 } }
@@ -20,4 +20,21 @@ for (const [i, theme] of [[0, 'light'], [1, 'dark']]) {
   const b = [.35, .65].map((k) => ratio(c('onAccent'), at(k))); if (Math.min(...b) < 4.5) bad++
   console.log(theme.padEnd(6), 'button ', b.map((r) => r.toFixed(2)).join(' to '))
 }
+// on a picture, in the worst case a white sky: text on the dark glass, and the symbol of a round button at three heights
+const dark = (n) => parse(COLORS[n][1]), mix = (a, b, k) => Object.fromEntries(['r', 'g', 'b', 'a'].map((n) => [n, a[n] + (b[n] - a[n]) * k])), sky = parse('#FFFFFF')
+for (const n of ['strip', 'plain']) {
+  const s = over({ ...dark('picture'), a: PICTURE[n] }, sky), row = ['ink', 'ink2', 'ink3', 'accent', 'good', 'warn', 'bad', 'info'].map((t) => [t, ratio(over(dark(t), s), s)])
+  const min = Math.min(...row.map((r) => r[1])); if (min < 4.5) bad++
+  console.log('sky   ', n.padEnd(7), row.map(([t, r]) => `${t} ${r.toFixed(2)}`).join('   '), min < 4.5 ? '  < 4.5' : '')
+}
+const lit = Object.entries(TONES).map(([n, t]) => {
+  const [hi, lo, tint, glow] = ['hi', 'lo', 'tint', 'glow'].map((k) => parse(t[k][1])), [top, low] = ['bodyHi', 'bodyLo'].map((k) => parse(GLASS[k][1]))
+  return [n, Math.min(...[.25, .5, .75].map((y) => {
+    let s = over(mix(top, low, Math.min(1, y / .62)), over(tint, over({ ...dark('picture'), a: PICTURE.plain }, sky)))
+    if (n !== 'neutral') s = over({ ...glow, a: glow.a * .4 }, s) // these tones appear when the button is on and lit from inside
+    return ratio(mix(hi, lo, y), s)
+  }))]
+})
+if (Math.min(...lit.map((r) => r[1])) < 3) bad++
+console.log('sky   ', 'button ', lit.map(([n, r]) => `${n} ${r.toFixed(2)}`).join('   '), '(symbols: at least 3)')
 if (process.argv.includes('--strict') && bad) process.exit(1)

@@ -39,6 +39,7 @@ internal val DarkPalette = ScaiPalette(
     hair = Color(0x16FFFFFF),
     shade = Color(0x6B000000),
     scrim = Color(0x9E02040A),
+    picture = Color(0xFF0A0E1A),
     glass = GlassMaterial(
         bodyHi = Color(0x2EFFFFFF),
         bodyLo = Color(0x0BFFFFFF),
@@ -101,6 +102,7 @@ internal val LightPalette = ScaiPalette(
     hair = Color(0x140B1220),
     shade = Color(0x29142C64),
     scrim = Color(0x570B1220),
+    picture = Color(0xFF0A0E1A),
     glass = GlassMaterial(
         bodyHi = Color(0xE0FFFFFF),
         bodyLo = Color(0x6BFFFFFF),
@@ -134,6 +136,12 @@ internal object Tokens {
     const val logo = 0.74f
     const val stroke = 1.75f
     const val plainBelow = 34f
+
+    // density of the dark glass over a picture
+    const val overStrip = 0.74f
+    const val overPlain = 0.84f
+    const val overPanel = 0.82f
+    const val overPanelPlain = 0.93f
 
     // corner radii (dp)
     const val radiusTile = 12

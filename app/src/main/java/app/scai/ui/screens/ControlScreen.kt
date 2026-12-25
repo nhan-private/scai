@@ -202,7 +202,7 @@ private fun ControlHeader(vm: AppViewModel, caps: Set<Capability>) {
                 }
             }
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(7.dp)) {
-                Text(session?.identity?.displayName ?: "", style = ScaiType.title, color = ScaiColors.TextPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(session?.identity?.displayName?.let { t(it) } ?: "", style = ScaiType.title, color = ScaiColors.TextPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     status.batteryPercent?.let { StatusPill("$it%", if (it < 15) ScaiColors.Bad else ScaiColors.Good, icon = Glyph.Battery) }
                     val f = status.focus

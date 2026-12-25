@@ -98,7 +98,7 @@ internal fun VideoPage(vm: AppViewModel, m: LocalMedia, active: Boolean, chrome:
         if (!video.visible) poster?.let { Image(it.asImageBitmap(), null, Modifier.fillMaxSize(), contentScale = ContentScale.Fit) }
         if (video.waiting) Spinner(size = 34.dp)
         AnimatedVisibility(!video.waiting && (chrome || !video.playing), enter = fadeIn(Motion.fade()), exit = fadeOut(Motion.fade())) {
-            GlassIconButton(if (video.playing) Glyph.Pause else Glyph.Play, t(if (video.playing) "Pause" else "Play"), video::toggle, size = 84.dp)
+            GlassIconButton(if (video.playing) Glyph.Pause else Glyph.Play, t(if (video.playing) "Pause" else "Play"), video::toggle, size = 84.dp, onPicture = true)
         }
         AnimatedVisibility(chrome && video.open && video.duration > 0, Modifier.align(Alignment.BottomCenter).safeDrawingPadding().padding(start = 12.dp, end = 12.dp, bottom = 84.dp),
             enter = fadeIn(Motion.fade()), exit = fadeOut(Motion.fade())) {

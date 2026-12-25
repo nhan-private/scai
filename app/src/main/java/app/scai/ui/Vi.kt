@@ -265,6 +265,9 @@ internal object Vi {
         "FX30 and other recent cameras ship with Access Authen. on, which only Sony's apps can open. Turn it off on the camera before connecting over Wi-Fi." to
             "FX30 và các máy mới bật sẵn Access Authen., chỉ ứng dụng của Sony mới mở được. Tắt mục này trên máy ảnh trước khi kết nối qua Wi-Fi.",
         "Connect by IP address" to "Kết nối bằng địa chỉ IP",
+        "No camera answered at %s. Check the address and turn on remote shooting on the camera." to
+            "Không có máy ảnh nào trả lời ở %s. Kiểm tra lại địa chỉ và bật chụp từ xa trên máy ảnh.",
+        "No camera answered at %s. The phone is not on Wi-Fi." to "Không có máy ảnh nào trả lời ở %s. Điện thoại chưa vào Wi-Fi.",
         "Join the camera's own Wi-Fi" to "Vào Wi-Fi do máy ảnh phát",
         "Network name, starts with DIRECT-" to "Tên mạng, bắt đầu bằng DIRECT-",
         "Password shown on the camera" to "Mật khẩu hiện trên máy ảnh",
@@ -1453,7 +1456,6 @@ internal object Vi {
         Regex("There is already a file named (.+)") to "Đã có tệp tên {1}",
         Regex("The name is too long\\. Use up to (\\d+) characters") to "Tên quá dài. Dùng tối đa {1} ký tự",
         // Connecting
-        Regex("No camera answered at (.+)") to "Không có máy ảnh nào trả lời ở {1}",
         Regex("Joining (.+)\\. Confirm if Android asks\\.") to "Đang vào Wi-Fi {1}. Xác nhận nếu Android hỏi.",
         Regex("Starting remote shooting on (.+)") to "Đang bật chụp từ xa trên {t1}",
         Regex("SCAI tried to reconnect (\\d+) times?\\.") to "SCAI đã thử kết nối lại {1} lần.",

@@ -37,6 +37,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
@@ -162,7 +165,7 @@ private fun LinkCard(vm: AppViewModel, link: LinkState, modifier: Modifier, onFi
             val kind = link.session.kind
             val watch = Capability.LIVE_VIEW in caps
             HeroCard({ StatusPill(t(if (kind.isUsb) "Connected by USB-C" else if (kind.isWifi) "Connected by Wi-Fi" else "Connected by Bluetooth"), ScaiColors.Good) },
-                link.session.identity.displayName, if (watch) t("is ready.") else t("is ready to copy from."), usable(caps), modifier) {
+                t(link.session.identity.displayName), if (watch) t("is ready.") else t("is ready to copy from."), usable(caps), modifier) {
                 if (watch) GlassButton(t("Open Live View"), onOpenMonitor, Modifier.fillMaxWidth(), Glyph.Monitor, ButtonKind.Primary)
                 else if (Capability.CONTENT_BROWSE in caps) GlassButton(t("Open the memory card"), onOpenLibrary, Modifier.fillMaxWidth(), Glyph.Card, ButtonKind.Primary)
                 GlassButton(t("Disconnect"), disconnect, Modifier.fillMaxWidth(), Glyph.LinkOff, ButtonKind.Plain)
@@ -282,15 +285,16 @@ private fun WifiSection(vm: AppViewModel, onSearch: () -> Unit, onGuide: () -> U
     val scope = rememberCoroutineScope()
     var address by rememberSaveable { mutableStateOf(settings.lastWifiHost ?: DEFAULT_CAMERA_IP) }
     var probing by remember { mutableStateOf(false) }
+    var silent by rememberSaveable { mutableStateOf<String?>(null) } // the address that did not answer, until it is changed
     var ssid by rememberSaveable { mutableStateOf("") }
     var password by rememberSaveable { mutableStateOf("") }
     val probe: () -> Unit = {
         val host = address.trim()
         if (host.isNotEmpty() && !probing) scope.launch {
-            probing = true
+            probing = true; silent = null
             val cam = vm.graph.connection.probeHost(host)
             probing = false
-            if (cam != null) vm.graph.connection.connectWifi(cam) else vm.toast("No camera answered at $host", ToastKind.PROBLEM)
+            if (cam != null) vm.graph.connection.connectWifi(cam) else silent = host
         }
     }
 
@@ -301,7 +305,7 @@ private fun WifiSection(vm: AppViewModel, onSearch: () -> Unit, onGuide: () -> U
         if (found.isEmpty()) SettingRow(t("No camera found yet"), t("Turn on remote shooting on the camera, put it on the same network as this phone, then search."), Glyph.WifiSearch, Tone.Teal)
         found.forEachIndexed { i, c ->
             if (i > 0) Hairline()
-            SettingRow(c.modelName.ifBlank { c.friendlyName }, "${c.host} · " + listOfNotNull("Remote API".takeIf { c.remoteApiBase != null }, "PC Remote".takeIf { c.ptpIp }).joinToString(" + "), Glyph.Camera, Tone.Blue) {
+            SettingRow(c.modelName.ifBlank { t(c.friendlyName) }, "${c.host} · " + listOfNotNull("Remote API".takeIf { c.remoteApiBase != null }, "PC Remote".takeIf { c.ptpIp }).joinToString(" + "), Glyph.Camera, Tone.Blue) {
                 GlassButton(t("Connect"), { scope.launch { vm.graph.connection.connectWifi(c) } }, icon = Glyph.Connect)
             }
         }
@@ -313,9 +317,13 @@ private fun WifiSection(vm: AppViewModel, onSearch: () -> Unit, onGuide: () -> U
     GlassButton(t("How to set up the camera"), onGuide, Modifier.fillMaxWidth(), Glyph.Book, ButtonKind.Plain)
 
     SectionHeader(t("Connect by IP address"))
-    GlassCard(padding = PaddingValues(12.dp)) {
-        GlassTextField(address, { address = it }, DEFAULT_CAMERA_IP, keyboard = KeyboardOptions(keyboardType = KeyboardType.Uri, imeAction = ImeAction.Go), actions = KeyboardActions { probe() },
+    GlassCard(padding = PaddingValues(12.dp), gap = 8.dp) {
+        GlassTextField(address, { address = it; silent = null }, DEFAULT_CAMERA_IP, error = silent != null, keyboard = KeyboardOptions(keyboardType = KeyboardType.Uri, imeAction = ImeAction.Go), actions = KeyboardActions { probe() },
             trailing = { if (probing) Spinner() else GlassIconButton(Glyph.ChevronRight, t("Connect"), probe, size = 34.dp, enabled = address.isNotBlank()) })
+        silent?.let { host ->
+            Text(if (wifi.connected) t("No camera answered at %s. Check the address and turn on remote shooting on the camera.", host) else t("No camera answered at %s. The phone is not on Wi-Fi.", host),
+                style = ScaiType.caption, color = ScaiColors.Bad, modifier = Modifier.padding(horizontal = 4.dp).semantics { liveRegion = LiveRegionMode.Polite })
+        }
     }
 
     SectionHeader(t("Join the camera's own Wi-Fi"))
@@ -367,7 +375,7 @@ private fun BleSection(vm: AppViewModel, onGuide: () -> Unit) {
         found.forEachIndexed { i, c ->
             if (i > 0) Hairline()
             val connected = st.device?.address == c.address && st.state == BleState.READY
-            SettingRow(c.name, listOfNotNull(if (c.bonded) t("Paired") else null, if (c.rssi != 0) "${c.rssi} dBm" else null, c.address).joinToString(FACTS), Glyph.Camera, Tone.Blue) {
+            SettingRow(t(c.name), listOfNotNull(if (c.bonded) t("Paired") else null, if (c.rssi != 0) "${c.rssi} dBm" else null, c.address).joinToString(FACTS), Glyph.Camera, Tone.Blue) {
                 if (connected) StatusPill(t("Ready"), ScaiColors.Good)
                 else GlassButton(t(if (st.state == BleState.CONNECTING || st.state == BleState.BONDING) "Pairing…" else "Connect"), {
                     if (Build.VERSION.SDK_INT >= 31 && ContextCompat.checkSelfPermission(context, Manifest.permission.BLUETOOTH_CONNECT) != PackageManager.PERMISSION_GRANTED) ask.launch(permissions)

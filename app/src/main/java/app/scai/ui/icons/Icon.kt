@@ -102,9 +102,10 @@ fun GlassIcon(
 
 /**
  * The drawing behind [GlassIcon], also used by icon buttons. [on] is read while drawing: 0 = resting, 1 = active
- * (the body takes the tone's colour and lights up from inside).
+ * (the body takes the tone's colour and lights up from inside). [onPicture] puts dark glass under the body: clear glass
+ * with a light symbol disappears on a bright sky.
  */
-internal fun Modifier.glassIcon(glyph: Glyph, palette: ScaiPalette, tone: Tone, shape: IconShape, restTone: Tone = tone, on: () -> Float): Modifier = drawWithCache {
+internal fun Modifier.glassIcon(glyph: Glyph, palette: ScaiPalette, tone: Tone, shape: IconShape, restTone: Tone = tone, onPicture: Boolean = false, on: () -> Float): Modifier = drawWithCache {
     val s = size.minDimension
     val k = s / 40f
     val dense = s / density
@@ -154,6 +155,7 @@ internal fun Modifier.glassIcon(glyph: Glyph, palette: ScaiPalette, tone: Tone, 
     onDrawBehind {
         drawIntoCanvas { shadow.draw(it.nativeCanvas) }
         clipPath(outline) {
+            if (onPicture) drawRect(palette.picture, alpha = Tokens.overPlain)
             if (!vivid) drawRect(t.tint)
             drawRect(body)
             glowEllipse(.72f, 1.05f, .90f, .70f, pool, reach = .7f)

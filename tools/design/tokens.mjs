@@ -18,6 +18,8 @@ export const COLORS = {
   well: ['#E4E7EE/.55', '#FFFFFF/.065'], bar: ['#F7F9FF/.80', '#0E1732/.72'], solid: ['#FFFFFF', '#141C38'],
   rim: ['#FFFFFF/.95', '#FFFFFF/.26'], rimLow: ['#0B1220/.06', '#FFFFFF/.06'], hair: ['#0B1220/.08', '#FFFFFF/.085'],
   shade: ['#142C64/.16', '#000000/.42'], scrim: ['#0B1220/.34', '#02040A/.62'],
+  // glass that lies on a picture is dark in both appearances; PICTURE says how dense
+  picture: ['#0A0E1A', '#0A0E1A'],
 }
 
 /** Icon tones: symbol gradient (hi to lo), body tint and inner glow. [light, dark] */
@@ -39,6 +41,12 @@ export const GLASS = {
   shadow1: ['#142C64/.10', '#000000/.32'], shadow2: ['#142C64/.13', '#000000/.34'], shadow3: ['#142C64/.18', '#000000/.46'],
   spec: ['#FFFFFF/.80', '#FFFFFF/.40'], caustic: [.46, .44], depth: ['#0B1220/.20', '#000000/.52'],
 }
+
+/**
+ * Density of the dark glass over a picture. strip: read-outs with a blur behind them, plain: read-outs without blur, round buttons and
+ * labels, panel and panelPlain: panels with controls. Low enough to see the picture, high enough to read over a white sky (contrast.mjs).
+ */
+export const PICTURE = { strip: .74, plain: .84, panel: .82, panelPlain: .93 }
 
 /** Numbers shared by the Kotlin and Framer drawings (fractions of the tile size unless noted). */
 export const SHAPE = { corner: .3, symbol: .56, logo: .74, stroke: 1.75, plainBelow: 34 }

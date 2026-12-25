@@ -221,6 +221,7 @@ fun GlassButton(
 /**
  * Round glass button with only an icon; [contentDescription] says what it does. Pass [active] for buttons that
  * switch something on and off: the glass then lights up in [tone] and screen readers announce the state.
+ * [onPicture] is for buttons directly over a photo, a video or the live view: dark glass, so they show on a white sky too.
  */
 @Composable
 fun GlassIconButton(
@@ -232,6 +233,7 @@ fun GlassIconButton(
     active: Boolean? = null,
     tone: Tone = Tone.Blue,
     enabled: Boolean = true,
+    onPicture: Boolean = false,
 ) {
     val palette = LocalScaiPalette.current
     val src = remember { MutableInteractionSource() }
@@ -241,7 +243,7 @@ fun GlassIconButton(
     Box(
         modifier.size(size).touchFeedback(src, Tokens.pressTile)
             .graphicsLayer { alpha = if (enabled) 1f else DISABLED }
-            .glassIcon(icon, palette, tone, IconShape.Round, restTone = Tone.Neutral) { on }
+            .glassIcon(icon, palette, tone, IconShape.Round, restTone = Tone.Neutral, onPicture = onPicture) { on }
             .clip(Pill)
             .clickable(src, null, enabled, role = Role.Button) { tap(); onClick() }
             .semantics { this.contentDescription = contentDescription; if (state != null) stateDescription = state },
@@ -565,7 +567,7 @@ fun SettingBlock(title: String?, note: String? = null, noteColor: Color = ScaiCo
 /** Small state label. Over a picture ([onPicture]) it brings its own dark glass. */
 @Composable
 fun StatusPill(text: String, color: Color, modifier: Modifier = Modifier, icon: Glyph? = null, onPicture: Boolean = false) = Row(
-    modifier.then(if (onPicture) Modifier.background(Color(0xB30A0E1A), Pill) else Modifier.background(ScaiColors.Well, Pill))
+    modifier.background(if (onPicture) LocalScaiPalette.current.picture.copy(alpha = Tokens.overPlain) else ScaiColors.Well, Pill)
         .heightIn(min = 26.dp).padding(start = 9.dp, end = 11.dp, top = 4.dp, bottom = 4.dp),
     verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp),
 ) {

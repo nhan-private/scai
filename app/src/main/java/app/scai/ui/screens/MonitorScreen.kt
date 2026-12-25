@@ -285,9 +285,9 @@ private fun Monitor(vm: AppViewModel, window: IntSize, immersive: Boolean, onImm
             // ---- top info bar
             Row(Modifier.fillMaxWidth().onGloballyPositioned { topBarBottom = it.boundsInRoot().bottom }, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Box(Modifier.weight(1f)) {
-                    if (m.showInfoBar) InfoBar(vm, frameState, live, status, session?.identity?.displayName, session?.kind, source, videoState.fps, overPicture = !portrait, wide = with(density) { window.width.toDp() } >= 600.dp, if (portrait) Modifier.fillMaxWidth() else Modifier)
+                    if (m.showInfoBar) InfoBar(vm, frameState, live, status, session?.identity?.displayName?.let { t(it) }, session?.kind, source, videoState.fps, overPicture = !portrait, wide = with(density) { window.width.toDp() } >= 600.dp, if (portrait) Modifier.fillMaxWidth() else Modifier)
                 }
-                GlassIconButton(if (immersive) Glyph.FullscreenExit else Glyph.Fullscreen, t(if (immersive) "Leave full screen" else "Full screen"), { onImmersive(!immersive) }, size = 44.dp)
+                GlassIconButton(if (immersive) Glyph.FullscreenExit else Glyph.Fullscreen, t(if (immersive) "Leave full screen" else "Full screen"), { onImmersive(!immersive) }, size = 44.dp, onPicture = true)
             }
             if (stale && hasImage) LiveViewBanner(live, Modifier.padding(top = 8.dp), onRetry = { vm.retryLiveView() })
             val adjust = adjusting?.let { a -> controls.firstOrNull { it.setting == a } }
@@ -330,7 +330,7 @@ private fun Monitor(vm: AppViewModel, window: IntSize, immersive: Boolean, onImm
                         // Sideways the row ends with its last button: beside it a tap reaches the picture and sets the focus.
                         Row(Modifier.weight(1f, fill = portrait).fadeEnds(scroll).horizontalScroll(scroll), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             val size = if (portrait) 42.dp else 40.dp
-                            @Composable fun Tool(icon: Glyph, name: String, on: Boolean? = null, tone: Tone = Tone.Blue, act: () -> Unit) = GlassIconButton(icon, t(name), act, size = size, active = on, tone = tone)
+                            @Composable fun Tool(icon: Glyph, name: String, on: Boolean? = null, tone: Tone = Tone.Blue, act: () -> Unit) = GlassIconButton(icon, t(name), act, size = size, active = on, tone = tone, onPicture = true)
                             Tool(Glyph.Sliders, "Monitoring tools", toolsOpen) { adjusting = null; toolsOpen = !toolsOpen }
                             Tool(Glyph.Lock, "Lock the screen") { closePanels(); locked = true }
                             Tool(if (m.overlaysVisible) Glyph.Layers else Glyph.LayersOff, "Show guides", m.overlaysVisible) { set { it.copy(overlaysVisible = !it.overlaysVisible) } }

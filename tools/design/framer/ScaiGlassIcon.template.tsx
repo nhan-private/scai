@@ -21,7 +21,7 @@ const CALM = { duration: 0.2, ease: [0.22, 1, 0.36, 1] as const }
 
 interface Props {
     glyph: string; tone: string; shape: "tile" | "round" | "vivid" | "line"; size: number; theme: "dark" | "light"
-    state: "auto" | "rest" | "hover" | "pressed" | "focus" | "active"; spread: number; layer: "all" | Layer; parallax: boolean; label: string
+    state: "auto" | "rest" | "hover" | "pressed" | "focus" | "active"; spread: number; layer: "all" | Layer; parallax: boolean; onPicture: boolean; label: string
     style?: React.CSSProperties
 }
 
@@ -30,7 +30,7 @@ interface Props {
  * @framerSupportedLayoutHeight auto
  */
 export default function ScaiGlassIcon(props: Partial<Props>) {
-    const { glyph = "camera", tone = "blue", shape = "tile", size = 56, theme = "dark", state = "auto", spread = 0, layer = "all", parallax = true, label = "", style } = props
+    const { glyph = "camera", tone = "blue", shape = "tile", size = 56, theme = "dark", state = "auto", spread = 0, layer = "all", parallax = true, onPicture = false, label = "", style } = props
     const id = useId().replace(/:/g, "")
     const reduced = useReducedMotion()
     const [hover, setHover] = useState(false), [down, setDown] = useState(false), [focus, setFocus] = useState(false)
@@ -48,7 +48,7 @@ export default function ScaiGlassIcon(props: Partial<Props>) {
 
     const base = vivid
         ? "radial-gradient(80% 60% at 70% 105%, rgba(140,200,255,.55), rgba(140,200,255,0) 70%), linear-gradient(165deg, #3D9BFF -10%, #0056DA 82%)"
-        : `radial-gradient(90% 70% at 72% 105%, ${st.active ? tt.glow : tt.tint}, transparent 70%), linear-gradient(162deg, ${g.bodyHi} 0%, ${g.bodyLo} 62%), linear-gradient(${tt.tint}, ${tt.tint})`
+        : `radial-gradient(90% 70% at 72% 105%, ${st.active ? tt.glow : tt.tint}, transparent 70%), linear-gradient(162deg, ${g.bodyHi} 0%, ${g.bodyLo} 62%), linear-gradient(${tt.tint}, ${tt.tint})${onPicture ? ", linear-gradient(__PICTURE__, __PICTURE__)" : ""}`
     const shadow = st.down
         ? `0 ${k}px ${k}px ${g.shadow1}, 0 ${2 * k}px ${5 * k}px ${-2 * k}px ${g.shadow2}`
         : `0 ${k}px ${1.5 * k}px ${g.shadow1}, 0 ${(st.hover ? 6 : 3) * k}px ${(st.hover ? 14 : 8) * k}px ${-2 * k}px ${g.shadow2}, 0 ${(st.hover ? 18 : 12) * k}px ${(st.hover ? 30 : 22) * k}px ${-12 * k}px ${g.shadow3}`
@@ -126,5 +126,6 @@ addPropertyControls(ScaiGlassIcon, {
     spread: { type: ControlType.Number, title: "Tách lớp", defaultValue: 0, min: 0, max: 0.6, step: 0.01 },
     layer: { type: ControlType.Enum, title: "Lớp", defaultValue: "all", options: ["all", ...ORDER], optionTitles: ["Tất cả", "Bóng nền", "Vỏ kính", "Kính mờ", "Khúc xạ", "Biểu tượng", "Điểm sáng"] },
     parallax: { type: ControlType.Boolean, title: "Độ sâu", defaultValue: true },
+    onPicture: { type: ControlType.Boolean, title: "Trên hình", defaultValue: false, description: "Thêm lớp kính tối để icon hiện rõ trên ảnh sáng." },
     label: { type: ControlType.String, title: "Nhãn đọc", defaultValue: "", placeholder: "Để trống nếu nút đã có chữ" },
 })

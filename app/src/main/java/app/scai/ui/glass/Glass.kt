@@ -199,9 +199,9 @@ private fun look(kind: GlassKind, p: ScaiPalette, ui: ScaiUi, blurred: Boolean, 
         }
         GlassKind.Overlay, GlassKind.Panel -> {
             val panel = kind == GlassKind.Panel
-            val open = if (panel) .80f else .60f
-            val base = when { clear == 0f -> .97f; !blurred -> open + (if (panel) .13f else .20f); else -> open + (1 - clear) * (.95f - open) } + (luminance - .3f).coerceAtLeast(0f) * .35f
-            val c = Color(if (panel) 0xFF10172C else 0xFF0A0E1A).copy(alpha = base.coerceAtMost(.97f))
+            val open = if (panel) Tokens.overPanel else Tokens.overStrip
+            val base = when { clear == 0f -> .97f; !blurred -> if (panel) Tokens.overPanelPlain else Tokens.overPlain; else -> open + (1 - clear) * (.95f - open) } + (luminance - .3f).coerceAtLeast(0f) * .35f
+            val c = (if (panel) Color(0xFF10172C) else p.picture).copy(alpha = base.coerceAtMost(.97f))
             SurfaceLook(listOf(c, c), Color.White.copy(alpha = .13f), Color.White.copy(alpha = .14f), SoftShadow(10.dp, 24.dp, (-10).dp, Color.Black.copy(alpha = .55f)))
         }
         GlassKind.Sheet -> SurfaceLook(listOf(p.solid, p.solid), edge, light, SoftShadow(30.dp, 60.dp, (-20).dp, Color.Black.copy(alpha = if (p.dark) .8f else .35f)))

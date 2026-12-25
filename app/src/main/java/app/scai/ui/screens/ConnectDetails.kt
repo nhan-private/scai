@@ -176,7 +176,7 @@ internal fun DetailsSection(vm: AppViewModel) {
         Fact(t("Reads USB devices"), if (context.packageManager.hasSystemFeature(PackageManager.FEATURE_USB_HOST)) yes else no)
         Fact(t("Accepts USB video"), if (vm.graph.videoSource.hasExternalSupport) yes else no)
         session?.let { s ->
-            Fact(t("Camera"), "${s.identity.displayName} · ${kindLabel(s.kind)}")
+            Fact(t("Camera"), "${t(s.identity.displayName)} · ${kindLabel(s.kind)}")
             if (s.identity.firmware.isNotBlank()) Fact(t("Camera firmware"), s.identity.firmware)
             s.linkInfo?.let { Fact(t("Link"), it) }
             if (reconnects > 0) Fact(t("Times reconnected"), reconnects.toString())

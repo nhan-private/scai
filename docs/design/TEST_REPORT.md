@@ -16,7 +16,7 @@
 | Opens on Android 10, 12, 13, 14, 15, 16 (emulators) | @LAUNCH@ |
 | Different usage conditions (section 3) | @COND@ |
 | Live view speed after the redesign (section 4) | 30.0 frames per second in all 8 combinations of tools, on a computer |
-| Text contrast, both appearances | at least 4.56 : 1 on every surface (required: 4.5 : 1) |
+| Text contrast, both appearances | at least 4.56 : 1 on every surface, also over a pure white picture (required: 4.5 : 1) |
 | Touch area of every control | at least 44 × 44 dp |
 
 ## 2. Android versions
@@ -83,6 +83,10 @@ new picture every 66 ms gives 14.8. 25 connections in a row leave memory, thread
 | A tap on the histogram, on the rim of the tab bar or on the text of an open panel went through to the picture behind it and moved the camera's focus | following up on the random taps | glass that floats keeps the taps on it (`FloatingGlassTest`, `MonitorWithCameraTest`) |
 | Held sideways, a tap on the picture beside the histogram or beside the tool buttons did nothing | the test written for the point above | only the panels and buttons take taps, the picture beside them sets the focus (`MonitorWithCameraTest`) |
 | The Back gesture left SCAI from full screen and from every tab, which ended the monitoring | reading the code | Back first leaves full screen, then returns to the main page, and only from there leaves SCAI (`BackTest`) |
+| The round buttons on the live view, the photo viewer and the player could hardly be seen on a bright picture (contrast 1.3 : 1 on white) | emulator with the simulated camera | dark glass under every button that lies on a picture; at least 3 : 1 on white (`OnPictureTest`, `contrast.mjs`) |
+| A faint square around the scope panels when their opacity was lowered | the same | the opacity goes into every stroke instead of a layer that cuts the shadow off |
+| Connecting to an address where no camera answers left only a message of four seconds; after that the page looked as if nothing had been pressed | the same, while the emulator had no network | the reason stays under the address until the address is changed, and says when the phone is not on Wi-Fi (`FoundCameraTest`) |
+| A camera without a model name was listed under an English name in the Vietnamese app | the same | the name is a text like any other (`FoundCameraTest`) |
 | Android's own per-app language list did not offer SCAI's languages | lint (a file nothing referred to) | `localeConfig` is now named in the manifest |
 
 ## 6. Not verified
