@@ -679,8 +679,7 @@ fun DialogFrame(onDismiss: () -> Unit, content: @Composable () -> Unit) =
 /** The glass sheet inside a dialog. It scrolls when it is taller than the screen, unless [scroll] is off because it holds a list. */
 @Composable
 fun GlassSheet(modifier: Modifier = Modifier, maxWidth: Dp = 460.dp, padding: Dp = 22.dp, gap: Dp = 14.dp, scroll: Boolean = true, content: @Composable ColumnScope.() -> Unit) =
-    // Consumes touches so that a tap inside the sheet does not close it.
-    GlassSurface(modifier.widthIn(max = maxWidth).fillMaxWidth().pointerInput(Unit) { detectTapGestures { } }, radius = Tokens.radiusHero.dp, kind = GlassKind.Sheet) {
+    GlassSurface(modifier.widthIn(max = maxWidth).fillMaxWidth(), radius = Tokens.radiusHero.dp, kind = GlassKind.Sheet) {
         Column(Modifier.fillMaxWidth().then(if (scroll) Modifier.verticalScroll(rememberScrollState()) else Modifier).padding(padding), verticalArrangement = Arrangement.spacedBy(gap), content = content)
     }
 

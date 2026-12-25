@@ -10,7 +10,7 @@
 
 | Area | Result |
 |---|---|
-| Unit, integration and UI tests | 623 run: 620 pass, 3 skipped on purpose (a tool, a timing helper and one test that cannot end on this computer), 0 fail |
+| Unit, integration and UI tests | 630 run: 627 pass, 3 skipped on purpose (a tool, a timing helper and one test that cannot end on this computer), 0 fail |
 | Android lint | 0 errors, 44 warnings |
 | Release file | signed with the same key as 0.6.x, `apksigner` and `zipalign` pass |
 | Opens on Android 10, 12, 13, 14, 15, 16 (emulators) | @LAUNCH@ |
@@ -79,6 +79,10 @@ new picture every 66 ms gives 14.8. 25 connections in a row leave memory, thread
 | Round glass buttons had dark dots along their rim, clearly visible on Android 10 in the light appearance | emulator, Android 10, picture enlarged | the shape that casts the shadow is no longer painted; the rim is measured in a test (`GlassEdgeTest`) |
 | Light appearance: a video without a thumbnail showed a white play sign on a white tile | the same | the sign has dark glass behind it, on every picture |
 | Android 10: the Menu key of a keyboard, pressed twice, froze the app. Android opened an empty menu window that nobody can see and that took every tap; Android 15 checks for that itself | 900 random taps and keys on the emulator | SCAI tells Android that it has no such menu (`MenuKeyTest`; the key is pressed in the emulator check) |
+| Android 10: when the phone was turned while the live view ran, the picture shrank to the size of a stamp | emulator, Android 10, with the simulated camera | the page is laid out for the room it really has; the window size reported on Android 10 is one turn behind (`MonitorRoomTest`) |
+| A tap on the histogram, on the rim of the tab bar or on the text of an open panel went through to the picture behind it and moved the camera's focus | following up on the random taps | glass that floats keeps the taps on it (`FloatingGlassTest`, `MonitorWithCameraTest`) |
+| Held sideways, a tap on the picture beside the histogram or beside the tool buttons did nothing | the test written for the point above | only the panels and buttons take taps, the picture beside them sets the focus (`MonitorWithCameraTest`) |
+| The Back gesture left SCAI from full screen and from every tab, which ended the monitoring | reading the code | Back first leaves full screen, then returns to the main page, and only from there leaves SCAI (`BackTest`) |
 | Android's own per-app language list did not offer SCAI's languages | lint (a file nothing referred to) | `localeConfig` is now named in the manifest |
 
 ## 6. Not verified

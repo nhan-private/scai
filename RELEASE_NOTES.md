@@ -13,6 +13,9 @@ a glossary and an automatic check (`docs/localization/`). Error messages say wha
 * The tools panel no longer hides the picture; held sideways, the scopes move beside it.
 * In low windows (small phones, split screen, large text) the tool strip and the shutter button keep their size.
 * Split screen: the tab bar moves to the side and the scopes lie over a corner of the picture, so the picture stays large.
+* Android 10: the picture keeps its full size when you turn the phone while it runs; before, it shrank to a small stamp.
+* A tap on the histogram, on a panel or on the tab bar no longer moves the camera's focus. A tap anywhere on the picture does.
+* Back first leaves full screen, then returns to the main page, and only then leaves SCAI.
 
 **Privacy.** A Wi-Fi search no longer asks for the location permission. Only Android 10 and 11 still ask, for
 Bluetooth, and SCAI now explains why first. On Android 13 and later, the question about notifications comes once a

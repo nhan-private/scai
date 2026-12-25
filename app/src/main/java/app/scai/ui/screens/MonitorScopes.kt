@@ -90,17 +90,19 @@ internal fun ScopesDock(frameState: State<MonitorFrame?>, m: MonitorSettings, vm
     val end = m.scopePosition == ScopePosition.BottomEnd || m.scopePosition == ScopePosition.TopEnd
     val top = m.scopePosition == ScopePosition.TopStart || m.scopePosition == ScopePosition.TopEnd
     val k = m.scopeSize.factor * scale
-    Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).graphicsLayer { alpha = m.scopeOpacity },
-        horizontalArrangement = Arrangement.spacedBy(8.dp, if (end) Alignment.End else Alignment.Start), verticalAlignment = if (top) Alignment.Top else Alignment.Bottom) {
-        if (m.histogram && scopes?.hasLumaHistogram == true) ScopePanel(t("Histogram"), scale = k) { Histogram(scopes, rgb = false) }
-        if (m.rgbHistogram && scopes?.hasRgbHistogram == true) ScopePanel(t(histogramTitle(m.histogramChannels)), scale = k) { Histogram(scopes, rgb = true, channels = m.histogramChannels) }
-        if (m.falseColor) ScopePanel(t("False Color"), width = 160) { FalseColorLegend(ExposureTool.curveFor(m.scopesSource, m.profile)) }
-        if (m.waveform && scopes?.waveform != null) ScopePanel(t(waveformTitle(m.scopeMode)), scale = k) { Waveform(scopes, m.waveformScale) }
-        if (m.vectorscope && scopes?.vectorscope != null) ScopePanel(t("Vectorscope") + if (m.vectorscopeZoom == 2) " 2×" else "", square = true, scale = k) { Vectorscope(scopes, m.vectorscopeZoom) }
-        if (m.hueSatPanel && scopes?.hueHist != null) ScopePanel(t("Hue and saturation"), scale = k) { HueSaturation(scopes) }
-        if (m.exposureMeter && scopes != null) ScopePanel(t("Exposure"), width = 142) { ExposureMeter(scopes) }
-        if (m.audioMeters) ScopePanel(t("Audio"), width = 96) {
-            if (audio.available) AudioMeter(audio) else Text(t(audio.message ?: "No USB audio input"), style = ScopeText, color = ScaiColors.TextSecondary)
+    // Only the panels take touches. The rest of the row is picture, where a tap sets the focus.
+    Box(Modifier.fillMaxWidth(), contentAlignment = if (end) Alignment.CenterEnd else Alignment.CenterStart) {
+        Row(Modifier.horizontalScroll(rememberScrollState()).graphicsLayer { alpha = m.scopeOpacity }, horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = if (top) Alignment.Top else Alignment.Bottom) {
+            if (m.histogram && scopes?.hasLumaHistogram == true) ScopePanel(t("Histogram"), scale = k) { Histogram(scopes, rgb = false) }
+            if (m.rgbHistogram && scopes?.hasRgbHistogram == true) ScopePanel(t(histogramTitle(m.histogramChannels)), scale = k) { Histogram(scopes, rgb = true, channels = m.histogramChannels) }
+            if (m.falseColor) ScopePanel(t("False Color"), width = 160) { FalseColorLegend(ExposureTool.curveFor(m.scopesSource, m.profile)) }
+            if (m.waveform && scopes?.waveform != null) ScopePanel(t(waveformTitle(m.scopeMode)), scale = k) { Waveform(scopes, m.waveformScale) }
+            if (m.vectorscope && scopes?.vectorscope != null) ScopePanel(t("Vectorscope") + if (m.vectorscopeZoom == 2) " 2×" else "", square = true, scale = k) { Vectorscope(scopes, m.vectorscopeZoom) }
+            if (m.hueSatPanel && scopes?.hueHist != null) ScopePanel(t("Hue and saturation"), scale = k) { HueSaturation(scopes) }
+            if (m.exposureMeter && scopes != null) ScopePanel(t("Exposure"), width = 142) { ExposureMeter(scopes) }
+            if (m.audioMeters) ScopePanel(t("Audio"), width = 96) {
+                if (audio.available) AudioMeter(audio) else Text(t(audio.message ?: "No USB audio input"), style = ScopeText, color = ScaiColors.TextSecondary)
+            }
         }
     }
 }

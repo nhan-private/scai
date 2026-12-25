@@ -82,7 +82,6 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalView
-import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.liveRegion
@@ -157,8 +156,16 @@ import kotlin.math.roundToInt
 /** Room for the shutter column beside the picture in landscape. */
 private val CAPTURE_COLUMN = 84.dp
 
+/**
+ * The live picture and everything that floats over it. The layout follows the room it is given. The window size that Compose
+ * reports is no substitute: on Android 10 it is always one turn of the phone behind, which shrank the picture to a stamp.
+ */
 @Composable
-fun MonitorScreen(vm: AppViewModel, immersive: Boolean, onImmersive: (Boolean) -> Unit, bars: PaddingValues, onConnect: () -> Unit) {
+fun MonitorScreen(vm: AppViewModel, immersive: Boolean, onImmersive: (Boolean) -> Unit, bars: PaddingValues, onConnect: () -> Unit) =
+    BoxWithConstraints(Modifier.fillMaxSize()) { Monitor(vm, IntSize(constraints.maxWidth, constraints.maxHeight), immersive, onImmersive, bars, onConnect) }
+
+@Composable
+private fun Monitor(vm: AppViewModel, window: IntSize, immersive: Boolean, onImmersive: (Boolean) -> Unit, bars: PaddingValues, onConnect: () -> Unit) {
     HoldLiveView(vm)
     // Frames are read only where they are drawn (draw phase / scopes), so a new frame does not
     // recompose the whole screen.
@@ -185,8 +192,6 @@ fun MonitorScreen(vm: AppViewModel, immersive: Boolean, onImmersive: (Boolean) -
     val fromCamera = source == MonitorSourceKind.CAMERA
     val cameraControls = fromCamera && link is LinkState.Connected && controls.isNotEmpty()
     val hasCapture = fromCamera && (Capability.STILL_CAPTURE in caps || Capability.MOVIE_RECORD in caps)
-    // Window size (not the screen's): correct in split-screen and freeform windows.
-    val window = LocalWindowInfo.current.containerSize
     val portrait = window.height > window.width
 
     // Area kept clear of the tab bar, cut-outs and system bars.
@@ -261,7 +266,7 @@ fun MonitorScreen(vm: AppViewModel, immersive: Boolean, onImmersive: (Boolean) -
             LiveViewLayer(vm, frameState, m, source, zoom, pan, afTarget, status.focus, stale,
                 onTap = { u, v ->
                     // A tap first dismisses an open panel (no accidental AF while adjusting).
-                    if (!closePanels() && Capability.TOUCH_AF in caps && fromCamera) { afTarget = u to v; vm.touchFocus(u, v) }
+                    if (!closePanels() && Capability.TOUCH_AF in caps && fromCamera && hasImage) { afTarget = u to v; vm.touchFocus(u, v) }
                 },
                 onDoubleTap = { if (zoom > 1.05f) { zoom = 1f; pan = Offset.Zero } else zoom = 3f },
                 onZoomPan = { z, p -> zoom = z; pan = p },
@@ -280,7 +285,7 @@ fun MonitorScreen(vm: AppViewModel, immersive: Boolean, onImmersive: (Boolean) -
             // ---- top info bar
             Row(Modifier.fillMaxWidth().onGloballyPositioned { topBarBottom = it.boundsInRoot().bottom }, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Box(Modifier.weight(1f)) {
-                    if (m.showInfoBar) InfoBar(vm, frameState, live, status, session?.identity?.displayName, session?.kind, source, videoState.fps, overPicture = !portrait, if (portrait) Modifier.fillMaxWidth() else Modifier)
+                    if (m.showInfoBar) InfoBar(vm, frameState, live, status, session?.identity?.displayName, session?.kind, source, videoState.fps, overPicture = !portrait, wide = with(density) { window.width.toDp() } >= 600.dp, if (portrait) Modifier.fillMaxWidth() else Modifier)
                 }
                 GlassIconButton(if (immersive) Glyph.FullscreenExit else Glyph.Fullscreen, t(if (immersive) "Leave full screen" else "Full screen"), { onImmersive(!immersive) }, size = 44.dp)
             }
@@ -322,7 +327,8 @@ fun MonitorScreen(vm: AppViewModel, immersive: Boolean, onImmersive: (Boolean) -
                     // ---- tool strip (+ capture controls in portrait)
                     if (portrait || !low || adjust == null) Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                         val scroll = rememberScrollState()
-                        Row(Modifier.weight(1f).fadeEnds(scroll).horizontalScroll(scroll), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        // Sideways the row ends with its last button: beside it a tap reaches the picture and sets the focus.
+                        Row(Modifier.weight(1f, fill = portrait).fadeEnds(scroll).horizontalScroll(scroll), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             val size = if (portrait) 42.dp else 40.dp
                             @Composable fun Tool(icon: Glyph, name: String, on: Boolean? = null, tone: Tone = Tone.Blue, act: () -> Unit) = GlassIconButton(icon, t(name), act, size = size, active = on, tone = tone)
                             Tool(Glyph.Sliders, "Monitoring tools", toolsOpen) { adjusting = null; toolsOpen = !toolsOpen }
@@ -618,7 +624,7 @@ private fun CaptureButtons(vm: AppViewModel, caps: Set<Capability>, capturing: B
 @Composable
 private fun InfoBar(
     vm: AppViewModel, frameState: State<MonitorFrame?>, live: LiveViewStatus, status: CameraStatus, model: String?, kind: ConnectionKind?,
-    source: MonitorSourceKind, deviceFps: Float, overPicture: Boolean, modifier: Modifier,
+    source: MonitorSourceKind, deviceFps: Float, overPicture: Boolean, wide: Boolean, modifier: Modifier,
 ) {
     val rec by vm.recording.collectAsState()
     val settings by vm.settings.collectAsState()
@@ -635,7 +641,6 @@ private fun InfoBar(
                 if (deviceFps > 0) Text("${deviceFps.roundToInt()} fps", style = ScaiType.mono, color = ScaiColors.TextSecondary)
             } else if (live.frameWidth > 0) {
                 // Phones upright: frame rate only, so battery and card stay visible; the size is in the connection details.
-                val wide = with(LocalDensity.current) { LocalWindowInfo.current.containerSize.width.toDp() } >= 600.dp
                 Text((if (wide) "${live.frameWidth} × ${live.frameHeight} · " else "") + "${live.fps.roundToInt()} fps", style = ScaiType.mono, color = if (live.phase == LiveViewPhase.LIVE) ScaiColors.TextSecondary else ScaiColors.Warn)
             }
             status.batteryPercent?.let { Reading(Glyph.Battery, "$it%", t("Camera battery"), if (it < 15) ScaiColors.Bad else ScaiColors.Good) }

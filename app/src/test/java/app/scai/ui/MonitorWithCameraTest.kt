@@ -1,11 +1,13 @@
 package app.scai.ui
 
+import androidx.compose.ui.test.click
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performTouchInput
 import app.scai.MainActivity
 import app.scai.ScaiApplication
 import app.scai.domain.TestCameraSession
@@ -135,6 +137,29 @@ class MonitorWithCameraTest {
         compose.onAllNodes(hasContentDescription("Monitoring tools")).onFirst().performClick(); settle()
         cell("White balance: ").performClick(); settle(); shot("wb_panel_landscape")
         assertTrue("the strip stays whole", bounds("ISO: 800").height >= 45 * compose.activity.resources.displayMetrics.density)
+    }
+
+    /** Sideways the picture runs behind the read-outs: a tap sets the focus wherever the picture is seen, and only there. */
+    @Test @Config(qualifiers = "w891dp-h411dp-land-xxhdpi")
+    fun aTapSetsTheFocusOnThePictureAndNowhereElse() {
+        val graph = (compose.activity.application as ScaiApplication).graph
+        graph.settings.updateMonitor { it.copy(scopes = 1) }
+        attach()
+        fun touches() = cam.calls.count { it.startsWith("touch") }
+        // The picture waits for a second tap before it counts one, and the command then leaves the screen's thread.
+        fun react() { settle(100); settle(400) }
+        fun tap(text: String) { compose.onAllNodes(androidx.compose.ui.test.hasText(text)).onFirst().performTouchInput { click() }; react() }
+        // Middle of the picture, beside the histogram, beside the camera settings, beside the tool buttons.
+        for ((i, at) in listOf(.5f to .25f, .65f to .5f, .8f to .7f, .8f to .93f).withIndex()) {
+            compose.onRoot().performTouchInput { click(androidx.compose.ui.geometry.Offset(width * at.first, height * at.second)) }; react()
+            org.junit.Assert.assertEquals("a tap on the picture at $at", i + 1, touches())
+        }
+        tap("Histogram")
+        org.junit.Assert.assertEquals("a tap on the histogram", 4, touches())
+        compose.onAllNodes(hasContentDescription("Monitoring tools")).onFirst().performClick(); settle()
+        tap("Monitoring tools")
+        compose.onAllNodes(androidx.compose.ui.test.hasText("Monitoring tools")).onFirst().assertExists("a tap on its title closed the panel")
+        org.junit.Assert.assertEquals("a tap on the open panel", 4, touches())
     }
 
     /** Upper half of a phone held upright, next to another app. */

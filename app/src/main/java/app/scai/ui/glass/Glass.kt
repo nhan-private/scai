@@ -4,6 +4,7 @@ import android.graphics.Paint
 import android.graphics.RectF
 import android.os.Build
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.interaction.InteractionSource
 import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.interaction.collectIsHoveredAsState
@@ -46,6 +47,7 @@ import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.graphics.rememberGraphicsLayer
 import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalDensity
@@ -208,7 +210,8 @@ private fun look(kind: GlassKind, p: ScaiPalette, ui: ScaiUi, blurred: Boolean, 
 
 /**
  * Glass surface: soft shadow, body, bright top edge. [blur] samples what is behind it; each blurring surface over
- * live view costs a GPU blur pass per frame, so only large bars and panels ask for it.
+ * live view costs a GPU blur pass per frame, so only large bars and panels ask for it. Glass that floats keeps taps on
+ * its empty parts: the page or the live picture behind must not react to them.
  */
 @Composable
 fun GlassSurface(
@@ -225,8 +228,9 @@ fun GlassSurface(
     val blurred = blur && Build.VERSION.SDK_INT >= 31 && bd?.layer != null && !ui.reduceTransparency && ui.glassIntensity > 0.05f
     val look = remember(kind, palette, ui, blurred, bd?.luminance) { look(kind, palette, ui, blurred, bd?.luminance ?: .2f) }
     val sample = if (blurred) Modifier.sampleBackdrop(bd!!, 22.dp) else Modifier
+    val keepTaps = if (kind == GlassKind.Card || kind == GlassKind.Tile) Modifier else Modifier.pointerInput(Unit) { detectTapGestures { } }
     Box(
-        modifier.softShadow(radius, if (shadow) look.shadow else null).clip(RoundedCornerShape(radius)).then(sample).face(radius, look),
+        modifier.softShadow(radius, if (shadow) look.shadow else null).clip(RoundedCornerShape(radius)).then(sample).face(radius, look).then(keepTaps),
         content = content,
     )
 }

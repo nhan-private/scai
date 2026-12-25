@@ -7,6 +7,7 @@ import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.view.PixelCopy
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.LocalActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -181,6 +182,10 @@ private fun ScaiContent(vm: AppViewModel, dark: Boolean, onLanguageChanged: () -
     // Open on Monitor once a camera is connected; stay on Connect otherwise.
     LaunchedEffect(link is LinkState.Connected) { if (link is LinkState.Connected && tab == Tab.CONNECT) tab = Tab.MONITOR }
     if (immersive && tab != Tab.MONITOR) immersive = false
+    // Back first leaves full screen, then returns to the main page, and only from there leaves the app: a stray swipe
+    // from the edge must not end the monitoring. Screens put their own steps before these, such as closing a panel.
+    val main = if (link is LinkState.Connected || link is LinkState.Reconnecting) Tab.MONITOR else Tab.CONNECT
+    BackHandler(enabled = immersive || tab != main) { if (immersive) immersive = false else tab = main }
 
     // Asked once a camera is connected: only then is there something to tell, such as files being saved in the background.
     var notifAsked by rememberSaveable { mutableStateOf(false) }
