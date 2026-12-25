@@ -70,7 +70,8 @@ const themes = (o) => Object.fromEntries(['light', 'dark'].map((t, i) => [t, Obj
 const [dr, ks] = MOTION.spring.release
 const fill = {
   GLYPHS: JSON.stringify(GLYPHS, (k, v) => v).replace(/\],"/g, '],\n    "'), TONES: JSON.stringify(Object.fromEntries(Object.entries(TONES).map(([n, t]) => [n, themes(t)]))),
-  GLASS: JSON.stringify(themes(GLASS)), INK: JSON.stringify({ light: css(COLORS.ink[0]), dark: css(COLORS.ink[1]) }), SHAPE: JSON.stringify(SHAPE),
+  GLASS: JSON.stringify(themes(GLASS)), INK: JSON.stringify({ light: css(COLORS.ink[0]), dark: css(COLORS.ink[1]) }),
+  FOCUS: JSON.stringify(themes({ line: COLORS.accent, gap: COLORS.bgMid })), SHAPE: JSON.stringify(SHAPE),
   STIFF: ks, DAMP: +(2 * dr * Math.sqrt(ks)).toFixed(1), TILE_SCALE: MOTION.scale.tile, GLYPH_SCALE: MOTION.scale.glyph,
 }
 const framer = readFileSync(join(here, 'framer/ScaiGlassIcon.template.tsx'), 'utf8').replace(/__([A-Z_]+?)__/g, (_, k) => String(fill[k]))

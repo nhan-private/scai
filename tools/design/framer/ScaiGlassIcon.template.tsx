@@ -10,6 +10,7 @@ const GLYPHS: Record<string, [string, Part[]]> = __GLYPHS__
 const TONES: Record<string, any> = __TONES__
 const GLASS: Record<"light" | "dark", any> = __GLASS__
 const INK = __INK__
+const FOCUS = __FOCUS__
 const S = __SHAPE__
 
 type Layer = "shadow" | "shell" | "frost" | "refraction" | "symbol" | "specular"
@@ -101,7 +102,10 @@ export default function ScaiGlassIcon(props: Partial<Props>) {
                     </div>
                 })}
             </div>
-            <div style={{ ...fill, borderRadius: line ? 8 : r, pointerEvents: "none", opacity: st.focus ? 1 : 0, transition: "opacity .3s", boxShadow: `0 0 0 3px ${tt.glow}, 0 0 16px 2px ${tt.glow}` }} />
+            {/* chọn bằng phím: quầng sáng mềm bên ngoài, một đường rõ bên trong; cùng số đo với focusRing trong ứng dụng */}
+            <div style={{ ...fill, borderRadius: line ? 8 : r, pointerEvents: "none", opacity: st.focus ? 1 : 0, transition: "opacity .3s", boxShadow: `0 0 0 4px ${tt.glow}, 0 0 16px 2px ${tt.glow}` }}>
+                <div style={{ position: "absolute", inset: 1.75, borderRadius: Math.max(0, (line ? 8 : r) - 1.75), boxShadow: `inset 0 0 0 2.5px ${FOCUS[theme].line}, inset 0 0 0 3.75px ${FOCUS[theme].gap}` }} />
+            </div>
         </motion.div>
     )
 }
