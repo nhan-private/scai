@@ -1,5 +1,9 @@
 # Phase 16 — Android permission report
 
+> **Changed in 0.7.0-beta (2026-12-25).** A Wi-Fi search no longer asks for the location permission: none of the
+> Android calls SCAI makes for it needs that permission ([Google's list](https://developer.android.com/develop/connectivity/wifi/wifi-permissions)).
+> Location is now requested only on Android 10–11 and only for Bluetooth, with an explanation shown first.
+
 All permissions in `app/src/main/AndroidManifest.xml`, why each is needed, when it is requested, and what
 happens if it is denied. No permission was added in Phase 16. Evidence: CODE. Behaviour on a real phone:
 **NOT VERIFIED**.

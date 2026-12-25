@@ -3,6 +3,7 @@ package app.scai.ui.screens
 import android.Manifest
 import android.content.Context
 import android.content.pm.PackageManager
+import android.location.LocationManager
 import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -127,7 +128,7 @@ private fun AppHeader(vm: AppViewModel, modifier: Modifier, onGuide: () -> Unit)
     GlassIcon(Glyph.Logo, size = 42.dp, shape = IconShape.Vivid)
     Column(Modifier.weight(1f).padding(start = 3.dp)) {
         Text("SCAI", style = ScaiType.title, color = ScaiColors.TextPrimary)
-        Text(t("Sony cameras within reach"), style = ScaiType.caption, fontSize = 12.5.sp, lineHeight = 16.sp, color = ScaiColors.TextTertiary)
+        Text(t("For Sony cameras"), style = ScaiType.caption, fontSize = 12.5.sp, lineHeight = 16.sp, color = ScaiColors.TextTertiary)
     }
     GlassIconButton(Glyph.Theme, if (dark) t("Switch to light appearance") else t("Switch to dark appearance"),
         { vm.graph.settings.updateUi { it.copy(theme = if (dark) ThemeMode.LIGHT else ThemeMode.DARK) } })
@@ -337,8 +338,16 @@ private fun BleSection(vm: AppViewModel, onGuide: () -> Unit) {
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
     val permissions = remember { ConnectionPermissions.bluetooth(Build.VERSION.SDK_INT).toTypedArray() }
+    // Android 10 and 11 tie Bluetooth scanning to location: the permission, and Location switched on.
+    val byLocation = ConnectionPermissions.FINE_LOCATION in permissions
+    val scan: () -> Unit = {
+        if (byLocation && !context.getSystemService(LocationManager::class.java).isLocationEnabled)
+            vm.toast("Turn on Location on this phone first. This Android version needs it to search over Bluetooth.", ToastKind.PROBLEM)
+        else ble.startScan()
+    }
     val ask = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { r ->
-        if (r.values.all { it }) ble.startScan() else vm.toast("Allow Bluetooth so that SCAI can find the camera.", ToastKind.PROBLEM)
+        if (r.values.all { it }) scan()
+        else vm.toast(if (byLocation) "Allow the location permission so that SCAI can search over Bluetooth." else "Allow Bluetooth so that SCAI can find the camera.", ToastKind.PROBLEM)
     }
     if (!ble.isAvailable) { SectionHeader(t("Bluetooth remote")); UnavailableNote(t("This phone has no Bluetooth LE. Use USB-C or Wi-Fi.")); return }
     val scanning = st.state == BleState.SCANNING
@@ -346,10 +355,12 @@ private fun BleSection(vm: AppViewModel, onGuide: () -> Unit) {
         GlassButton(if (scanning) t("Stop") else t("Scan"), {
             if (scanning) ble.stopScan()
             else if (!ble.isEnabled) vm.toast("Turn on Bluetooth on this phone first.", ToastKind.PROBLEM)
-            else if (context.has(permissions)) ble.startScan() else ask.launch(permissions)
+            else if (context.has(permissions)) scan() else ask.launch(permissions)
         }, icon = if (scanning) Glyph.Close else Glyph.BluetoothSearch)
     }
     st.message?.let { UnavailableNote(t(it), icon = Glyph.Info) }
+    if (byLocation && !context.has(permissions))
+        UnavailableNote(t("This Android version asks for the location permission to search over Bluetooth. SCAI uses it only to find cameras, never to see where you are."), icon = Glyph.Shield)
     GlassCard {
         if (found.isEmpty()) SettingRow(t("No camera found yet"), t("On the camera, turn on Bluetooth Rmt Ctrl and choose Pairing."), Glyph.Bluetooth, Tone.Blue, onClick = onGuide)
         found.forEachIndexed { i, c ->

@@ -1,5 +1,11 @@
 # Phase 17.5 — Master remediation report
 
+> **Correction, 2026-12-25.** The APK described in this report **closed on every launch on a real Android system**.
+> One text pattern (`I18n.kt`, since Phase 08) is accepted by the desktop Java that runs the tests and refused by
+> Android. The results below are what the tools reported, but they could not show this, and the signed APK had not
+> been opened on Android before it was called ready. Fixed in 0.6.7-beta. Opening the signed APK on an emulator is
+> now a release step (`docs/RELEASE.md`).
+
 Starting point: Phase 17 release-readiness matrix (`docs/phase17/PHASE_17_RELEASE_READINESS_MATRIX.md`),
 checked against the source code at commit `068eac9`. Result: 0.6.5-beta (13). Source IDs refer to
 `PHASE_17_5_OFFICIAL_DOCUMENTATION_INDEX.md`; decisions to `PHASE_17_5_IMPLEMENTATION_DECISION_LOG.md`.

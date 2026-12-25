@@ -1,0 +1,76 @@
+# SCAI design system (0.7.0-beta)
+
+This replaces the look described in `docs/UI_DESIGN.md` (STEP 8). The functions, camera code and live-view
+pipeline are the same; colours, icons, glass, type, motion, page layout and wording are new.
+
+## Where the design lives
+
+| What | Source | Used by |
+|---|---|---|
+| 109 icons | `tools/design/glyphs.mjs` | app (`ui/icons/Glyph.kt`), Framer component, launcher and notification icon, `icons.svg` |
+| Colours, glass, radii, motion, type | `tools/design/tokens.mjs` | app (`ui/theme/DesignTokens.kt`), Framer component, window colours |
+| Boards (tokens, icons, screens, motion) | `tools/design/framer/` | Framer project "SCAI · Liquid Glass" |
+
+`node tools/design/build.mjs` writes every generated file; `--check` reports files that are out of date.
+Generated files are not edited by hand, so the app and the design cannot drift apart.
+
+**Why the app is not made of Framer output.** Framer produces websites. Showing its pages inside the app would
+put a browser between the camera and the screen and slow live view down. The design was drawn in Framer and then
+written natively in Jetpack Compose from the same source files.
+
+## Idea
+
+- **Dark, still page.** One gradient with three soft lights. Nothing in the background moves.
+- **Glass carries content; blue leads.** Each page has one filled blue button. Everything else is quiet glass.
+- **Live view stays black** in both appearances: a bright surround changes how exposure and colour are judged.
+- **Colour means something.** Blue: camera and selection. Teal: wireless. Green: saved or in order. Orange:
+  library and warnings. Red: recording and errors. Violet: appearance and LUT. Neutral: tools that are off.
+
+## Material
+
+One light from the top left, for icons, cards and buttons alike.
+
+| Kind | Used for | Built from |
+|---|---|---|
+| Card, Tile | content on a page | gradient body, faint outline, light on the upper edge, one soft shadow; no blur |
+| Bar | tab bar | the same with a 22 dp blur of what is behind (Android 12+); opaque where blur is unavailable |
+| Overlay, Panel | read-outs, strips and tool panels over live view | always dark; denser over a bright picture; panels denser than read-outs |
+| Sheet | dialogs and pickers | opaque, so text never competes with what is behind |
+| Well | fields, segment tracks, chips | sunk into the surface |
+
+Blur is used for a few large surfaces only: each one over live view costs a GPU pass for every camera frame. The
+tab bar does not blur on the monitor for that reason.
+
+**Fallbacks.** Android 10–11 has no blur: bars and panels use denser fills. *Reduce transparency* and the *Glass
+transparency* slider lead to opaque surfaces step by step.
+
+## Components
+
+`ui/components`: `GlassButton` (primary, soft, quiet, danger), `GlassIconButton`, `HoldButton`, `GlassChip`,
+`GlassSegmented`, `LiquidSwitch`, `GlassSlider`, `GlassTextField`, `GlassCard`, `HeroCard`, `StatCard`,
+`SettingRow`, `ToggleRow`, `StatusPill`, `EmptyState`, `Spinner`, `LiquidProgress`, `GlassSheet`, `GlassDialog`,
+`ConfirmDialog`, `NameDialog`, `OptionPicker`, `Page`. Screens use these; they do not draw their own glass.
+
+## Page rules
+
+- Text column at most 680 dp wide, 16 dp margins, 14 dp between blocks.
+- Content fades out under the status bar and behind the lower half of the tab bar, so it never runs into the
+  clock or the phone's navigation buttons.
+- Rows that scroll sideways fade at the end where more is hidden.
+- Held sideways, the tab bar becomes a rail at the side.
+- Monitor: the picture comes first. Upright, the tools panel leaves at least half of the picture visible. In low
+  windows a panel takes the place of the camera strip or the scopes, never of the tool and shutter buttons.
+
+## Accessibility
+
+- Text contrast at least 4.5 : 1 on every surface in both appearances (`node tools/design/contrast.mjs --strict`).
+- Every icon button has a spoken name; tabs, switches and segments report their state.
+- Every control can be touched on an area of at least 44 × 44 dp, also where it is drawn smaller
+  (`AccessibilityUiTest`, all tabs and the tools panel with a camera attached).
+- Text up to 200 %: rows wrap or become two rows; nothing is cut off on purpose.
+- Keyboard, D-pad and switch access: a soft blue ring marks the control in focus, and the page scrolls so that it
+  is never hidden behind the tab bar.
+- *Reduce motion*, in the app or in Android, removes movement and keeps short fades.
+
+See also [ICONS.md](ICONS.md), [MOTION.md](MOTION.md) and [TEST_REPORT.md](TEST_REPORT.md). Wording rules:
+[`docs/localization/`](../localization/).

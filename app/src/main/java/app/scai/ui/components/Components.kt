@@ -57,6 +57,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.ReadOnlyComposable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -160,6 +161,11 @@ enum class ButtonKind {
     /** Deletes something. */ Danger,
 }
 
+/** Icons beside text grow with the phone's font size, up to 1.6 times. */
+@Composable
+@ReadOnlyComposable
+private fun Dp.withText(): Dp = this * LocalDensity.current.fontScale.coerceIn(1f, 1.6f)
+
 @Composable
 fun GlassButton(
     text: String,
@@ -186,7 +192,7 @@ fun GlassButton(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(if (filled) 10.dp else 8.dp, Alignment.CenterHorizontally),
     ) {
-        if (icon != null) ScaiIcon(icon, null, Modifier.size(if (filled) 21.dp else 19.dp), tint = ink)
+        if (icon != null) ScaiIcon(icon, null, Modifier.size((if (filled) 21.dp else 19.dp).withText()), tint = ink)
         // Wrapped text claims the full width; here it is only as wide as its longest line, so the icon stays beside it.
         val lines = remember { arrayOfNulls<TextLayoutResult>(1) }
         Text(text, style = ScaiType.headline, fontSize = if (kind == ButtonKind.Soft) 14.5.sp else ScaiType.headline.fontSize, color = ink,
@@ -261,7 +267,7 @@ fun GlassChip(text: String, selected: Boolean, onClick: () -> Unit, modifier: Mo
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(6.dp),
     ) {
-        if (icon != null) ScaiIcon(icon, null, Modifier.size(16.dp), tint = ink)
+        if (icon != null) ScaiIcon(icon, null, Modifier.size(16.dp.withText()), tint = ink)
         Text(text, style = ScaiType.caption, fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium, color = ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }
@@ -502,7 +508,7 @@ fun StatusPill(text: String, color: Color, modifier: Modifier = Modifier, icon: 
         .heightIn(min = 26.dp).padding(start = 9.dp, end = 11.dp, top = 4.dp, bottom = 4.dp),
     verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp),
 ) {
-    if (icon != null) ScaiIcon(icon, null, Modifier.size(14.dp), tint = color) else Box(Modifier.size(7.dp).background(color, Pill))
+    if (icon != null) ScaiIcon(icon, null, Modifier.size(14.dp.withText()), tint = color) else Box(Modifier.size(7.dp.withText()).background(color, Pill))
     Text(text, style = ScaiType.label, fontSize = 12.sp, color = color, modifier = Modifier.weight(1f, fill = false))
 }
 

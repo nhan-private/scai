@@ -100,8 +100,7 @@ class ConnectionPolicyTest {
 
     @Test fun permissionsPerAndroidVersion() {
         assertTrue(ConnectionPermissions.usb(36).isEmpty())
-        assertEquals(listOf(ConnectionPermissions.FINE_LOCATION), ConnectionPermissions.wifi(29))
-        assertEquals(listOf(ConnectionPermissions.FINE_LOCATION, ConnectionPermissions.COARSE_LOCATION), ConnectionPermissions.wifi(31))
+        for (sdk in 29..32) assertTrue("no location question for a Wi-Fi search", ConnectionPermissions.wifi(sdk).isEmpty())
         assertEquals(listOf(ConnectionPermissions.NEARBY_WIFI), ConnectionPermissions.wifi(33))
         assertEquals(listOf(ConnectionPermissions.FINE_LOCATION), ConnectionPermissions.bluetooth(30))
         assertEquals(listOf(ConnectionPermissions.BT_SCAN, ConnectionPermissions.BT_CONNECT), ConnectionPermissions.bluetooth(31))

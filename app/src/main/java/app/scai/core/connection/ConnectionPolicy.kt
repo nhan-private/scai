@@ -115,7 +115,6 @@ object ConnectionPolicy {
 /** Runtime permissions each connection method needs, by Android API level. */
 object ConnectionPermissions {
     const val FINE_LOCATION = "android.permission.ACCESS_FINE_LOCATION"
-    const val COARSE_LOCATION = "android.permission.ACCESS_COARSE_LOCATION"
     const val NEARBY_WIFI = "android.permission.NEARBY_WIFI_DEVICES"
     const val BT_SCAN = "android.permission.BLUETOOTH_SCAN"
     const val BT_CONNECT = "android.permission.BLUETOOTH_CONNECT"
@@ -124,16 +123,14 @@ object ConnectionPermissions {
     fun usb(sdk: Int): List<String> = emptyList()
 
     /**
-     * Wi-Fi join/discovery and showing the network name. Android 13+ uses NEARBY_WIFI_DEVICES
-     * (declared neverForLocation); Android 12 requires fine + coarse location together; 10–11 fine.
+     * Searching for a camera on the network and joining its Wi-Fi. None of Android's calls that SCAI makes for
+     * this needs the location permission (it does not scan for access points itself), so Android 10 to 12 ask for
+     * nothing; the name of the current network is then not shown. Android 13+ asks for "nearby devices"
+     * (declared neverForLocation), the group that also guards access to the local network.
      */
-    fun wifi(sdk: Int): List<String> = when {
-        sdk >= 33 -> listOf(NEARBY_WIFI)
-        sdk >= 31 -> listOf(FINE_LOCATION, COARSE_LOCATION)
-        else -> listOf(FINE_LOCATION)
-    }
+    fun wifi(sdk: Int): List<String> = if (sdk >= 33) listOf(NEARBY_WIFI) else emptyList()
 
-    /** Bluetooth LE scanning and connecting. */
+    /** Bluetooth LE scanning and connecting. Android 10 and 11 tie scanning to the location permission. */
     fun bluetooth(sdk: Int): List<String> = when {
         sdk >= 31 -> listOf(BT_SCAN, BT_CONNECT)
         else -> listOf(FINE_LOCATION)

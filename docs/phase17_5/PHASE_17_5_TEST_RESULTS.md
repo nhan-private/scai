@@ -1,5 +1,11 @@
 # Phase 17.5 — Test results
 
+> **Correction, 2026-12-25.** The APK described in this report **closed on every launch on a real Android system**.
+> One text pattern (`I18n.kt`, since Phase 08) is accepted by the desktop Java that runs the tests and refused by
+> Android. The results below are what the tools reported, but they could not show this, and the signed APK had not
+> been opened on Android before it was called ready. Fixed in 0.6.7-beta. Opening the signed APK on an emulator is
+> now a release step (`docs/RELEASE.md`).
+
 All results come from the 4-core build host (JVM unit tests and Robolectric, sdk 35).
 **No camera and no phone were used.** Hardware status for every item: **NOT VERIFIED**.
 

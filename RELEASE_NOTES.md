@@ -1,3 +1,27 @@
+# SCAI 0.7.0-beta (versionCode 16) — 2026-12-25
+
+A new interface, every text rewritten, and a check of the whole app on real Android systems. Updates in place over any
+0.6.x (same signing key). **Still not tested with a real camera.**
+
+**Interface.** New design in the style of layered glass, with SCAI's own set of 109 icons, light and dark
+appearance, new type and motion. Every function is where it was. Design documents: `docs/design/`.
+
+**Language.** All Vietnamese and English texts were rewritten in plain, natural sentences, following a style guide,
+a glossary and an automatic check (`docs/localization/`). Error messages say what happened and what you can do.
+
+**Monitor.**
+* The tools panel no longer hides the picture; held sideways, the scopes move beside it.
+* In low windows (small phones, split screen, large text) the tool strip and the shutter button keep their size.
+
+**Privacy.** A Wi-Fi search no longer asks for the location permission. Only Android 10 and 11 still ask, for
+Bluetooth, and SCAI now explains why first.
+
+**Accessibility.** Every control has a spoken name and at least 44 × 44 dp to touch; text contrast is at least
+4.5 : 1; text up to 200 %; focus from a keyboard is never hidden behind the tab bar; *Reduce motion* also follows
+the Android setting.
+
+**Checked on:** see `docs/design/TEST_REPORT.md`.
+
 # SCAI 0.6.7-beta (versionCode 15) — 2026-12-24
 
 **Fixes the crash that closed SCAI on every launch.** Every version from 0.6.0-beta to 0.6.6-beta had it, on

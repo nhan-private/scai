@@ -368,7 +368,7 @@ fun TransferStatusCard(vm: AppViewModel) {
             GlassIcon(Glyph.Sync, tone = if (ts.autoTransfer) Tone.Green else Tone.Neutral)
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
                 Text(t(if (ts.autoTransfer) "Saves to this phone automatically" else "Automatic saving is off"), style = ScaiType.headline, color = ScaiColors.TextPrimary)
-                Text(destinationLabel(ts), style = ScaiType.caption, color = ScaiColors.TextSecondary, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                Text(destinationLabel(ts), style = ScaiType.caption, color = ScaiColors.TextSecondary, maxLines = 4, overflow = TextOverflow.Ellipsis)
             }
             GlassIconButton(if (ts.paused) Glyph.Play else Glyph.Pause, t(if (ts.paused) "Resume saving" else "Pause saving"), { vm.graph.transfers.setPaused(!ts.paused) }, active = ts.paused, tone = Tone.Orange)
         }

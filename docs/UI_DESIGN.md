@@ -1,5 +1,8 @@
 # STEP 8 — UI/UX redesign
 
+> **Replaced in 0.7.0-beta.** The current look, icons and motion are described in [`docs/design/`](design/README.md).
+> This report stays as the record of STEP 8. What it says about functions, panels and interaction still holds.
+
 The goal is a professional monitor first and an app second: the camera's state is readable at a
 glance, every adjustment works the same way, and glass effects never cost frames or legibility.
 

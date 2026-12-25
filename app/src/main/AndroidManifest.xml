@@ -13,14 +13,13 @@
         android:name="android.permission.NEARBY_WIFI_DEVICES"
         android:usesPermissionFlags="neverForLocation"
         tools:targetApi="33" />
-    <!-- Location is only needed for Wi-Fi/BLE scanning on Android 12L and older. -->
+    <!-- Android 10 and 11 tie Bluetooth scanning to location. SCAI never reads the position. -->
     <uses-permission
         android:name="android.permission.ACCESS_FINE_LOCATION"
-        android:maxSdkVersion="32" />
-    <!-- Android 12 grants fine location only when coarse is requested with it. -->
+        android:maxSdkVersion="30" />
     <uses-permission
         android:name="android.permission.ACCESS_COARSE_LOCATION"
-        android:maxSdkVersion="32" />
+        android:maxSdkVersion="30" />
 
     <!-- Bluetooth LE remote (shutter / record / AF) -->
     <uses-permission

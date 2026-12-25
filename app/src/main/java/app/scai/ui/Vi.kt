@@ -197,7 +197,7 @@ internal object Vi {
     /** Connect screen (ConnectScreen). */
     private val connect = mapOf(
         "Details" to "Chi tiết",
-        "Sony cameras within reach" to "Máy ảnh Sony ở gần",
+        "For Sony cameras" to "Dành cho máy ảnh Sony",
         "Switch to light appearance" to "Đổi sang giao diện sáng",
         "Switch to dark appearance" to "Đổi sang giao diện tối",
         "How to set up the camera" to "Xem cách bật trên máy ảnh",
@@ -285,6 +285,11 @@ internal object Vi {
         "Focus farther" to "Nét xa hơn",
         "The camera sent its Wi-Fi details over Bluetooth." to "Máy ảnh đã gửi thông tin Wi-Fi qua Bluetooth.",
         "Allow Bluetooth so that SCAI can find the camera." to "Cho phép dùng Bluetooth để SCAI tìm máy ảnh.",
+        "Allow the location permission so that SCAI can search over Bluetooth." to "Cho phép dùng vị trí để SCAI tìm máy ảnh qua Bluetooth.",
+        "Turn on Location on this phone first. This Android version needs it to search over Bluetooth." to
+            "Bật Vị trí trên điện thoại trước đã. Ở bản Android này, Bluetooth cần Vị trí mới tìm được máy ảnh.",
+        "This Android version asks for the location permission to search over Bluetooth. SCAI uses it only to find cameras, never to see where you are." to
+            "Ở bản Android này, tìm qua Bluetooth cần quyền vị trí. SCAI chỉ dùng quyền này để tìm máy ảnh, không xem bạn đang ở đâu.",
         "Turn on Bluetooth on this phone first." to "Bật Bluetooth trên điện thoại trước.",
         "Experimental. Bluetooth is only a remote button: shoot, record, focus, zoom. For the picture and settings use USB-C or Wi-Fi. Sony does not publish this protocol, so SCAI relies on commands documented by the community." to
             "Đang thử nghiệm. Bluetooth chỉ là chiếc điều khiển: chụp, ghi hình, lấy nét, zoom. Muốn xem hình và chỉnh thông số, dùng USB-C hoặc Wi-Fi. Sony không công bố giao thức này nên SCAI dựa vào các lệnh do cộng đồng ghi lại.",
