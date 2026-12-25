@@ -133,6 +133,7 @@ class SimulatedSonyCamera(
     /** Sizes of the RAW and JPEG files a shot produces. */
     @Volatile var rawBytes = 250_000
     @Volatile var jpegBytes = 180_000
+    @Volatile var smallJpegBytes = 40_000
     /** > 0: the captured-object transfer (0xFFFFC001) is paced to this many bytes per second (a slower link). */
     @Volatile var objectBytesPerSecond = 0L
     /** Refuse the shutter button (e.g. camera busy / in a menu). */
@@ -413,8 +414,17 @@ class SimulatedSonyCamera(
     private fun shoot() {
         if ((saveDest and 0x0001L) == 0L) return
         val n = "DSC%05d".format(shotNo++)
-        if (produceRawPlusJpeg) pending += StoredFile("$n.ARW", fakeArw(rawBytes))
-        pending += StoredFile("$n.JPG", fakeJpeg(jpegBytes))
+        // Remote Shoot Setting (FX30 Help Guide): size and types count only while the card keeps a copy, the types only with RAW & JPEG.
+        fun saving(code: Int) = if (saveDest == 0x0011L) props.firstOrNull { it.code == code }?.current else null
+        val types = saving(SonyCode.PcSaveImageFormat).takeIf { produceRawPlusJpeg }
+        if (produceRawPlusJpeg && types != 2L) pending += StoredFile("$n.ARW", fakeArw(rawBytes))
+        if (types != 3L) pending += StoredFile("$n.JPG", fakeJpeg(if (saving(SonyCode.PcSaveImageSize) == 2L) smallJpegBytes else jpegBytes))
+    }
+
+    /** Adds the two saving settings with the values a new FX30 has: small 2M copies, JPEG only. */
+    fun addSavingSettings(enabled: Int = 1) {
+        props += SimProp(SonyCode.PcSaveImageSize, PtpType.UINT8, 2, listOf(1, 2), enabled = enabled)
+        props += SimProp(SonyCode.PcSaveImageFormat, PtpType.UINT8, 2, listOf(1, 2, 3), enabled = enabled)
     }
 
     private fun write(w: PtpWriter, p: SimProp) {

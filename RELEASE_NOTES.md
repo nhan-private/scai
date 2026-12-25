@@ -19,10 +19,12 @@ a glossary and an automatic check (`docs/localization/`). Error messages say wha
 * Back first leaves full screen, then returns to the main page, and only then leaves SCAI.
 
 **Connecting over Wi-Fi.**
+* The steps in the app now also name *Wi-Fi Connect*, which is off on a new FX30, and the network the camera creates itself, with
+  Sony's advice that 5 GHz is faster and steadier there. The cable page says how to keep the camera from drawing the phone's battery.
 * When the phone was off Wi-Fi and comes back, SCAI connects to the camera again at once. Before, it gave up after about
   half a minute and stayed disconnected.
 * A camera that was switched off, for example to change its battery, is found again by itself while SCAI is open
-  (for about ten minutes; after that, *Try again*).
+  (for at least ten minutes; after that, *Try again*).
 * Live View now says why the connection ended and offers *Try again*. Without Wi-Fi the message names the phone, not the
   camera's settings.
 * *Try again* did nothing when the cable was out or no camera had been chosen; it now goes to the search.
@@ -39,8 +41,11 @@ can be deleted at once; sharing that many shows a message instead of closing SCA
 On Android 14 and later you can let SCAI see only some photos: it shows those, and *Choose more* adds others. Before, it
 said that access was refused. Opening a photo shows its small picture at once.
 
-**Saving.** A photo that arrives in the first moment after opening SCAI is no longer at risk of being taken for a
-leftover and deleted. The notification always ends with the final count, also when many files arrive quickly.
+**Saving.** *Original file* now means the original on newer cameras too. A new FX30 is set to send the phone a small 2M copy
+of the JPEG only; before, SCAI saved that copy and called it the original. SCAI now sets *Save Image Size* and *RAW+J Save
+Image* on the camera to what you chose in its settings, and tells you when it changed something. If the camera refuses, the
+photo is marked as a small copy and SCAI says where to change it. What you choose on the camera afterwards stays.
+A photo that arrives in the first moment after opening SCAI is no longer at risk of being taken for a leftover and deleted. The notification always ends with the final count, also when many files arrive quickly.
 
 **Videos.** SCAI has its own player in the new design: first picture, play and pause, a slider for the position. It fixes
 a fault on Android 10 and 11 (the page behind showed through while a video played) and AVCHD videos that were

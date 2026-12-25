@@ -32,8 +32,14 @@ internal class VietnameseRules(docs: File) {
             rows(rules, "từ cần tránh").map { r -> r.getValue("từ cần tránh") to r.getValue("nên viết") })
             .associate { (word, better) -> Regex("(?i)(?<!\\p{L})${Regex.escape(word)}(?!\\p{L})") to "tránh “$word”, viết $better" }
 
+    /** Names from the camera's menu, accepted only as a whole: "Save Image Size" is one, "save" alone is a word left in English. */
+    private val menuNames: List<String> = rows(glossary, "keep").filter { it.getValue("category") == MENU_NAMES }
+        .flatMap { list(it.getValue("keep")) }.filter { ' ' in it }.sortedByDescending { it.length }
+
     /** Words that may stay in English, taken apart ("Focus Peaking" → focus, peaking). */
-    private val keep: Set<String> = rows(glossary, "keep").flatMap { words(it.getValue("keep")) }.map { it.lowercase() }.toSet()
+    private val keep: Set<String> = rows(glossary, "keep").flatMap { r ->
+        if (r.getValue("category") == MENU_NAMES) list(r.getValue("keep")).filter { ' ' !in it } else words(r.getValue("keep"))
+    }.map { it.lowercase() }.toSet()
 
     /** (text, rule) pairs that a person has looked at and accepted. */
     val exceptions: Set<Pair<String, String>> = rows(rules, "câu được chấp nhận").map { it.getValue("câu được chấp nhận") to it.getValue("quy tắc") }.toSet()
@@ -45,16 +51,18 @@ internal class VietnameseRules(docs: File) {
     }
 
     val termCount get() = terms.size
-    val keepCount get() = keep.size
+    val keepCount get() = keep.size + menuNames.size
+
+    private fun withoutMenuNames(text: String) = menuNames.fold(text) { s, name -> s.replace(name, "MENU") }
 
     /** All findings for one text; [english] is null for texts without an English counterpart. */
     fun check(text: String, english: String?, labels: Set<String> = emptySet()): List<Finding> = buildList {
         fun report(rule: String, what: String) { if ((text to rule) !in exceptions) add(Finding(rule, text, what)) }
-        val plain = PLACEHOLDER.replace(text, "7")
+        val plain = withoutMenuNames(PLACEHOLDER.replace(text, "7"))
 
         if (Normalizer.normalize(text, Normalizer.Form.NFC) != text) report("UNICODE", "chữ có dấu phải ở dạng dựng sẵn (NFC)")
         avoid.forEach { (word, better) -> if (word.containsMatchIn(plain)) report("TU-TRANH", better) }
-        var open = english.orEmpty()
+        var open = withoutMenuNames(english.orEmpty())
         for (t in terms) {
             if (!t.english.containsMatchIn(open)) continue
             open = t.english.replace(open, "·")
@@ -100,6 +108,7 @@ internal class VietnameseRules(docs: File) {
 
     companion object {
         const val MAX_WORDS = 38
+        private const val MENU_NAMES = "mục menu"
         private val PLACEHOLDER = Regex("%(?:\\d+\\$)?[ds]|\\{[tv]?\\d\\}")
         private val FILE_ENDING = Regex("(?<![\\p{L}\\p{N}])[._]\\p{L}+")
         private val SPACE_BEFORE = Regex("\\s[,.;:?](?!\\p{L}|\\s*\\d)|\\s…")

@@ -28,6 +28,7 @@ import app.scai.core.log.ProtocolTrace
 import app.scai.core.log.ScaiLog
 import app.scai.core.log.TracingPtpTransport
 import app.scai.core.sony.SonyPtpCamera
+import app.scai.core.sony.WantedFiles
 import app.scai.core.ptp.PtpIpTransport
 import app.scai.core.ptp.PtpOp
 import app.scai.core.ptp.PtpSession
@@ -38,13 +39,17 @@ import app.scai.core.remoteapi.RemoteApiClient
 import app.scai.core.remoteapi.SsdpDiscovery
 import app.scai.core.sony.PtpCardSession
 import app.scai.core.transfer.TransferManager
+import app.scai.settings.FormatFilter
 import app.scai.settings.SettingsRepository
+import app.scai.settings.TransferSize
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -310,7 +315,8 @@ class ConnectionManager(
         return if (kind == ConnectionKind.USB_PTP_REMOTE) {
             _state.value = LinkState.Connecting(ConnectionKind.USB_PTP_REMOTE, "Starting remote control", again)
             SonyPtpCamera(ptp, ConnectionKind.USB_PTP_REMOTE, transfers, scope, { settings.current.transfer.cameraSaveTarget.ptpValue },
-                pollIntervalMs = { if (AppVisibility.foreground) SonyPtpCamera.POLL_FOREGROUND_MS else SonyPtpCamera.POLL_BACKGROUND_MS })
+                pollIntervalMs = { if (AppVisibility.foreground) SonyPtpCamera.POLL_FOREGROUND_MS else SonyPtpCamera.POLL_BACKGROUND_MS },
+                wantedFiles = { wantedFiles(ConnectionKind.USB_PTP_REMOTE) })
                 .also { cam -> runCatching { cam.start() }.onFailure { cam.close(); throw it } }
         } else {
             _state.value = LinkState.Connecting(ConnectionKind.USB_MTP, "Reading the memory card", again)
@@ -483,7 +489,8 @@ class ConnectionManager(
                         network?.socketFactory ?: javax.net.SocketFactory.getDefault()), trace)
                     val ptp = PtpSession(transport)
                     SonyPtpCamera(ptp, ConnectionKind.WIFI_PTP_IP, transfers, scope, { settings.current.transfer.cameraSaveTarget.ptpValue },
-                pollIntervalMs = { if (AppVisibility.foreground) SonyPtpCamera.POLL_FOREGROUND_MS else SonyPtpCamera.POLL_BACKGROUND_MS })
+                        pollIntervalMs = { if (AppVisibility.foreground) SonyPtpCamera.POLL_FOREGROUND_MS else SonyPtpCamera.POLL_BACKGROUND_MS },
+                        wantedFiles = { wantedFiles(ConnectionKind.WIFI_PTP_IP) })
                         .also { c -> runCatching { c.start() }.onFailure { c.close(); throw it } }
                 }
             }
@@ -496,6 +503,13 @@ class ConnectionManager(
                 "category" to app.scai.core.error.ErrorMapper.map(e).category)
             attemptFailed(epoch, if (reconnectEpoch == null) LinkState.Failed(kind, d.title, d.message) else before)
         }
+    }
+
+    /** The files SCAI saves right after a shot over this link, from its settings; null when it saves none. */
+    private fun wantedFiles(kind: ConnectionKind): WantedFiles? = settings.current.transfer.let { t ->
+        val original = t.size == TransferSize.ORIGINAL
+        if (!t.autoTransfer || !(if (kind.isUsb) t.overUsb else t.overWifi)) null
+        else WantedFiles(original, raw = original && t.formatFilter != FormatFilter.JPEG_ONLY, picture = t.formatFilter != FormatFilter.RAW_ONLY)
     }
 
     // ------------------------------------------------------------------ session lifecycle
@@ -533,6 +547,7 @@ class ConnectionManager(
         log('I', "Capabilities: ${session.capabilities.value.sorted().joinToString()}")
         CameraSessionServiceStarter.start(context)
         sessionJob = scope.launch {
+            launch { settings.settings.map { it.transfer.run { listOf(cameraSaveTarget, size, formatFilter, autoTransfer, overUsb, overWifi) } }.distinctUntilChanged().drop(1).collect { session.savingChanged() } }
             session.events.collect { ev ->
                 when (ev) {
                     is SessionEvent.Disconnected -> {

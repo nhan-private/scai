@@ -318,6 +318,9 @@ interface CameraSession {
     suspend fun focusMagnifier(action: MagnifierAction): Unit =
         throw UnsupportedByCameraException("The camera does not offer this on the current connection.")
 
+    /** The user changed which files are saved, or where: the camera has to be told. Returns at once. */
+    fun savingChanged() {}
+
     suspend fun listMedia(): List<RemoteMediaItem> = emptyList()
     suspend fun thumbnail(item: RemoteMediaItem): ByteArray? = null
 

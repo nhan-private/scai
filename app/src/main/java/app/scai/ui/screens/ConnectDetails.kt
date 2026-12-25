@@ -93,14 +93,16 @@ internal fun SetupGuide(initial: Int, onDismiss: () -> Unit) {
                     Hairline(); SettingRow("USB Streaming", t("Send the picture to this phone as video."), Glyph.Video, Tone.Red)
                 }
                 Steps(t("If Android asks what to use USB for, keep “File transfer”. Then allow SCAI to use the camera."), from = 3)
+                UnavailableNote(t("The camera can draw power from the phone through the cable. To spare the phone's battery, open MENU → Setup → USB on the camera and turn off USB Power Supply."), icon = Glyph.Battery)
             }
             1 -> {
                 Steps(
                     t("On the camera, open MENU → Network → Cnct./Remote Sht. → Remote Shoot Function and turn on Remote Shooting. Older cameras: choose Ctrl w/ Smartphone."),
                     t("On the FX30 and other recent cameras, also open MENU → Network → Network Option → Access Authen. Settings, turn Access Authen. off, then pair once (Remote Shoot Function → Pairing)."),
-                    t("Put the phone and the camera on the same network, or join the Wi-Fi the camera creates."),
+                    t("Put the phone and the camera on the same network: on the camera, open MENU → Network → Wi-Fi and turn on Wi-Fi Connect. Or join the Wi-Fi the camera creates: Remote Shoot Function → Wi-Fi Direct Info. shows its name and password."),
                     t("Come back to SCAI and choose Find camera."),
                 )
+                UnavailableNote(t("The Wi-Fi the camera creates uses 2.4 GHz until you change it. 5 GHz is faster and steadier: on the camera, open MENU → Network → Wi-Fi → Wi-Fi Frequency Band."), icon = Glyph.Speed)
                 UnavailableNote(t("With Access Authen. off the connection is not encrypted. Use it only on a network you trust, or use a USB-C cable."), icon = Glyph.Shield)
             }
             else -> {

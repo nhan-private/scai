@@ -91,6 +91,8 @@ new picture every 66 ms gives 14.8. 25 connections in a row leave memory, thread
 | *Stop reconnecting*, pressed in the middle of an attempt, waited until the camera's answer or the end of the attempt | the same | SCAI stops at once, and an answer that comes later does not connect it (`ConnectionRecoveryTest`) |
 | After a failed connection Live View only said "No camera connected". A phone without Wi-Fi was told that remote shooting is off on the camera | the same | Live View gives the reason and *Try again*; without Wi-Fi the reason is the phone (`FoundCameraTest`) |
 | A camera without a model name was listed under an English name in the Vietnamese app | the same emulator check | the name is a text like any other (`FoundCameraTest`) |
+| A new FX30 sends the phone a small 2M copy of the JPEG only, never the RAW file. SCAI saved that copy and called it the original | reading Sony's list of default settings against the code | SCAI sets *Save Image Size* and *RAW+J Save Image* on the camera to the user's choice, says so, and marks a small copy as one when the camera refuses (`OriginalFilesTest`). Not verified on a camera |
+| The Wi-Fi steps in the app left out *Wi-Fi Connect*, which is off on a new FX30 | the same | the step is there |
 | Android's own per-app language list did not offer SCAI's languages | lint (a file nothing referred to) | `localeConfig` is now named in the manifest |
 
 ## 6. Not verified

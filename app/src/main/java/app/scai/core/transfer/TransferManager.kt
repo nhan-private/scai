@@ -374,7 +374,7 @@ class TransferManager(
                 Triple(target.publish().toString(), target.label, record.name)
             }
             val notes = listOfNotNull(
-                if (record.reducedPostview) "Small copy: the camera does not send the original on this connection." else null,
+                if (record.reducedPostview) "Small copy: the camera did not send the original." else null,
                 rec.error,
             )
             record = record.copy(state = TransferState.SAVED, sha256 = hash, destUri = uri, destLabel = label,

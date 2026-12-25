@@ -316,11 +316,15 @@ internal object Vi {
             "Trên máy ảnh, mở MENU → Network → Cnct./Remote Sht. → Remote Shoot Function rồi bật Remote Shooting. Máy đời cũ: chọn Ctrl w/ Smartphone.",
         "On the FX30 and other recent cameras, also open MENU → Network → Network Option → Access Authen. Settings, turn Access Authen. off, then pair once (Remote Shoot Function → Pairing)." to
             "Với FX30 và các máy mới, mở thêm MENU → Network → Network Option → Access Authen. Settings, tắt Access Authen. rồi ghép nối một lần (Remote Shoot Function → Pairing).",
-        "Put the phone and the camera on the same network, or join the Wi-Fi the camera creates." to
-            "Cho điện thoại và máy ảnh vào cùng một mạng, hoặc vào Wi-Fi do máy ảnh phát.",
+        "Put the phone and the camera on the same network: on the camera, open MENU → Network → Wi-Fi and turn on Wi-Fi Connect. Or join the Wi-Fi the camera creates: Remote Shoot Function → Wi-Fi Direct Info. shows its name and password." to
+            "Cho điện thoại và máy ảnh vào cùng một mạng: trên máy ảnh, mở MENU → Network → Wi-Fi rồi bật Wi-Fi Connect. Hoặc vào Wi-Fi do máy ảnh phát: tên mạng và mật khẩu nằm ở Remote Shoot Function → Wi-Fi Direct Info.",
         "Come back to SCAI and choose Find camera." to "Quay lại SCAI rồi nhấn Tìm máy ảnh.",
         "With Access Authen. off the connection is not encrypted. Use it only on a network you trust, or use a USB-C cable." to
             "Khi tắt Access Authen., kết nối không được mã hóa. Chỉ dùng trên mạng bạn tin cậy, hoặc dùng cáp USB-C.",
+        "The camera can draw power from the phone through the cable. To spare the phone's battery, open MENU → Setup → USB on the camera and turn off USB Power Supply." to
+            "Máy ảnh có thể lấy điện từ điện thoại qua cáp. Để đỡ hao pin điện thoại, mở MENU → Setup → USB trên máy ảnh rồi tắt USB Power Supply.",
+        "The Wi-Fi the camera creates uses 2.4 GHz until you change it. 5 GHz is faster and steadier: on the camera, open MENU → Network → Wi-Fi → Wi-Fi Frequency Band." to
+            "Wi-Fi do máy ảnh phát dùng băng tần 2.4 GHz cho đến khi bạn đổi. Băng tần 5 GHz nhanh và ổn định hơn: trên máy ảnh, mở MENU → Network → Wi-Fi → Wi-Fi Frequency Band.",
         "On the camera, open MENU → Network → Bluetooth, then turn on Bluetooth Function and Bluetooth Rmt Ctrl." to
             "Trên máy ảnh, mở MENU → Network → Bluetooth rồi bật Bluetooth Function và Bluetooth Rmt Ctrl.",
         "Choose Pairing on the camera." to "Chọn Pairing trên máy ảnh.",
@@ -901,7 +905,8 @@ internal object Vi {
         "Photo size" to "Kích thước ảnh",
         "Saves a JPEG copy 2048 px wide, named _preview. RAW files and originals stay on the memory card." to
             "Lưu bản JPEG rộng 2048 px, tên có đuôi _preview. Tệp RAW và tệp gốc nằm lại trên thẻ nhớ.",
-        "Saves the exact file from the camera, at full size and quality." to "Lưu đúng tệp của máy ảnh, đủ kích thước và chất lượng.",
+        "Saves the exact file from the camera, at full size and quality. SCAI sets Save Image Size on the camera to Original." to
+            "Lưu đúng tệp gốc của máy ảnh, đủ kích thước và chất lượng. SCAI đổi mục Save Image Size trên máy ảnh sang Original.",
         "Retries when a file fails" to "Số lần thử lại khi tệp lỗi",
         "Pause all transfers" to "Tạm dừng truyền tệp",
         "Shown in Google Photos and other gallery apps, and in the SCAI library." to
@@ -1207,7 +1212,13 @@ internal object Vi {
         "The file arrived damaged or incomplete." to "Tệp nhận về bị hỏng hoặc thiếu.",
         "The file could not be written completely." to "Chưa ghi được trọn tệp.",
         "The same file is already on this phone" to "Tệp giống hệt đã có trên điện thoại",
-        "Small copy: the camera does not send the original on this connection." to "Bản nhỏ: qua kết nối này, máy ảnh không gửi tệp gốc.",
+        "Small copy: the camera did not send the original." to "Bản nhỏ: máy ảnh không gửi tệp gốc.",
+        "The camera was set to send small 2M copies. It now sends the original files, as you chose in SCAI's settings." to
+            "Máy ảnh đang để gửi bản nhỏ 2M. Từ giờ máy gửi tệp gốc, đúng như bạn chọn trong Cài đặt của SCAI.",
+        "The camera now sends the file types you chose in SCAI's settings." to
+            "Từ giờ máy ảnh gửi đúng loại tệp bạn chọn trong Cài đặt của SCAI.",
+        "The camera sends small 2M copies. To get the originals, open MENU → Network → Cnct./Remote Sht. → Remote Shoot Setting on the camera and set Save Image Size to Original." to
+            "Máy ảnh đang gửi bản nhỏ 2M. Muốn nhận tệp gốc, mở MENU → Network → Cnct./Remote Sht. → Remote Shoot Setting trên máy ảnh rồi đổi mục Save Image Size sang Original.",
         "The small copy could not be made. The original stays on the memory card." to "Chưa tạo được bản nhỏ. Tệp gốc vẫn nằm trên thẻ nhớ.",
         "Free some space, then try again." to "Giải phóng bớt dung lượng rồi thử lại.",
         "Trying again." to "Đang thử lại.",

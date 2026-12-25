@@ -17,6 +17,9 @@
   Contents Transfer on cameras that offer it — XAVC S is often not offered).
 * The Wi-Fi Remote API never transfers RAW; some bodies only send a 2 MP postview (saved and
   labelled as such, never silently presented as an original).
+* In PC Remote mode a camera sends what its Remote Shoot Setting says: on a new FX30, small 2M copies of the JPEG only.
+  SCAI changes *Save Image Size* and *RAW+J Save Image* to the user's choice; a camera that refuses keeps sending small
+  copies, which are labelled as such. Until 0.6.7 they were saved under the name of the original. Not tested on a camera.
 * Remote live view is a compressed ~VGA–XGA JPEG at 8 bits: scopes/peaking are indicative.
   Use USB Streaming or HDMI capture for accurate monitoring.
   Measured JPEG effects and the full list are in [MONITORING.md](MONITORING.md).

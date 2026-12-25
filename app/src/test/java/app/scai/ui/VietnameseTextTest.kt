@@ -61,6 +61,8 @@ class VietnameseTextTest {
         assertEquals(listOf("PHAY-VA"), codes("Chép ảnh, video, và LUT"))
         assertEquals(listOf("DAU-CUOI"), codes("Đã lưu.", "Saved"))
         assertEquals(listOf("VIET-HOA"), codes("Đang Lưu tệp Vào máy"))
+        assertEquals("a name from the camera menu", emptyList<String>(), codes("Đổi mục Save Image Size sang Original", "Set Save Image Size to Original").minus("THUAT-NGU"))
+        assertTrue("one word of it alone", "CHINH-TA" in codes("Đang save ảnh"))
         assertEquals(listOf("UNICODE"), codes("Ta\u0323o album").filter { it == "UNICODE" })
         assertTrue("CAU-DAI" in codes((1..45).joinToString(" ") { "ảnh" }))
     }

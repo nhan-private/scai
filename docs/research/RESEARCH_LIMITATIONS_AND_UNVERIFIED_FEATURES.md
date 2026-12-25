@@ -66,7 +66,7 @@ These were written in earlier steps and are **not supported by evidence found in
 |---|---|
 | Remote live view is "~VGA–XGA JPEG" (CONNECTIVITY.md, COMPATIBILITY.md, KNOWN_LIMITATIONS.md, MONITORING.md) | **No source**; the actual FX30 size is unknown |
 | Per-model "connections SCAI can use" in `CameraDatabase` and COMPATIBILITY.md (generation labels, e.g. FX6 "USB MTP, HDMI", ZV-E10 "Wi-Fi Remote API") | SCAI's inference; several entries are not backed by Sony's lists |
-| "Wi-Fi Access Authen. is on by default" (CONNECTIVITY.md) | Not confirmed by the pages read in this session; Sony's page describes only the Off case |
+| "Wi-Fi Access Authen. is on by default" (CONNECTIVITY.md) | Not confirmed by the pages read in that session. **Confirmed on 2026-12-25:** the FX30 "List of default setting values" (TP1000888857) says On |
 | "The resolution is also in Diagnostics" (UI_DESIGN.md, STEP 8) | **Incorrect**; corrected in place |
 | "The trace contains the data needed to see per-frame timings" (my own reading before checking the code) | **Incorrect**: live-view transactions are summarised (G17) |
 | BLE command codes, scan filter byte | Unverified (G9) |

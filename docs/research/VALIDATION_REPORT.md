@@ -14,7 +14,7 @@ analysis was re-checked against the source at commit `0bdc09a`. **No source code
 | V4 | A smartphone connection blocks computer control | **Confirmed** | "When the camera and a smartphone are connected, you cannot control the camera from a computer." + "Make sure that the camera is not connected to a smartphone beforehand." — …/TP1000884035.html |
 | V5 | USB remote shooting uses the camera's USB-C terminal | **Confirmed** | "Connect the USB Type-C terminal on the camera to the computer with the USB cable (supplied)." (same page) |
 | V6 | Access Authen. is SSH-based encryption with credentials | **Confirmed (new, stronger than before)** | Access Authen. Settings: "Encrypts communications between the camera and device during remote shooting or image transfer" (firmware 2.00+); With Off "communication is performed without SSH connection authentication or encryption, so the content may be intercepted"; username/password "are automatically generated and set when the camera is purchased"; Access Authen. Info shows "the username, password, MAC address, and fingerprint" — …/TP1001106326.html, …/TP1001106325.html |
-| V7 | **Access Authen. is On by default** (stated in SCAI's CONNECTIVITY.md) | **Not confirmed** | No page read gives the default. The "List of default setting values" page (TP1000888857) was not read |
+| V7 | **Access Authen. is On by default** (stated in SCAI's CONNECTIVITY.md) | **Not confirmed** at the time; **confirmed on 2026-12-25** | The FX30 "List of default setting values" ([TP1000888857](https://helpguide.sony.net/ilc/2220/v1/en/contents/TP1000888857.html)) gives Access Authen. On. It also gives Wi-Fi Connect Off, Remote Shooting Off, Save Image Size 2M and RAW+J Save Image JPEG Only |
 | V8 | With Access Authen. Off over an access point, the camera must be **paired** with the computer | **Confirmed (new)** | "When connecting via a Wi-Fi access point without using the [Access Authen.] function, pair the camera with the computer." — …/TP1000884035.html |
 | V9 | USB Streaming outputs and formats | **Confirmed** | "[4K(2160p)14.99p]/[4K(2160p)12.5p]/[HD(1080p)59.94p]/…/[HD(720p) 25p]"; "Video format: MJPEG* or YUV420"; HD (720p) is MJPEG only — …/TP1000888924.html |
 | V10 | USB 2.0 forces 720p streaming | **Confirmed** | "When you connect the camera to a device using the USB 2.0 standard, the resolution and frame rate… become set to HD(720p)29.97p/HD (720p) 25p." |
@@ -44,9 +44,9 @@ analysis was re-checked against the source at commit `0bdc09a`. **No source code
 
 ## 3. What is officially confirmed vs assumed
 
-**Officially confirmed (Sony):** V1, V2, V4–V6, V8–V11, V13–V21.
+**Officially confirmed (Sony):** V1, V2, V4–V11, V13–V21 (V7 since 2026-12-25).
 **Partly confirmed:** V3, V12.
-**Not confirmed / assumptions:** the Access Authen. default (V7); PTP live-view resolution/frame rate;
+**Not confirmed / assumptions:** PTP live-view resolution/frame rate;
 which opcodes Sony calls "PTP 2"; the exact handshake for "protocol 3.00" cameras; BLE command codes;
 the Bluetooth scan-filter byte; any per-model capability beyond the FX30 Help Guide; any lens data
 format.

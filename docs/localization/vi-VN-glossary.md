@@ -107,11 +107,11 @@ Bảng này cũng là danh sách các từ tiếng Anh được phép có mặt 
 | Alpha; NEX; ZV; Cinema Line; Cyber-shot; RX; QX; Action Cam; Handycam; FX30; SLT; DSLR | tên riêng | Dòng máy | S1 SP |
 | Live View | máy ảnh | Đúng tên trên menu và trong giới dùng máy ảnh | SP |
 | USB; USB-C; USB Streaming; Hub; HDMI; Wi-Fi; Bluetooth; Bluetooth LE; MTP; PC Remote; Remote API; Remote Shooting; Mass Storage; IP; TCP; DIRECT | kết nối | Tên chuẩn, tên chế độ | S1 A1 |
-| MENU; Setup; USB Connection Mode; Network; Network Option; Access Authen.; Access Authen. Settings; Cnct./Remote Sht.; Remote Shoot Function; Ctrl w/ Smartphone; Bluetooth Function; Bluetooth Rmt Ctrl; Pairing | mục menu | Viết đúng như trên máy ảnh để người dùng dò theo | SP |
+| MENU; Setup; USB Connection Mode; Network; Network Option; Access Authen.; Access Authen. Settings; Cnct./Remote Sht.; Remote Shoot Function; Ctrl w/ Smartphone; Bluetooth Function; Bluetooth Rmt Ctrl; Pairing; Wi-Fi Connect; Wi-Fi Direct Info.; Wi-Fi Frequency Band; USB Power Supply; Remote Shoot Setting; Save Image Size; RAW+J Save Image; Original | mục menu | Viết đúng như trên máy ảnh để người dùng dò theo. Tên nhiều chữ chỉ được chấp nhận khi viết đủ cả cụm | SP |
 | P; A; S; M; C; F; B; G; MF; AF; AF-S; AF-C; AF-A; AF-D; DMF; AEL; AE; EV; EI; WB; DRO; Auto HDR; HDR; ISO; Base ISO; Cine EI; Cine EI Quick; Quick; NR; Hi; Mid; Lo; MR; APS-C; Super 35; REC; HFR; S&Q; Interval REC; Timelapse; MotionShot; Bracket; flash; Kelvin; zoom | máy ảnh | Ký hiệu trên máy ảnh và ống kính | S1 S2 |
 | Picture Profile; Creative Look; Creative Style; S-Log2; S-Log3; S-Cinetone; HLG; Rec.709; BT.709; gamma; Look; Standard; Fine; Light; Extra; Extra fine; stop; anamorphic | màu và gamma | Tên trong menu, từ nghề | S1 SP |
 | LUT; .cube; Zebra; Focus Peaking; peaking; False Color; Histogram; Waveform; RGB Parade; RGB; Vectorscope; Luma; DOMAIN_MIN; DOMAIN_MAX; LUT_1D_SIZE; LUT_3D_SIZE; 1D; 3D | công cụ hình | Tên công cụ dùng chung trong nghề | SP |
-| RAW; JPEG; HEIF; ARW; cRAW; MXF; AVCHD; XAVC; codec; bitrate; bit; video; album; GPS; SHA; SHA-256; MP; MB; GB; px; mm; fps; Full HD; HD; 4K; UAC; SD | tệp | Định dạng, đơn vị, từ đã Việt hóa trong dùng hằng ngày | S1 A1 |
+| RAW; JPEG; HEIF; ARW; cRAW; MXF; AVCHD; XAVC; codec; bitrate; bit; video; album; GPS; SHA; SHA-256; MP; MB; GB; px; mm; GHz; fps; Full HD; HD; 4K; UAC; SD | tệp | Định dạng, đơn vị, từ đã Việt hóa trong dùng hằng ngày | S1 A1 |
 | menu; pin; internet; QR; micrô; firmware; vlog; full-frame; α7 IV | chung | Từ mượn đã quen, ký hiệu dòng máy | A1 SP |
 | Inter; SIL Open Font License; Apache License; AndroidX; Jetpack Compose; Kotlin; kotlinx.coroutines | giấy phép | Tên giấy phép và thư viện | SP |
 

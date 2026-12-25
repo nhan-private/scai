@@ -178,7 +178,7 @@ private fun SavingCard(vm: AppViewModel, tr: TransferSettings, onSaveTarget: () 
         GlassSegmented(listOf("RAW + JPEG", "JPEG", "RAW"), tr.formatFilter.ordinal, { i -> repo.updateTransfer { it.copy(formatFilter = FormatFilter.entries[i]) } })
     }
     val small = tr.size == TransferSize.OPTIMIZED_PREVIEW
-    SettingBlock(t("Photo size"), t(if (small) "Saves a JPEG copy 2048 px wide, named _preview. RAW files and originals stay on the memory card." else "Saves the exact file from the camera, at full size and quality."),
+    SettingBlock(t("Photo size"), t(if (small) "Saves a JPEG copy 2048 px wide, named _preview. RAW files and originals stay on the memory card." else "Saves the exact file from the camera, at full size and quality. SCAI sets Save Image Size on the camera to Original."),
         noteColor = if (small) ScaiColors.Warn else ScaiColors.TextTertiary) {
         GlassSegmented(listOf(t("Original file"), t("Small copy")), tr.size.ordinal, { i -> repo.updateTransfer { it.copy(size = TransferSize.entries[i]) } })
     }

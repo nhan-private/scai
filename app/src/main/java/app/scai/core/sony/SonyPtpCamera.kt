@@ -49,6 +49,7 @@ import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.update
@@ -84,6 +85,8 @@ class SonyPtpCamera(
      * SCAI is in the background (battery); captures and changes still arrive through events.
      */
     private val pollIntervalMs: () -> Long = { POLL_FOREGROUND_MS },
+    /** The photo files SCAI is set to save by itself; null when it saves none, then the camera's choice stays as it is. */
+    private val wantedFiles: () -> WantedFiles? = { WantedFiles() },
 ) : CameraSession {
 
     override var identity = CameraIdentity("Sony", "")
@@ -157,7 +160,7 @@ class SonyPtpCamera(
             if (descs.isNotEmpty()) break
             delay(150)
         }
-        applySaveDestination()
+        applySaving(connecting = true)
         updateCapabilities()
         ScaiLog.i(TAG, "Capabilities: ${_capabilities.value.sorted().joinToString()}")
         jobs += scope.launch(Dispatchers.IO) { pollLoop() }
@@ -180,14 +183,46 @@ class SonyPtpCamera(
         _capabilities.value = report.capabilities
     }
 
-    private suspend fun applySaveDestination() {
-        val d = descs[SonyCode.StillImageSaveDestination] ?: return
-        val want = saveDestination().toLong()
-        if (d.current.asLong == want) return
-        if (d.choices.isNotEmpty() && d.choices.none { it.asLong == want }) return
-        runCatching { setRaw(SonyCode.StillImageSaveDestination, PtpValue.Num(want, d.dataType), d.dataType) }
-            .onFailure { ScaiLog.w(TAG, "Save destination not applied", it) }
-        refreshProperties()
+    /** Saving settings already handled. Each is sent once, as soon as the camera allows it: what is chosen on the camera later stays. */
+    private val savingDone = java.util.Collections.synchronizedSet(HashSet<Int>())
+    @Volatile private var smallCopyTold = false
+
+    override fun savingChanged() { savingDone.clear(); smallCopyTold = false; requestRefresh(urgent = true) }
+
+    /**
+     * Makes the camera send the files the user chose in SCAI ([SonySaving]). A setting can be locked at first, as the still
+     * settings are in movie mode, so this runs again after every read until each one has been handled. While [connecting],
+     * the destination is asked for even if the camera calls it locked: without it no photo reaches the phone.
+     */
+    private suspend fun applySaving(connecting: Boolean = false) {
+        val confirmed = HashSet<Int>()
+        for (code in SonySaving.codes) {
+            val d = descs[code] ?: continue
+            val isDestination = code == SonyCode.StillImageSaveDestination
+            if (!isDestination && descs[SonyCode.StillImageSaveDestination]?.current?.asLong != SonySaving.PHONE_AND_CARD) continue
+            if (d.writable && d.enabled == 1) { if (!savingDone.add(code)) continue } else if (!isDestination || !connecting) continue
+            val now = d.current.asLong; val choices = d.choices.map { it.asLong }
+            val want = when (code) {
+                SonyCode.StillImageSaveDestination -> saveDestination().toLong().takeIf { it != now && (choices.isEmpty() || it in choices) }
+                SonyCode.PcSaveImageSize -> wantedFiles()?.let { SonySaving.size(now, choices, it) }
+                else -> wantedFiles()?.let { SonySaving.format(now, choices, it) }
+            } ?: continue
+            ScaiLog.i(TAG, "${SonyCode.name(code)}: ${SonyFormat.format(code, d.current)} → ${SonyFormat.format(code, PtpValue.Num(want, d.dataType))}, as set in SCAI")
+            try { setRaw(code, PtpValue.Num(want, d.dataType), d.dataType) }
+            catch (e: PtpException) { ScaiLog.w(TAG, "${SonyCode.name(code)} not applied", e); continue }
+            // The camera may need a moment to show the new value. Only what it shows is reported.
+            for (i in 1..4) {
+                delay(80L * i)
+                refreshProperties()
+                if (descs[code]?.current?.asLong == want) { confirmed += code; break }
+            }
+        }
+        if (SonyCode.PcSaveImageSize in confirmed) tell(ORIGINALS_NOW) else if (SonyCode.PcSaveImageFormat in confirmed) tell(TYPES_NOW)
+    }
+
+    /** A message that can come up while the connection is still being set up, before anybody listens. */
+    private fun tell(text: String) {
+        scope.launch { withTimeoutOrNull(5000) { _events.subscriptionCount.first { it > 0 } }; _events.tryEmit(SessionEvent.Message(text)) }
     }
 
     // ---------------------------------------------------------------- properties
@@ -549,11 +584,16 @@ class SonyPtpCamera(
         session.exclusive {
             val info = objectInfo(IN_MEMORY_HANDLE)
             val name = info.filename.ifBlank { "SCAI_%d.JPG".format(System.currentTimeMillis()) }
+            val destination = descs[SonyCode.StillImageSaveDestination]?.current?.asLong
             // With save destination "PC only" (0x0001) the camera keeps no copy on its card.
-            val onlyCopy = descs[SonyCode.StillImageSaveDestination]?.current?.asLong == SAVE_PHONE_ONLY
+            val onlyCopy = destination == SAVE_PHONE_ONLY
+            // Read just before this download, so a choice made on the camera body meanwhile counts too.
+            val small = MediaKind.fromName(name) == MediaKind.PHOTO && wantedFiles()?.original == true &&
+                SonySaving.sendsSmallCopies(destination, descs[SonyCode.PcSaveImageSize]?.current?.asLong)
+            if (small && !smallCopyTold) { smallCopyTold = true; _events.tryEmit(SessionEvent.Message(SMALL_COPIES)) }
             val handle = receiver.open(
                 IncomingFile(name, info.compressedSize, MediaKind.fromName(name), origin, identity,
-                    "ptp:$IN_MEMORY_HANDLE:$name:${info.captureDate}", onlyCopy = onlyCopy, connection = kind)
+                    "ptp:$IN_MEMORY_HANDLE:$name:${info.captureDate}", reducedPostview = small, onlyCopy = onlyCopy, connection = kind)
             )
             val out = if (handle.keep) handle.output else NullOutput
             val sink = StreamSink(out, onProgress = { w, t -> handle.progress(w, if (t > 0) t else info.compressedSize) })
@@ -780,7 +820,7 @@ class SonyPtpCamera(
                     lastReadMs = (lastRefreshEndNs - t0) / 1_000_000L
                     if (liveStreams.get() > 0) liveViewMetrics.propertyRead((lastRefreshEndNs - t0) / 1000)
                     val pending = (descs[SonyCode.ObjectInMemory]?.current?.asLong ?: 0L)
-                    if (pending > 0x8000L) objectSignal.trySend(Unit)
+                    if (pending > 0x8000L) objectSignal.trySend(Unit) else applySaving()
                 }
                 errors = 0
             } catch (e: Exception) {
@@ -905,6 +945,9 @@ class SonyPtpCamera(
         private const val BRACKET_HOLD_MAX_MS = 90_000L
         private const val MAX_DRAIN_OBJECTS = 256
         private const val DRAIN_FAILURES_BEFORE_BACKOFF = 3
+        const val ORIGINALS_NOW = "The camera was set to send small 2M copies. It now sends the original files, as you chose in SCAI's settings."
+        const val TYPES_NOW = "The camera now sends the file types you chose in SCAI's settings."
+        const val SMALL_COPIES = "The camera sends small 2M copies. To get the originals, open MENU → Network → Cnct./Remote Sht. → Remote Shoot Setting on the camera and set Save Image Size to Original."
         const val MOVIE_TRANSFER_NOTE =
             "The movie is on the memory card. To copy it, set the camera's USB mode to MTP."
     }
