@@ -3,6 +3,13 @@
 This replaces the look described in `docs/UI_DESIGN.md` (STEP 8). The functions, camera code and live-view
 pipeline are the same; colours, icons, glass, type, motion, page layout and wording are new.
 
+![Six screens of the app, dark](screens-dark.webp)
+
+![The same screens, light](screens-light.webp)
+
+Drawn by the app's own UI tests. The camera, its picture and its numbers in these images are test data, not results
+from a real camera; the frame rate shown is that of the test computer.
+
 ## Where the design lives
 
 | What | Source | Used by |
