@@ -14,18 +14,25 @@ camera or on a phone yet.**
 
    | Camera drive mode | Shutter | Images expected per press |
    |---|---|---|
-   | Single, self-timer (2/5/10 s) | press + release | 1 |
-   | Multi self-timer (×3 / ×5) | press + release | 3 / 5 |
-   | WB bracket, DRO bracket | press + release | 3 (one exposure, three images) |
+   | Single, self-timer (2/5/10 s) | held until the camera has focused, at most 2 s | 1 |
+   | Multi self-timer (×3 / ×5) | the same | 3 / 5 |
+   | WB bracket, DRO bracket | the same | 3 (one exposure, three images) |
    | **Continuous exposure bracket** (Bracket C ×3/×5/×9) | **held until the set has arrived** | 3 / 5 / 9 |
-   | Single exposure bracket (Bracket S) | press + release | 1 per press, as on the camera |
-   | Continuous (burst) | held while you hold SCAI's shutter | while held |
-   | Values SCAI does not know | press + release | 1 (never guessed) |
+   | Single exposure bracket (Bracket S) | held until the camera has focused, at most 2 s | 1 per press, as on the camera |
+   | Continuous (burst) | held while you hold SCAI's shutter; one tap: until the camera has focused, at most 1 s | while held |
+   | Values SCAI does not know | held until the camera has focused, at most 1 s | 1 (never guessed) |
+
+   The hold ends as soon as the camera reports focus (0xD213, as libgphoto2 does), reports that it found none, or a photo
+   arrives. In manual focus it lasts 60 ms. A camera set to focus priority takes no photo when the button comes up earlier.
+   If the camera found no focus and no photo arrives, SCAI says so after about five seconds. When the connection is closed
+   while a button is held, SCAI lets go of it first.
 
    For a continuous bracket, SCAI releases the shutter once at least *N* images are in the
    camera's buffer and no new image has arrived for `max(1.5 s, 2 × exposure + 1 s)`. The
    exposure time comes from the camera's shutter-speed value, and the quiet period covers RAW+JPEG
    pairs. The camera stops on its own after the set, so holding slightly longer does no harm.
+   When the camera keeps its photos on the card only, nothing arrives: SCAI does not wait, and says once per connection where
+   to change it.
 2. **Transfer.** Each image waits in the camera buffer (ObjectInMemory 0xD215) and is read from
    handle 0xFFFFC001.
    - It streams straight into its final destination (Gallery, SCAI library, or a chosen folder).

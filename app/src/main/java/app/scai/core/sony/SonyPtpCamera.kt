@@ -42,6 +42,7 @@ import app.scai.core.ptp.StreamSink
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
@@ -57,6 +58,7 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlin.coroutines.coroutineContext
 
@@ -64,7 +66,7 @@ import kotlin.coroutines.coroutineContext
  * Sony "PC Remote" control over PTP (USB) or PTP/IP (Wi-Fi).
  *
  * Capture pipeline (the critical path for direct photo saving):
- *  1. Half-press (AF) and full-press the shutter through SetControlDeviceB.
+ *  1. Half-press (AF) and full-press the shutter through SetControlDeviceB, held until the camera has focused.
  *  2. Wait for ObjectInMemory (0xD215) > 0x8000 or a Sony ObjectAdded event.
  *  3. GetObjectInfo/GetObject on the in-memory handle 0xFFFFC001, streaming the original file to
  *     the [CaptureReceiver], which verifies size and publishes it to Android storage.
@@ -131,6 +133,8 @@ class SonyPtpCamera(
     private var jobs = mutableListOf<Job>()
     @Volatile private var closed = false
     @Volatile private var captureInProgress = false
+    /** Shutter and AF buttons SCAI holds down on the camera right now. */
+    private val buttonsDown = java.util.concurrent.ConcurrentHashMap.newKeySet<Int>()
 
     suspend fun start() {
         val info = session.open()
@@ -186,8 +190,9 @@ class SonyPtpCamera(
     /** Saving settings already handled. Each is sent once, as soon as the camera allows it: what is chosen on the camera later stays. */
     private val savingDone = java.util.Collections.synchronizedSet(HashSet<Int>())
     @Volatile private var smallCopyTold = false
+    @Volatile private var cardOnlyTold = false
 
-    override fun savingChanged() { savingDone.clear(); smallCopyTold = false; requestRefresh(urgent = true) }
+    override fun savingChanged() { savingDone.clear(); smallCopyTold = false; cardOnlyTold = false; requestRefresh(urgent = true) }
 
     /**
      * Makes the camera send the files the user chose in SCAI ([SonySaving]). A setting can be locked at first, as the still
@@ -252,14 +257,17 @@ class SonyPtpCamera(
         if (vendor !== SonyVendorInfo.EMPTY || reportedTable.isNotEmpty()) updateCapabilities()
 
         val battery = descs[SonyCode.BatteryLevel]?.current?.asLong?.toInt()?.toByte()?.toInt()
-        val focus = when (descs[SonyCode.FocusFound]?.current?.asLong) {
-            2L, 6L -> FocusState.FOCUSED          // libgphoto2: focus locked / tracking focused
-            3L, 7L -> FocusState.FAILED           // no focus / tracking no focus (low contrast)
-            5L -> FocusState.FOCUSING             // tracking acquire
-            else -> _status.value.focus.takeIf { it == FocusState.FOCUSING } ?: FocusState.IDLE
-        }
+        val focus = focusReported() ?: _status.value.focus.takeIf { it == FocusState.FOCUSING } ?: FocusState.IDLE
         _status.update { it.copy(batteryPercent = battery?.takeIf { b -> b in 0..100 }, focus = focus) }
         updateMovieState()
+    }
+
+    /** What the camera itself says about focus (0xD213); null when it says nothing. */
+    private fun focusReported(): FocusState? = when (descs[SonyCode.FocusFound]?.current?.asLong) {
+        2L, 6L -> FocusState.FOCUSED          // libgphoto2: focus locked / tracking focused
+        3L, 7L -> FocusState.FAILED           // no focus / tracking no focus (low contrast)
+        5L -> FocusState.FOCUSING             // tracking acquire
+        else -> null
     }
 
     /** Recording state from the camera's own property (0xD21D), interpreted by [MovieStateTracker]. */
@@ -394,9 +402,12 @@ class SonyPtpCamera(
         } finally { settingsInFlight.decrementAndGet() }
     }
 
-    private fun PtpSession.button(code: Int, value: Int) {
-        val r = tx(PtpOp.SonySetControlDeviceB, code.toLong(), dataOut = PtpWriter().u16(value).toByteArray())
+    private fun PtpSession.button(code: Int, value: Int, timeoutMs: Int = 10_000) {
+        val held = code == SonyCode.ShutterButton || code == SonyCode.AutoFocusButton
+        if (held && value == 2) buttonsDown += code
+        val r = tx(PtpOp.SonySetControlDeviceB, code.toLong(), dataOut = PtpWriter().u16(value).toByteArray(), timeoutMs = timeoutMs)
         if (!r.ok) throw PtpException("The camera refused the request (${PtpRc.name(r.code)}).", r.code)
+        if (held && value == 1) buttonsDown -= code
     }
 
     /**
@@ -436,30 +447,68 @@ class SonyPtpCamera(
         requestRefresh(urgent = true)
     }
 
-    /** Best-effort release of shutter and AF, so a failed command never leaves the shutter pressed. */
-    private suspend fun releaseButtons() {
+    /** Best-effort release of shutter and AF, so a failed or cancelled command never leaves the shutter pressed. */
+    private suspend fun releaseButtons(timeoutMs: Int = 10_000) = withContext(NonCancellable) {
         runCatching {
             session.exclusive {
-                runCatching { button(SonyCode.ShutterButton, 1) }
-                runCatching { button(SonyCode.AutoFocusButton, 1) }
+                runCatching { button(SonyCode.ShutterButton, 1, timeoutMs) }
+                runCatching { button(SonyCode.AutoFocusButton, 1, timeoutMs) }
             }
         }.onFailure { ScaiLog.w(TAG, "Could not release the shutter buttons", it) }
+        Unit
     }
+
+    /**
+     * Keeps the shutter pressed until the camera has focused, as a finger does: with focus priority a camera takes no photo
+     * when the button comes up earlier. libgphoto2 waits for the same sign (0xD213). A photo that arrives ends the wait too,
+     * for cameras that report nothing; [waiting] photos were already in the camera's buffer before the press.
+     * Returns false when the camera found no focus.
+     */
+    private suspend fun holdUntilFocused(plan: DrivePlan, waiting: Int): Boolean {
+        val pressed = System.nanoTime()
+        // While the camera shoots continuously, or in a way SCAI does not know, every moment longer can mean another photo.
+        val longestMs = if (plan.kind == DrivePlan.Kind.CONTINUOUS || plan.kind == DrivePlan.Kind.UNKNOWN) FOCUS_HOLD_SHORT_MS else FOCUS_HOLD_MS
+        var before = waiting
+        delay(SHUTTER_HOLD_MS)
+        while (descs[SonyCode.FocusMode]?.current?.asLong != MANUAL_FOCUS) {
+            val inBuffer = pendingObjects()
+            if (inBuffer > before) return true
+            before = inBuffer
+            val focus = focusReported()
+            if (focus != null) _status.update { it.copy(focus = focus) }
+            if (focus == FocusState.FOCUSED) return true
+            val heldMs = (System.nanoTime() - pressed) / 1_000_000L
+            // "No focus" right after the press can still be the answer to an earlier try; while tracking, the camera goes on looking.
+            val gaveUp = descs[SonyCode.FocusFound]?.current?.asLong == NO_FOCUS && heldMs >= FOCUS_FAILED_AFTER_MS
+            if (gaveUp || heldMs >= longestMs) return focus != FocusState.FAILED
+            objectSignalOrDelay(40)
+        }
+        return true
+    }
+
+    /** The camera keeps its photos on the memory card: none arrives here. */
+    private fun cardOnly() = descs[SonyCode.StillImageSaveDestination]?.current?.asLong == SonySaving.CARD_ONLY
 
     /** What one press does in the camera's current drive mode (only the camera's own value is used). */
     internal fun drivePlan(): DrivePlan = SonyDrive.plan(descs[SonyCode.DriveMode]?.current?.asLong)
 
-    private fun quietMs(): Long = SonyDrive.quietMs(SonyDrive.exposureMs(descs[SonyCode.ShutterSpeed]?.current?.asLong))
+    private fun exposureMs(): Long? = SonyDrive.exposureMs(descs[SonyCode.ShutterSpeed]?.current?.asLong)
+    private fun quietMs(): Long = SonyDrive.quietMs(exposureMs())
 
     override suspend fun capture() {
         captureInProgress = true
         try {
             val plan = drivePlan()
+            val waiting = objectsInMemory()
+            var focused = true
             try {
                 session.exclusive {
                     button(SonyCode.AutoFocusButton, 2)
                     button(SonyCode.ShutterButton, 2)
-                    if (!plan.holdShutter) {
+                }
+                if (!plan.holdShutter) {
+                    focused = holdUntilFocused(plan, waiting)
+                    session.exclusive {
                         button(SonyCode.ShutterButton, 1)
                         button(SonyCode.AutoFocusButton, 1)
                     }
@@ -469,8 +518,15 @@ class SonyPtpCamera(
             }
             _events.tryEmit(SessionEvent.ShutterReleased)
             if (plan.holdShutter) holdUntilSetComplete(plan.frames)
+            if (cardOnly()) {
+                if (focused && !cardOnlyTold) { cardOnlyTold = true; _events.tryEmit(SessionEvent.Message(CARD_ONLY)) }
+                return
+            }
             // Long exposures can take a while; wait for the first object then drain everything.
-            val first = withTimeoutOrNull(CAPTURE_TIMEOUT_MS) {
+            // Without focus the camera may have taken none (its focus priority decides), so the answer comes sooner.
+            val timer = plan.kind == DrivePlan.Kind.SELF_TIMER || plan.kind == DrivePlan.Kind.SELF_TIMER_MULTI
+            val waitMs = if (focused || timer) CAPTURE_TIMEOUT_MS else minOf(CAPTURE_TIMEOUT_MS, 2 * (exposureMs() ?: 0L) + NO_FOCUS_WAIT_MS)
+            val first = withTimeoutOrNull(waitMs) {
                 while (isActive) {
                     if (pendingObjects() > 0) return@withTimeoutOrNull true
                     objectSignalOrDelay(120)
@@ -478,7 +534,8 @@ class SonyPtpCamera(
                 false
             } ?: false
             if (!first) {
-                _events.tryEmit(SessionEvent.Message("No photo arrived from the camera. In Settings, check where the camera saves files, then check the memory card."))
+                _events.tryEmit(SessionEvent.Message(if (focused) "No photo arrived from the camera. In Settings, check where the camera saves files, then check the memory card."
+                    else "The camera could not focus and sent no photo. Choose another focus point, or set the focus mode to MF."))
             }
             // Multi-frame drive modes (multi self-timer, WB/DRO bracket) deliver several images.
             drain(TransferOrigin.REMOTE_CAPTURE, expectFrames = plan.frames, quietMs = if (plan.frames > 1) quietMs() else 250)
@@ -496,6 +553,8 @@ class SonyPtpCamera(
     private suspend fun holdUntilSetComplete(frames: Int) {
         try {
             val quiet = quietMs()
+            // Photos that stay on the card do not arrive here, so the set gets the time it is likely to need.
+            if (cardOnly()) { delay((frames * ((exposureMs() ?: 0L) + 500L) + quiet).coerceAtMost(BRACKET_HOLD_MAX_MS)); return }
             val t0 = System.currentTimeMillis()
             var last = 0; var lastChange = t0
             while (System.currentTimeMillis() - t0 < BRACKET_HOLD_MAX_MS) {
@@ -554,6 +613,11 @@ class SonyPtpCamera(
     private suspend fun pendingObjects(): Int {
         val data = session.exclusive { txData(PtpOp.SonyGetAllDevicePropData, timeoutMs = 5000) }
         descs = SonyPropParser.parseAll(data, preferTwoLists = protocolVersion >= 300)
+        return objectsInMemory()
+    }
+
+    /** Photos waiting in the camera's transfer buffer, as of the last read. */
+    private fun objectsInMemory(): Int {
         val v = descs[SonyCode.ObjectInMemory]?.current?.asLong ?: 0L
         return if (v > 0x8000L) (v - 0x8000L).toInt() else 0
     }
@@ -646,12 +710,16 @@ class SonyPtpCamera(
             button(SonyCode.AutoFocusButton, 2)
         }
         _status.update { it.copy(focus = FocusState.FOCUSING) }
-        withTimeoutOrNull(1500) {
-            while (true) {
-                refreshProperties()
-                if (_status.value.focus == FocusState.FOCUSED || _status.value.focus == FocusState.FAILED) break
-                delay(120)
+        try {
+            withTimeoutOrNull(1500) {
+                while (true) {
+                    refreshProperties()
+                    if (_status.value.focus == FocusState.FOCUSED || _status.value.focus == FocusState.FAILED) break
+                    delay(120)
+                }
             }
+        } catch (e: Exception) {
+            releaseButtons(); throw e
         }
         session.exclusive { button(SonyCode.AutoFocusButton, 1) }
     }
@@ -880,6 +948,8 @@ class SonyPtpCamera(
     override suspend fun close() {
         closed = true
         jobs.forEach { it.cancel() }
+        // Never leave the camera with its shutter pressed, for example when the user disconnects during a burst.
+        if (buttonsDown.isNotEmpty() && session.transport.isOpen) releaseButtons(timeoutMs = 1000)
         session.close()
     }
 
@@ -942,9 +1012,17 @@ class SonyPtpCamera(
         /** Minimum gap between event-driven property refreshes while live view runs. [EST] */
         const val LIVE_MIN_REFRESH_GAP_MS = 300L
         private const val CAPTURE_TIMEOUT_MS = 35_000L
+        private const val SHUTTER_HOLD_MS = 60L
+        private const val FOCUS_HOLD_MS = 2_000L
+        private const val FOCUS_HOLD_SHORT_MS = 1_000L
+        private const val FOCUS_FAILED_AFTER_MS = 250L
+        private const val NO_FOCUS_WAIT_MS = 5_000L
+        private const val MANUAL_FOCUS = 1L
+        private const val NO_FOCUS = 3L
         private const val BRACKET_HOLD_MAX_MS = 90_000L
         private const val MAX_DRAIN_OBJECTS = 256
         private const val DRAIN_FAILURES_BEFORE_BACKOFF = 3
+        const val CARD_ONLY = "Photos stay on the camera's memory card. To receive them on the phone, set Still image save destination to Phone + camera card."
         const val ORIGINALS_NOW = "The camera was set to send small 2M copies. It now sends the original files, as you chose in SCAI's settings."
         const val TYPES_NOW = "The camera now sends the file types you chose in SCAI's settings."
         const val SMALL_COPIES = "The camera sends small 2M copies. To get the originals, open MENU → Network → Cnct./Remote Sht. → Remote Shoot Setting on the camera and set Save Image Size to Original."

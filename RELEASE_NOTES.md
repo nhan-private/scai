@@ -51,7 +51,10 @@ A photo that arrives in the first moment after opening SCAI is no longer at risk
 a fault on Android 10 and 11 (the page behind showed through while a video played) and AVCHD videos that were
 stretched. The position is kept when you leave SCAI for a moment.
 
-**Shooting.** A burst and autofocus now always stop when you let go, even if you turn the phone meanwhile. A long press
+**Shooting.** SCAI now keeps the camera's shutter pressed until the camera has focused, as a finger does. Before, it let go at
+once, and a camera set to focus priority may then take no photo. If the camera finds no focus, SCAI says so. With *Camera card
+only*, SCAI no longer waits 35 seconds for a photo that cannot arrive.
+A burst and autofocus now always stop when you let go, even if you turn the phone or disconnect meanwhile. A long press
 takes a photo when the camera has no burst, and starts or stops recording on the record button; before, it did nothing.
 
 **Diagnostic report.** It is now sent as a text file, because after a long session it can be too long to share as text.

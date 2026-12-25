@@ -1215,6 +1215,10 @@ internal object Vi {
         "Small copy: the camera did not send the original." to "Bản nhỏ: máy ảnh không gửi tệp gốc.",
         "The camera was set to send small 2M copies. It now sends the original files, as you chose in SCAI's settings." to
             "Máy ảnh đang để gửi bản nhỏ 2M. Từ giờ máy gửi tệp gốc, đúng như bạn chọn trong Cài đặt của SCAI.",
+        "The camera could not focus and sent no photo. Choose another focus point, or set the focus mode to MF." to
+            "Máy ảnh chưa lấy được nét nên không gửi ảnh nào. Chọn điểm lấy nét khác, hoặc chuyển chế độ lấy nét sang MF.",
+        "Photos stay on the camera's memory card. To receive them on the phone, set Still image save destination to Phone + camera card." to
+            "Ảnh chỉ nằm trên thẻ nhớ của máy ảnh. Để nhận ảnh về điện thoại, đổi Nơi máy ảnh lưu ảnh thành Điện thoại và thẻ nhớ.",
         "The camera now sends the file types you chose in SCAI's settings." to
             "Từ giờ máy ảnh gửi đúng loại tệp bạn chọn trong Cài đặt của SCAI.",
         "The camera sends small 2M copies. To get the originals, open MENU → Network → Cnct./Remote Sht. → Remote Shoot Setting on the camera and set Save Image Size to Original." to

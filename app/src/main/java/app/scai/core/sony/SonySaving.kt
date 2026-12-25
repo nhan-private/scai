@@ -20,6 +20,7 @@ data class WantedFiles(
  */
 internal object SonySaving {
     const val PHONE_AND_CARD = 0x0011L
+    const val CARD_ONLY = 0x0010L
 
     /** In this order: the destination decides whether the camera lets the other two be set. */
     val codes = listOf(SonyCode.StillImageSaveDestination, SonyCode.PcSaveImageSize, SonyCode.PcSaveImageFormat)

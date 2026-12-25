@@ -142,6 +142,13 @@ class SimulatedSonyCamera(
     val failGetObject = java.util.concurrent.atomic.AtomicInteger(0)
     val getObjectCalls = java.util.concurrent.atomic.AtomicInteger(0)
     @Volatile var shutterHeld = false
+    @Volatile private var pressNo = 0
+    @Volatile private var pressedAtNs = 0L
+    /** How long the shutter was held at each press. */
+    val shutterHeldMs = CopyOnWriteArrayList<Long>()
+    /** Time the autofocus needs once the shutter is pressed, for a camera set to focus priority; null = always in focus. */
+    @Volatile private var focusMs: Long? = null
+    @Volatile private var focusFails = false
     /** Interval between frames of a multi-frame drive mode (camera writing its buffer). */
     @Volatile var frameIntervalMs = 300L
     private fun drive() = SonyDrive.plan(props.firstOrNull { it.code == SonyCode.DriveMode }?.current)
@@ -382,30 +389,47 @@ class SimulatedSonyCamera(
     }
 
     /**
-     * Shutter semantics as documented for Sony bodies: a single frame on release; a continuous
-     * exposure bracket shoots its set only while the shutter is held and stops after the set;
-     * WB/DRO brackets and multi self-timers record several images for one press (written to the
-     * buffer one after another). Images reach the PC buffer only if the save destination includes it.
+     * Shutter semantics as documented for Sony bodies: the photo is taken once the camera has focused, while the button is
+     * down; a button that comes up earlier takes none (focus priority). A continuous exposure bracket shoots its set only
+     * while the shutter is held and stops after the set; WB/DRO brackets and multi self-timers record several images for one
+     * press (written to the buffer one after another). Images reach the PC buffer only if the save destination includes it.
      */
     private fun shutter(down: Boolean) {
-        val plan = drive()
-        if (down) {
-            shutterHeld = true
-            if (plan.holdShutter) thread(isDaemon = true) {
-                var n = 0
-                while (shutterHeld && n < plan.frames) { Thread.sleep(frameIntervalMs); if (!shutterHeld) break; shoot(); n++ }
-            }
-            // Continuous drive: frames while the shutter is held.
-            if (plan.kind == DrivePlan.Kind.CONTINUOUS) thread(isDaemon = true) {
-                while (shutterHeld) { shoot(); Thread.sleep(frameIntervalMs) }
-            }
+        if (!down) {
+            if (shutterHeld) shutterHeldMs += (System.nanoTime() - pressedAtNs) / 1_000_000L
+            shutterHeld = false
+            indicateFocus(1)
             return
         }
-        val wasHeld = shutterHeld
-        shutterHeld = false
-        if (!wasHeld || plan.holdShutter || plan.kind == DrivePlan.Kind.CONTINUOUS) return
-        if (plan.frames <= 1) shoot()
-        else thread(isDaemon = true) { repeat(plan.frames) { i -> if (i > 0) Thread.sleep(frameIntervalMs); shoot() } }
+        val plan = drive()
+        val press = ++pressNo
+        pressedAtNs = System.nanoTime(); shutterHeld = true
+        fun held() = shutterHeld && pressNo == press
+        if (focusMs == null && plan.frames <= 1 && plan.kind != DrivePlan.Kind.CONTINUOUS) { shoot(); return }
+        thread(isDaemon = true) {
+            if (!focused(::held)) return@thread
+            when {
+                plan.holdShutter -> { var n = 0; while (held() && n < plan.frames) { Thread.sleep(frameIntervalMs); if (!held()) break; shoot(); n++ } }
+                plan.kind == DrivePlan.Kind.CONTINUOUS -> while (held()) { shoot(); Thread.sleep(frameIntervalMs) }
+                else -> repeat(plan.frames) { i -> if (i > 0) Thread.sleep(frameIntervalMs); shoot() }
+            }
+        }
+    }
+
+    private fun focused(held: () -> Boolean): Boolean {
+        val end = System.nanoTime() + (focusMs ?: return true) * 1_000_000L
+        if (props.firstOrNull { it.code == SonyCode.FocusMode }?.current == 1L) return true // MF
+        while (System.nanoTime() < end) { if (!held()) return false; Thread.sleep(5) }
+        indicateFocus(if (focusFails) 3 else 2)
+        return !focusFails
+    }
+
+    private fun indicateFocus(v: Long) { props.firstOrNull { it.code == SonyCode.FocusFound }?.current = v }
+
+    /** An autofocus that needs [ms], or finds nothing in that time ([fails]). The camera shows its state in 0xD213 unless [silent]. */
+    fun addAutofocus(ms: Long, fails: Boolean = false, silent: Boolean = false) {
+        focusMs = ms; focusFails = fails
+        if (!silent) props += SimProp(SonyCode.FocusFound, PtpType.UINT8, 1, writable = false)
     }
 
     /** The shutter button on the camera body (not through SCAI). */
