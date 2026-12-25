@@ -10,7 +10,7 @@
 
 | Area | Result |
 |---|---|
-| Unit, integration and UI tests | 630 run: 627 pass, 3 skipped on purpose (a tool, a timing helper and one test that cannot end on this computer), 0 fail |
+| Unit, integration and UI tests | 642 run: 639 pass, 3 skipped on purpose (a tool, a timing helper and one test that cannot end on this computer), 0 fail |
 | Android lint | 0 errors, 44 warnings |
 | Release file | signed with the same key as 0.6.x, `apksigner` and `zipalign` pass |
 | Opens on Android 10, 12, 13, 14, 15, 16 (emulators) | @LAUNCH@ |
