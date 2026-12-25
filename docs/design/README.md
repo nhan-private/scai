@@ -57,9 +57,10 @@ transparency* slider lead to opaque surfaces step by step.
 - Content fades out under the status bar and behind the lower half of the tab bar, so it never runs into the
   clock or the phone's navigation buttons.
 - Rows that scroll sideways fade at the end where more is hidden.
-- Held sideways, the tab bar becomes a rail at the side.
+- Held sideways, and in windows lower than 480 dp (split screen), the tab bar becomes a rail at the side.
 - Monitor: the picture comes first. Upright, the tools panel leaves at least half of the picture visible. In low
-  windows a panel takes the place of the camera strip or the scopes, never of the tool and shutter buttons.
+  windows a panel takes the place of the camera strip or the scopes, never of the tool and shutter buttons. In split
+  screen the scopes shrink and lie over a corner of the picture instead of squeezing it.
 
 ## Accessibility
 

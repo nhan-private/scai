@@ -38,6 +38,7 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.calculateEndPadding
 import androidx.compose.foundation.layout.calculateStartPadding
+import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -49,6 +50,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
+import androidx.compose.foundation.layout.systemBars
+import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
@@ -148,6 +151,8 @@ enum class Tab(val label: String, val icon: Glyph) {
 private val BAR_HEIGHT = 66.dp
 private val RAIL_WIDTH = 60.dp
 private val BAR_MARGIN = 12.dp
+/** Windows lower than this (dp) get the tab bar at the side. Phones held upright are at least 480 dp high. */
+private const val LOW_WINDOW = 480
 
 @Composable
 fun ScaiRoot(graph: AppGraph, onLanguageChanged: () -> Unit) {
@@ -183,7 +188,8 @@ private fun ScaiContent(vm: AppViewModel, dark: Boolean, onLanguageChanged: () -
     SystemBarIcons(light = darkPage)
     val palette = if (darkPage) DarkPalette else LocalScaiPalette.current
 
-    val rail = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
+    // Also in low windows such as split screen, where a bar at the bottom would cover what little there is.
+    val rail = LocalConfiguration.current.let { it.orientation == Configuration.ORIENTATION_LANDSCAPE || it.screenHeightDp < LOW_WINDOW }
     val nav = WindowInsets.navigationBars.asPaddingValues()
     val safe = WindowInsets.safeDrawing.asPaddingValues(); val direction = LocalLayoutDirection.current
     val bars = when {
@@ -277,7 +283,7 @@ private suspend fun android.app.Activity.picture(): ImageBitmap? = suspendCancel
 // ------------------------------------------------------------------------------------------------ navigation
 
 /**
- * Floating glass bar (a rail in landscape). The lens glides to the chosen tab and stretches with its speed.
+ * Floating glass bar (a rail at the side in landscape and in low windows). The lens glides to the chosen tab and stretches with its speed.
  * Over live view there is no [blur]: it would cost a GPU pass for every camera frame.
  */
 @Composable
@@ -291,7 +297,8 @@ private fun TabBar(selected: Tab, link: LinkState, vertical: Boolean, blur: Bool
         if (reduce) pos.snapTo(index.toFloat()) else pos.animateTo(index.toFloat(), spring(Tokens.springLens.damping, Tokens.springLens.stiffness))
     }
     val lens = remember(p) { SurfaceLook.lens(p) }
-    val place = if (vertical) Modifier.windowInsetsPadding(WindowInsets.safeDrawing).padding(start = 8.dp, top = 8.dp, bottom = 8.dp).width(RAIL_WIDTH).heightIn(max = 420.dp).fillMaxHeight()
+    // The keyboard may cover the rail; it must not squeeze it.
+    val place = if (vertical) Modifier.windowInsetsPadding(WindowInsets.systemBars.union(WindowInsets.displayCutout)).padding(start = 8.dp, top = 8.dp, bottom = 8.dp).width(RAIL_WIDTH).heightIn(max = 420.dp).fillMaxHeight()
     else Modifier.windowInsetsPadding(WindowInsets.navigationBars).padding(horizontal = BAR_MARGIN).padding(bottom = BAR_MARGIN).widthIn(max = 560.dp).fillMaxWidth().height(BAR_HEIGHT)
     GlassSurface(place, radius = if (vertical) 30.dp else 33.dp, kind = GlassKind.Bar, blur = blur) {
         BoxWithConstraints(Modifier.fillMaxSize().padding(5.dp)) {

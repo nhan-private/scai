@@ -137,6 +137,19 @@ class MonitorWithCameraTest {
         assertTrue("the strip stays whole", bounds("ISO: 800").height >= 45 * compose.activity.resources.displayMetrics.density)
     }
 
+    /** Upper half of a phone held upright, next to another app. */
+    @Test @Config(qualifiers = "w411dp-h412dp-port-xxhdpi")
+    fun panelsFitInSplitScreen() {
+        attach(); shot("split_monitor_camera")
+        val before = bounds("Shutter button")
+        compose.onAllNodes(hasContentDescription("Monitoring tools")).onFirst().performClick(); settle(); page("Exposure")
+        shot("tools_panel_split")
+        org.junit.Assert.assertEquals(before.size, bounds("Shutter button").size)
+        compose.onAllNodes(hasContentDescription("Monitoring tools")).onFirst().performClick(); settle()
+        cell("ISO: ").performClick(); settle(); shot("iso_panel_split")
+        org.junit.Assert.assertEquals(before.size, bounds("Shutter button").size)
+    }
+
     @Test @Config(qualifiers = "w360dp-h640dp-xhdpi")
     fun panelsFitOnASmallPhone() {
         attach()

@@ -201,6 +201,11 @@ fun MonitorScreen(vm: AppViewModel, immersive: Boolean, onImmersive: (Boolean) -
     var controlsTop by remember { mutableFloatStateOf(0f) }
     val frameAspect by remember(m.anamorphic, m.extraRotation) { derivedStateOf { frameState.value?.let { LiveViewGeometry.displayAspect(it.sourceWidth, it.sourceHeight, m.anamorphic, m.extraRotation) } } }
     val density = LocalDensity.current
+    val windowHeight = with(density) { window.height.toDp() }
+    /** Upright but low, such as half a phone in split screen: the scopes lie over the picture, as they do sideways, instead of squeezing it. */
+    val squat = portrait && windowHeight < 480.dp
+    /** Room for the tab bar when it stands at the side of an upright window. */
+    val side = if (portrait && bars.calculateStartPadding(dir) > 0.dp) start - 6.dp else 0.dp
     val viewport = when {
         // Landscape: beside the tab rail and the shutter, so neither covers the picture. Full screen uses everything.
         !portrait -> if (immersive || m.previewLayout == PreviewLayout.Fill) PaddingValues(0.dp) else PaddingValues(start = start - 6.dp, end = if (hasCapture) end + CAPTURE_COLUMN - 12.dp else 0.dp)
@@ -214,17 +219,17 @@ fun MonitorScreen(vm: AppViewModel, immersive: Boolean, onImmersive: (Boolean) -
             val aspect = frameAspect
             if (aspect != null && m.previewLayout == PreviewLayout.Fit && hostWidth > 0f) {
                 val room = hostBottom - hostTop - above - below
-                val imageH = hostWidth / aspect
+                val imageH = (hostWidth - side.toPx()) / aspect
                 if (imageH < room) below += room - imageH
             }
-            PaddingValues(top = above.toDp(), bottom = below.toDp())
+            PaddingValues(start = side, top = above.toDp(), bottom = below.toDp())
         }
     }
     // Low windows have no room for a panel and every control at once: what the open panel does not need makes way.
-    val low = with(density) { window.height.toDp() } < (if (portrait) 680.dp else 480.dp) * density.fontScale.coerceAtLeast(1f)
+    val low = windowHeight < (if (portrait) 680.dp else 480.dp) * density.fontScale.coerceAtLeast(1f)
     /** Tallest tools panel: upright it leaves the top half of the picture in view, because the tools change what is seen there. */
     val toolsRoom = if (!portrait || controlsTop <= 0f) 440.dp else with(density) {
-        val picture = frameAspect?.takeIf { m.previewLayout == PreviewLayout.Fit }?.let { hostWidth / it } ?: 0f
+        val picture = frameAspect?.takeIf { m.previewLayout == PreviewLayout.Fit }?.let { (hostWidth - side.toPx()) / it } ?: 0f
         (controlsTop - topBarBottom - 16.dp.toPx() - picture / 2).toDp().coerceIn(240.dp * density.fontScale.coerceIn(1f, 1.4f), 440.dp)
     }
     fun closePanels(): Boolean { val any = toolsOpen || adjusting != null; toolsOpen = false; adjusting = null; return any }
@@ -302,9 +307,11 @@ fun MonitorScreen(vm: AppViewModel, immersive: Boolean, onImmersive: (Boolean) -
                         }
                     }
                 }
+                val scopesBelow = (m.scopePosition == ScopePosition.BottomStart || m.scopePosition == ScopePosition.BottomEnd) &&
+                    (scopesFit || (!portrait && !toolsOpen && adjust?.setting?.kind == ControlKind.SCALE && density.fontScale < 1.2f))
+                if (scopesBelow && squat) Box(Modifier.padding(bottom = 14.dp)) { ScopesDock(frameState, m, vm, scale = .62f) }
                 Column(Modifier.onGloballyPositioned { controlsTop = it.boundsInRoot().top }, verticalArrangement = Arrangement.spacedBy(9.dp)) {
-                    if ((m.scopePosition == ScopePosition.BottomStart || m.scopePosition == ScopePosition.BottomEnd) &&
-                        (scopesFit || (!portrait && !toolsOpen && adjust?.setting?.kind == ControlKind.SCALE && density.fontScale < 1.2f))) ScopesDock(frameState, m, vm)
+                    if (scopesBelow && !squat) ScopesDock(frameState, m, vm)
                     // ---- camera exposure / colour / focus strip
                     if (cameraControls && !(low && toolsOpen)) ExposureStrip(controls, pending, adjusting, status.focus, onOpen = { st -> toolsOpen = false; adjusting = if (adjusting == st) null else st },
                         layout = stripLayoutOf(settings.ui.stripLayout))

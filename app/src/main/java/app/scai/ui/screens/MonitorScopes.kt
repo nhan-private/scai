@@ -81,7 +81,7 @@ internal fun EvReadout(frameState: State<MonitorFrame?>) {
 }
 
 @Composable
-internal fun ScopesDock(frameState: State<MonitorFrame?>, m: MonitorSettings, vm: AppViewModel) {
+internal fun ScopesDock(frameState: State<MonitorFrame?>, m: MonitorSettings, vm: AppViewModel, scale: Float = 1f) {
     val audio by vm.graph.audio.levels.collectAsState()
     if (!(m.histogram || m.rgbHistogram || m.falseColor || m.waveform || m.vectorscope || m.hueSatPanel || m.exposureMeter || m.audioMeters)) return
     // Recompose when a new scope analysis arrives, not on every frame (frames reuse the newest scopes).
@@ -89,7 +89,7 @@ internal fun ScopesDock(frameState: State<MonitorFrame?>, m: MonitorSettings, vm
     val scopes = scopesState.value
     val end = m.scopePosition == ScopePosition.BottomEnd || m.scopePosition == ScopePosition.TopEnd
     val top = m.scopePosition == ScopePosition.TopStart || m.scopePosition == ScopePosition.TopEnd
-    val k = m.scopeSize.factor
+    val k = m.scopeSize.factor * scale
     Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).graphicsLayer { alpha = m.scopeOpacity },
         horizontalArrangement = Arrangement.spacedBy(8.dp, if (end) Alignment.End else Alignment.Start), verticalAlignment = if (top) Alignment.Top else Alignment.Bottom) {
         if (m.histogram && scopes?.hasLumaHistogram == true) ScopePanel(t("Histogram"), scale = k) { Histogram(scopes, rgb = false) }

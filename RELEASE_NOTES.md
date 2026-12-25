@@ -12,9 +12,17 @@ a glossary and an automatic check (`docs/localization/`). Error messages say wha
 **Monitor.**
 * The tools panel no longer hides the picture; held sideways, the scopes move beside it.
 * In low windows (small phones, split screen, large text) the tool strip and the shutter button keep their size.
+* Split screen: the tab bar moves to the side and the scopes lie over a corner of the picture, so the picture stays large.
 
 **Privacy.** A Wi-Fi search no longer asks for the location permission. Only Android 10 and 11 still ask, for
 Bluetooth, and SCAI now explains why first.
+
+**Library.** When you delete a photo that another app saved, Android asks you once more. If you say no, the photo now
+keeps its favourite mark and its albums. Files that could not be deleted are reported. Deleting or sharing thousands of
+files at once no longer fails.
+
+**Diagnostic report.** It is now sent as a text file, because after a long session it can be too long to share as text.
+New: *Save report*.
 
 **Accessibility.** Every control has a spoken name and at least 44 × 44 dp to touch; text contrast is at least
 4.5 : 1; text up to 200 %; focus from a keyboard is never hidden behind the tab bar; *Reduce motion* also follows

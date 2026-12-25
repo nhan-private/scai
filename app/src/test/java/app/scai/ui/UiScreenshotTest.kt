@@ -55,6 +55,10 @@ class UiScreenshotTest {
     @Test @Config(qualifiers = "w360dp-h640dp-xhdpi", fontScale = 1.6f)
     fun smallPhoneLargeText() = allTabs("large", "vi")
 
+    /** Upper half of a phone held upright, next to another app. */
+    @Test @Config(qualifiers = "w411dp-h412dp-port-xxhdpi")
+    fun splitScreen() = allTabs("split", "vi")
+
     @Test @Config(qualifiers = "w891dp-h411dp-land-xxhdpi")
     fun monitorAndCapturePhoneLandscape() {
         compose.tab("Monitor").performClick(); shot("land_monitor")
