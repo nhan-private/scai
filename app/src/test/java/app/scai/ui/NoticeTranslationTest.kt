@@ -38,9 +38,12 @@ class NoticeTranslationTest {
         "Tệp nhận về bị thiếu. Tệp gốc vẫn nằm trên thẻ nhớ. Chép lại ở Thư viện → Máy ảnh.",
         vi("${TransferManager.INCOMPLETE} The original is still on the memory card. Copy it from Library → Camera."))
 
-    @Test fun reconnectingExplainsWhatWasTried() = assertEquals(
-        "Mất liên lạc với máy ảnh. SCAI đã thử kết nối lại 6 lần. Kiểm tra máy ảnh rồi kết nối lại.",
-        vi("Lost contact with the camera. SCAI tried to reconnect 6 times. Check the camera and connect again."))
+    @Test fun reconnectingExplainsWhatWasTried() {
+        assertEquals("Mất liên lạc với máy ảnh. SCAI đã thử kết nối lại 6 lần. Kiểm tra máy ảnh rồi kết nối lại.",
+            vi("Lost contact with the camera. SCAI tried to reconnect 6 times. Check the camera and connect again."))
+        assertEquals("Mất liên lạc với máy ảnh. SCAI đã thử kết nối lại 6 lần và sẽ tiếp tục tìm máy ảnh khi bạn còn mở ứng dụng. Kiểm tra máy ảnh hoặc nhấn Thử lại.",
+            vi("Lost contact with the camera. SCAI tried to reconnect 6 times and keeps looking for the camera while it is open. Check the camera, or press Try again."))
+    }
 
     @Test fun cameraValuesInsideAMessage() {
         assertEquals("Máy ảnh vẫn giữ Đa điểm, chưa nhận Điểm (chuẩn).", vi("The camera kept Multi instead of Spot (standard)."))

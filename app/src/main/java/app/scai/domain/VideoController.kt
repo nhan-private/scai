@@ -82,7 +82,7 @@ class VideoController(
                 }
                 _state.value = prev.copy(phase = RecPhase.CONNECTION_LOST, confirmed = false,
                     issue = "Connection lost while recording. The camera usually keeps recording to its memory card; check it." +
-                        if (st.link is LinkState.Reconnecting) " Reconnecting…" else " Reconnect to continue.")
+                        if (st.link.recovering) " Reconnecting…" else " Reconnect to continue.")
             } else if (lost == null) _state.value = RecordingState()
             return
         }

@@ -184,7 +184,7 @@ private fun ScaiContent(vm: AppViewModel, dark: Boolean, onLanguageChanged: () -
     if (immersive && tab != Tab.MONITOR) immersive = false
     // Back first leaves full screen, then returns to the main page, and only from there leaves the app: a stray swipe
     // from the edge must not end the monitoring. Screens put their own steps before these, such as closing a panel.
-    val main = if (link is LinkState.Connected || link is LinkState.Reconnecting) Tab.MONITOR else Tab.CONNECT
+    val main = if (link is LinkState.Connected || link.recovering) Tab.MONITOR else Tab.CONNECT
     BackHandler(enabled = immersive || tab != main) { if (immersive) immersive = false else tab = main }
 
     // Asked once a camera is connected: only then is there something to tell, such as files being saved in the background.
@@ -340,7 +340,7 @@ private fun TabCell(tab: Tab, selected: Boolean, link: LinkState, small: Boolean
     val p = LocalScaiPalette.current
     val tap = haptic()
     val label = t(tab.label)
-    val linked = tab == Tab.CONNECT && (link is LinkState.Connected || link is LinkState.Reconnecting)
+    val linked = tab == Tab.CONNECT && (link is LinkState.Connected || link.recovering)
     val state = if (!linked) null else if (link is LinkState.Connected) t("Connected") else t("Reconnecting…")
     val src = remember { MutableInteractionSource() }
     Box(

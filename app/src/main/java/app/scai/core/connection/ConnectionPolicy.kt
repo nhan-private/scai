@@ -51,6 +51,10 @@ object ConnectionPolicy {
     /** Exponential backoff: 1, 2, 4, 8, 8, 8 s. */
     fun reconnectDelayMs(attempt: Int): Long = (1000L shl (attempt - 1).coerceIn(0, 3))
 
+    /** After the attempts, the address of a lost Wi-Fi camera is tried this often and this many times (about ten minutes) while SCAI is on the screen. */
+    const val LOOK_AGAIN_EVERY_MS = 10_000L
+    const val LOOK_AGAIN_TIMES = 60
+
     /** Whether a lost session should be reconnected automatically. */
     fun shouldReconnect(userDisconnected: Boolean, target: ConnectionTarget?, usbDevicePresent: Boolean): Boolean = when {
         userDisconnected || target == null -> false
@@ -74,6 +78,10 @@ object ConnectionPolicy {
             "Then open Cnct./Remote Sht. → Remote Shoot Function, turn on Remote Shooting and pair once."
 
     data class Diagnosis(val title: String, val message: String)
+
+    /** Without Wi-Fi every address fails: the camera's settings are not to blame. */
+    val NO_WIFI = Diagnosis("This phone is not on Wi-Fi",
+        "Join the camera's own Wi-Fi (its name starts with DIRECT-), or put the phone and the camera on the same network.")
 
     /** Turns a connection failure into a user-facing explanation with the camera setting to change. */
     fun diagnose(kind: ConnectionKind, t: Throwable): Diagnosis {

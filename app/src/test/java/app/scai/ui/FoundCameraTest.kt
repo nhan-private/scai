@@ -1,5 +1,6 @@
 package app.scai.ui
 
+import android.net.ConnectivityManager
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
@@ -10,13 +11,16 @@ import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextReplacement
 import app.scai.MainActivity
 import app.scai.ScaiApplication
+import app.scai.core.connection.LinkState
 import app.scai.core.remoteapi.DiscoveredCamera
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 
 private const val NOBODY = "127.0.0.3"
@@ -28,6 +32,9 @@ class FoundCameraTest {
     @get:Rule val compose = createAndroidComposeRule<MainActivity>()
 
     private fun settle() { compose.waitForIdle(); compose.mainClock.advanceTimeBy(1500); compose.waitForIdle() }
+
+    /** The emulated phone is on Wi-Fi unless told otherwise. */
+    private fun leaveWifi() = shadowOf(compose.activity.getSystemService(ConnectivityManager::class.java)).clearAllNetworks()
 
     /**
      * The reason stays under the address until the address is changed. As a message at the top of the screen it was gone
@@ -46,6 +53,34 @@ class FoundCameraTest {
         compose.onNode(reason).assertExists("the reason after half a minute")
         compose.onNode(hasSetTextAction() and hasText(NOBODY)).performTextReplacement("127.0.0.4"); settle()
         compose.onNode(reason).assertDoesNotExist()
+    }
+
+    /**
+     * Live View says why there is no camera and offers another try. It used to say "No camera connected", as if none had
+     * ever been chosen. Without Wi-Fi the phone is named as the reason, not the camera's settings.
+     */
+    @Test fun liveViewSaysWhyTheConnectionFailed() {
+        val graph = (compose.activity.application as ScaiApplication).graph
+        graph.settings.setLanguage("vi"); leaveWifi(); settle()
+        compose.tab("Monitor", "vi").performClick(); settle()
+        runBlocking { graph.connection.connectWifi(DiscoveredCamera(NOBODY, "Sony camera (PC Remote)", "", null, true, "ptpip://$NOBODY")) }
+        settle()
+        compose.onNode(hasText("Điện thoại chưa vào Wi-Fi")).assertExists("the reason")
+        compose.onNode(hasText("Đổi kết nối")).assertExists("the way to the connections")
+        compose.onNode(hasText("Thử lại")).performClick()
+        compose.waitUntil(10_000) { graph.connection.state.value is LinkState.Failed }; settle()
+        compose.onNode(hasText("Điện thoại chưa vào Wi-Fi")).assertExists("the reason after another try")
+    }
+
+    /** "Try again" with no camera to try again with goes to the search instead of doing nothing. */
+    @Test fun tryAgainWithoutACameraGoesToTheSearch() {
+        val graph = (compose.activity.application as ScaiApplication).graph
+        graph.settings.setLanguage("vi"); leaveWifi()
+        runBlocking { graph.connection.discoverWifi() }; settle()
+        compose.tab("Connect", "vi").performClick(); settle()
+        compose.onNode(hasText("Kết nối bằng địa chỉ IP")).assertDoesNotExist()
+        compose.onNode(hasText("Thử lại")).performClick(); settle()
+        compose.onNode(hasText("Kết nối bằng địa chỉ IP")).assertExists("the Wi-Fi page")
     }
 
     /**

@@ -18,7 +18,16 @@ a glossary and an automatic check (`docs/localization/`). Error messages say wha
 * A tap on the histogram, on a panel or on the tab bar no longer moves the camera's focus. A tap anywhere on the picture does.
 * Back first leaves full screen, then returns to the main page, and only then leaves SCAI.
 
-**Connecting by address.** If no camera answers, the reason now stays under the address until you change it.
+**Connecting over Wi-Fi.**
+* When the phone was off Wi-Fi and comes back, SCAI connects to the camera again at once. Before, it gave up after about
+  half a minute and stayed disconnected.
+* A camera that was switched off, for example to change its battery, is found again by itself while SCAI is open
+  (for about ten minutes; after that, *Try again*).
+* Live View now says why the connection ended and offers *Try again*. Without Wi-Fi the message names the phone, not the
+  camera's settings.
+* *Try again* did nothing when the cable was out or no camera had been chosen; it now goes to the search.
+* *Stop reconnecting* works at once, even in the middle of an attempt.
+* Connecting by address: if no camera answers, the reason stays under the address until you change it.
 
 **Privacy.** A Wi-Fi search no longer asks for the location permission. Only Android 10 and 11 still ask, for
 Bluetooth, and SCAI now explains why first. On Android 13 and later, the question about notifications comes once a

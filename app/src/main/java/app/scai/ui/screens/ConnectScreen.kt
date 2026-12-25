@@ -153,12 +153,15 @@ private fun LinkCard(vm: AppViewModel, link: LinkState, modifier: Modifier, onFi
             GlassButton(if (searching) t("Searching…") else t("Find camera"), onFind, Modifier.fillMaxWidth(), Glyph.Search, ButtonKind.Primary, enabled = !searching)
             GlassButton(t("How to set up the camera"), onGuide, Modifier.fillMaxWidth(), Glyph.Book, ButtonKind.Plain)
         }
-        is LinkState.Connecting -> HeroCard({ BusyPill(t("Connecting")) }, t("Connecting"), t("to the camera…"), t(link.step), modifier) {}
-        is LinkState.Reconnecting -> HeroCard({ BusyPill(t("Attempt %1\$d of %2\$d", link.attempt, ConnectionPolicy.MAX_RECONNECT_ATTEMPTS)) }, t("Connection lost,"), t("reconnecting…"), t(link.reason), modifier) {
-            GlassButton(t("Stop reconnecting"), disconnect, Modifier.fillMaxWidth(), Glyph.LinkOff, ButtonKind.Plain)
+        is LinkState.Connecting, is LinkState.Reconnecting -> {
+            // One card for all attempts to bring a camera back: it stays still while the waits and the attempts follow each other.
+            val text = if (link is LinkState.Connecting) link.step else (link as LinkState.Reconnecting).reason
+            if (link.recovering) HeroCard({ BusyPill(if (link is LinkState.Reconnecting) t("Attempt %1\$d of %2\$d", link.attempt, ConnectionPolicy.MAX_RECONNECT_ATTEMPTS) else t("Connecting")) }, t("Connection lost,"), t("reconnecting…"), t(text), modifier) {
+                GlassButton(t("Stop reconnecting"), disconnect, Modifier.fillMaxWidth(), Glyph.LinkOff, ButtonKind.Plain)
+            } else HeroCard({ BusyPill(t("Connecting")) }, t("Connecting"), t("to the camera…"), t(text), modifier) {}
         }
         is LinkState.Failed -> HeroCard({ StatusPill(t(link.title), ScaiColors.Bad, icon = Glyph.Alert) }, t("Not connected"), t("to the camera yet."), t(link.message), modifier) {
-            GlassButton(t("Try again"), { vm.graph.connection.retryLast() }, Modifier.fillMaxWidth(), Glyph.Refresh, ButtonKind.Primary)
+            GlassButton(t("Try again"), { if (!vm.graph.connection.retry(link)) onFind() }, Modifier.fillMaxWidth(), Glyph.Refresh, ButtonKind.Primary)
             GlassButton(t("How to set up the camera"), onGuide, Modifier.fillMaxWidth(), Glyph.Book, ButtonKind.Plain)
         }
         is LinkState.Connected -> {

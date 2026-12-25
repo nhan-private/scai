@@ -668,7 +668,7 @@ private fun MonitorEmpty(vm: AppViewModel, link: LinkState, live: LiveViewStatus
     GlassSurface(Modifier.widthIn(max = if (wide) 560.dp else 460.dp)) {
         Column(Modifier.verticalScroll(scroll)) {
             when {
-                link is LinkState.Reconnecting -> EmptyState(Glyph.Refresh, t("Reconnecting…"), t("Live View returns once the camera answers."), wide = wide)
+                link.recovering -> EmptyState(Glyph.Refresh, t("Reconnecting…"), t("Live View returns once the camera answers."), wide = wide)
                 connected && kind == ConnectionKind.USB_MTP -> EmptyState(Glyph.VideoOff, t("Live View needs another USB mode"),
                     t("On the camera, set the USB connection mode to PC Remote (Remote Shooting) or USB Streaming. In MTP mode you can still copy photos and movies in Library."), tone = Tone.Orange, wide = wide)
                 connected && live.phase == LiveViewPhase.FAILED -> EmptyState(Glyph.VideoOff, t("Live View stopped"), live.message?.let { t(it) } ?: t("Start it again, or reconnect the camera."), tone = Tone.Red, wide = wide) { restart() }
@@ -677,6 +677,11 @@ private fun MonitorEmpty(vm: AppViewModel, link: LinkState, live: LiveViewStatus
                 connected && live.phase != LiveViewPhase.UNSUPPORTED -> EmptyState(Glyph.Video, t("Waiting for the picture…"), t("The camera is starting Live View."), wide = wide)
                 connected -> EmptyState(Glyph.VideoOff, t("No Live View on this connection"), t("Connect over USB with PC Remote, or over Wi-Fi, to see the picture here."), tone = Tone.Orange, wide = wide) {
                     GlassButton(t("Change connection"), onConnect, icon = Glyph.Connect)
+                }
+                link is LinkState.Connecting -> EmptyState(Glyph.Refresh, t("Connecting…"), t(link.step), wide = wide)
+                link is LinkState.Failed -> EmptyState(Glyph.LinkOff, t(link.title), t(link.message), tone = Tone.Red, wide = wide) {
+                    GlassButton(t("Try again"), { if (!vm.graph.connection.retry(link)) onConnect() }, Modifier.fillMaxWidth(), icon = Glyph.Refresh, kind = ButtonKind.Primary)
+                    GlassButton(t("Change connection"), onConnect, Modifier.fillMaxWidth(), icon = Glyph.Connect, kind = ButtonKind.Plain)
                 }
                 else -> EmptyState(Glyph.Monitor, t("No camera connected"), t("Connect your camera over USB-C or Wi-Fi to see its picture here. USB Streaming and HDMI capture devices work too."), wide = wide) {
                     GlassButton(t("Connect a camera"), onConnect, Modifier.fillMaxWidth(), icon = Glyph.Connect, kind = ButtonKind.Primary)

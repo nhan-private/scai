@@ -68,10 +68,10 @@ class CameraSessionService : Service() {
                     return@collect
                 }
                 val busy = sum.active + sum.queued > 0
-                val title = when (state) {
-                    is LinkState.Connected -> getString(R.string.notif_connected, state.session.identity.displayName)
-                    is LinkState.Reconnecting -> getString(R.string.notif_reconnecting)
-                    is LinkState.Connecting -> getString(R.string.notif_connecting)
+                val title = when {
+                    state is LinkState.Connected -> getString(R.string.notif_connected, state.session.identity.displayName)
+                    state.recovering -> getString(R.string.notif_reconnecting)
+                    state is LinkState.Connecting -> getString(R.string.notif_connecting)
                     else -> getString(R.string.notif_saving)
                 }
                 val text = if (busy) getString(R.string.notif_transfers, sum.active + sum.queued, sum.savedThisSession)

@@ -183,6 +183,8 @@ class SimulatedSonyCamera(
 
     /** When set, the PTP/IP handshake is refused with this InitFail reason (e.g. authentication required). */
     @Volatile var rejectInitReason: Int? = null
+    /** Time before the first request is answered, as when the camera asks the person to confirm. */
+    @Volatile var answerDelayMs = 0L
     /** Number of completed PTP/IP handshakes (each reconnection adds one). */
     @Volatile var connections = 0
     private val live = CopyOnWriteArrayList<Socket>()
@@ -223,6 +225,7 @@ class SimulatedSonyCamera(
         val len = le32(cin); val type = le32(cin)
         check(type == 1) { "expected init command request" }
         cin.skipBytes(len - 8)
+        if (answerDelayMs > 0) Thread.sleep(answerDelayMs)
         rejectInitReason?.let { reason ->
             cout.write(ByteBuffer.allocate(12).order(ByteOrder.LITTLE_ENDIAN).putInt(12).putInt(5).putInt(reason).array()); cout.flush()
             return

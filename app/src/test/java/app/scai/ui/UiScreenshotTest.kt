@@ -5,8 +5,11 @@ import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import app.scai.MainActivity
 import app.scai.ScaiApplication
+import app.scai.core.camera.ConnectionKind
+import app.scai.core.connection.LinkState
 import app.scai.settings.ThemeMode
 import com.github.takahirom.roborazzi.captureRoboImage
+import kotlinx.coroutines.flow.MutableStateFlow
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -65,6 +68,26 @@ class UiScreenshotTest {
         compose.tab("Capture").performClick(); shot("land_capture")
         for (tab in listOf(Tab.CONTROL, Tab.LIBRARY, Tab.CONNECT, Tab.SETTINGS)) { compose.tab(tab.label).performClick(); shot("land_${tab.name.lowercase()}") }
     }
+
+    /** The connection ended for good: Live View and Connect give the reason and the next step. */
+    private fun lost(prefix: String) {
+        settings.setLanguage("vi")
+        val connection = (compose.activity.application as ScaiApplication).graph.connection
+        @Suppress("UNCHECKED_CAST")
+        val state = connection.javaClass.getDeclaredField("_state").apply { isAccessible = true }.get(connection) as MutableStateFlow<LinkState>
+        state.value = LinkState.Failed(ConnectionKind.WIFI_PTP_IP, "Connection lost",
+            "Lost contact with the camera. SCAI tried to reconnect 6 times and keeps looking for the camera while it is open. Check the camera, or press Try again.")
+        compose.tab("Monitor", "vi").performClick(); shot("${prefix}_monitor")
+        compose.tab("Connect", "vi").performClick(); shot("${prefix}_connect")
+    }
+
+    @Test fun connectionLost() = lost("lost")
+
+    @Test @Config(qualifiers = "w891dp-h411dp-land-xxhdpi")
+    fun connectionLostLandscape() = lost("lost_land")
+
+    @Test @Config(qualifiers = "w360dp-h640dp-xhdpi", fontScale = 2f)
+    fun connectionLostLargeText() = lost("lost_large")
 
     @Test @Config(qualifiers = "w1280dp-h800dp-land-xhdpi")
     fun tabletLandscapeControl() {

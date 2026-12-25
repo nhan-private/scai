@@ -50,6 +50,8 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -77,10 +79,14 @@ data class UsbCamera(
 
 sealed interface LinkState {
     data object Idle : LinkState
-    data class Connecting(val kind: ConnectionKind, val step: String) : LinkState
+    /** [again]: an automatic attempt after the connection was lost. */
+    data class Connecting(val kind: ConnectionKind, val step: String, val again: Boolean = false) : LinkState
     data class Connected(val session: CameraSession, val sinceMillis: Long = System.currentTimeMillis()) : LinkState
     data class Reconnecting(val kind: ConnectionKind, val attempt: Int, val reason: String) : LinkState
     data class Failed(val kind: ConnectionKind?, val title: String, val message: String) : LinkState
+
+    /** A lost camera is being brought back: SCAI waits for the next attempt or is in the middle of one. */
+    val recovering: Boolean get() = this is Reconnecting || this is Connecting && again
 }
 
 data class DiagEntry(val time: Long, val level: Char, val message: String) {
@@ -149,6 +155,10 @@ class ConnectionManager(
     /** The discovered camera behind the last Wi-Fi target (for reconnection). */
     private var lastWifiCamera: DiscoveredCamera? = null
     @Volatile private var userDisconnected = false
+    /** Grows every time the phone joins a Wi-Fi network: a lost camera is then looked for at once. */
+    private val wifiJoins = MutableStateFlow(0)
+    /** Sessions opened since the app started; tells a reconnect loop that its own attempt worked. */
+    private val opened = java.util.concurrent.atomic.AtomicInteger()
     private val _reconnects = MutableStateFlow(0)
     /** Automatic reconnections performed in this app session (shown in connection status). */
     val reconnectCount: StateFlow<Int> = _reconnects
@@ -164,6 +174,7 @@ class ConnectionManager(
 
     /** USB devices that were unplugged; the session for them must not try to reconnect. */
     private val detachedUsb = java.util.Collections.synchronizedSet(HashSet<String>())
+    private val unplugged = LinkState.Failed(ConnectionKind.USB_PTP_REMOTE, "Camera disconnected", "The USB cable was unplugged. Plug it back in to continue.")
 
     // ------------------------------------------------------------------ USB
 
@@ -239,8 +250,8 @@ class ConnectionManager(
         if (t is ConnectionTarget.Usb && t.deviceName == device.deviceName) {
             detachedUsb += device.deviceName
             log('W', "Camera USB cable disconnected")
-            scope.launch { closeSession("USB cable disconnected", reconnect = false) }
-            _state.value = LinkState.Failed(ConnectionKind.USB_PTP_REMOTE, "Camera disconnected", "The USB cable was unplugged. Plug it back in to continue.")
+            scope.launch { closeSession(null, "USB cable disconnected", reconnect = false) }
+            if (!userDisconnected) _state.value = unplugged // after Disconnect the cable may go: nothing is wrong
         }
     }
 
@@ -264,22 +275,24 @@ class ConnectionManager(
         detachedUsb -= device.deviceName
         closeSessionLocked()
         lastTarget = target
-        _state.value = LinkState.Connecting(ConnectionKind.USB_PTP_REMOTE, "Opening the USB connection")
+        val epoch = connectEpoch.get()
+        val before = _state.value
+        _state.value = LinkState.Connecting(ConnectionKind.USB_PTP_REMOTE, "Opening the USB connection", again = reconnectEpoch != null)
         event(LogLevel.INFO, "connection.connecting", "Connecting over USB to ${device.productName} (%04X:%04X)".format(device.vendorId, device.productId),
             "transport" to "usb", "vid" to "%04X".format(device.vendorId), "pid" to "%04X".format(device.productId))
         try {
-            val session = withContext(Dispatchers.IO) { openUsbSession(device) }
-            attach(session)
+            attachUnlessStopped(withContext(Dispatchers.IO) { openUsbSession(device, again = reconnectEpoch != null) }, epoch)
         } catch (e: Exception) {
             val d = ConnectionPolicy.diagnose(ConnectionKind.USB_PTP_REMOTE, e)
             event(LogLevel.ERROR, "connection.failed", "USB connection failed: ${e.javaClass.simpleName}: ${e.message}",
                 "transport" to "usb", "title" to d.title, "error" to e.javaClass.simpleName,
                 "category" to app.scai.core.error.ErrorMapper.map(e).category)
-            _state.value = LinkState.Failed(ConnectionKind.USB_PTP_REMOTE, d.title, d.message)
+            val failed = if (device.deviceName in detachedUsb) unplugged else LinkState.Failed(ConnectionKind.USB_PTP_REMOTE, d.title, d.message)
+            attemptFailed(epoch, if (reconnectEpoch == null || failed === unplugged) failed else before)
         }
     }
 
-    private suspend fun openUsbSession(device: UsbDevice): CameraSession {
+    private suspend fun openUsbSession(device: UsbDevice, again: Boolean): CameraSession {
         if (AdapterSelector.usbStage1(UsbPtpTransport.hasVideoInterface(device)) == AdapterSelector.UsbStage1.UsbStreaming) {
             event(LogLevel.INFO, "connection.adapter", "USB video interface found: USB Streaming mode", "adapter" to AdapterSelector.descriptor(ConnectionKind.USB_STREAMING).id)
             throw IllegalStateException(ConnectionPolicy.USB_STREAMING_MARKER)
@@ -295,12 +308,12 @@ class ConnectionManager(
         event(LogLevel.INFO, "connection.adapter", "Adapter ${AdapterSelector.descriptor(kind).id} for ${info.model}",
             "adapter" to AdapterSelector.descriptor(kind).id, "kind" to kind, "model" to info.model, "sdio" to (kind == ConnectionKind.USB_PTP_REMOTE))
         return if (kind == ConnectionKind.USB_PTP_REMOTE) {
-            _state.value = LinkState.Connecting(ConnectionKind.USB_PTP_REMOTE, "Starting remote control")
+            _state.value = LinkState.Connecting(ConnectionKind.USB_PTP_REMOTE, "Starting remote control", again)
             SonyPtpCamera(ptp, ConnectionKind.USB_PTP_REMOTE, transfers, scope, { settings.current.transfer.cameraSaveTarget.ptpValue },
                 pollIntervalMs = { if (AppVisibility.foreground) SonyPtpCamera.POLL_FOREGROUND_MS else SonyPtpCamera.POLL_BACKGROUND_MS })
                 .also { cam -> runCatching { cam.start() }.onFailure { cam.close(); throw it } }
         } else {
-            _state.value = LinkState.Connecting(ConnectionKind.USB_MTP, "Reading the memory card")
+            _state.value = LinkState.Connecting(ConnectionKind.USB_MTP, "Reading the memory card", again)
             PtpCardSession(ptp, scope) { settings.current.transfer.autoImportNewCardFiles && settings.current.transfer.overUsb }
                 .also { cam -> runCatching { cam.start() }.onFailure { cam.close(); throw it } }
         }
@@ -321,7 +334,11 @@ class ConnectionManager(
         constructor() : super()
         @androidx.annotation.RequiresApi(31) constructor(flags: Int) : super(flags)
 
-        override fun onAvailable(network: Network) { if (specifierCallback == null) wifiNetwork = network; updateWifi(network, null, null) }
+        override fun onAvailable(network: Network) {
+            if (specifierCallback == null) wifiNetwork = network
+            updateWifi(network, null, null)
+            wifiJoins.update { it + 1 }
+        }
         override fun onLost(network: Network) {
             if (wifiNetwork == network) wifiNetwork = null
             _wifi.value = WifiInfoSnapshot(false, null, null, null, null, null, null)
@@ -395,8 +412,7 @@ class ConnectionManager(
         try {
             val network = bindToWifi()
             if (network == null) {
-                _state.value = LinkState.Failed(ConnectionKind.WIFI_REMOTE_API, "This phone is not on Wi-Fi",
-                    "Join the camera's own Wi-Fi (its name starts with DIRECT-), or put the phone and the camera on the same network.")
+                ConnectionPolicy.NO_WIFI.let { _state.value = LinkState.Failed(ConnectionKind.WIFI_REMOTE_API, it.title, it.message) }
                 return
             }
             val lock = wifiManager?.createMulticastLock("scai-ssdp")?.apply { setReferenceCounted(false); acquire() }
@@ -445,6 +461,8 @@ class ConnectionManager(
         closeSessionLocked()
         lastTarget = target
         lastWifiCamera = cam
+        val epoch = connectEpoch.get()
+        val before = _state.value
         settings.setLastWifiHost(cam.host)
         val network = bindToWifi()
         try {
@@ -453,12 +471,12 @@ class ConnectionManager(
                 event(LogLevel.INFO, "connection.adapter", "Adapter ${AdapterSelector.descriptor(kind).id} for ${cam.host}",
                     "transport" to "wifi", "adapter" to AdapterSelector.descriptor(kind).id, "kind" to kind)
                 if (kind == ConnectionKind.WIFI_REMOTE_API && cam.remoteApiBase != null) {
-                    _state.value = LinkState.Connecting(ConnectionKind.WIFI_REMOTE_API, "Starting remote shooting on ${cam.friendlyName}")
+                    _state.value = LinkState.Connecting(ConnectionKind.WIFI_REMOTE_API, "Starting remote shooting on ${cam.friendlyName}", again = reconnectEpoch != null)
                     log('I', "Connecting via Camera Remote API ${cam.remoteApiBase}")
                     RemoteApiCamera(RemoteApiClient(cam.remoteApiBase, network), cam, transfers, scope)
                         .also { c -> runCatching { c.start() }.onFailure { runCatching { c.close() }; throw it } }
                 } else {
-                    _state.value = LinkState.Connecting(ConnectionKind.WIFI_PTP_IP, "Pairing. Confirm on the camera if it asks.")
+                    _state.value = LinkState.Connecting(ConnectionKind.WIFI_PTP_IP, "Pairing. Confirm on the camera if it asks.", again = reconnectEpoch != null)
                     log('I', "Connecting via PTP/IP to ${cam.host}")
                     trace.clear()
                     val transport = TracingPtpTransport(PtpIpTransport.connect(cam.host, settings.installationGuid, "SCAI ${Build.MODEL}",
@@ -469,14 +487,14 @@ class ConnectionManager(
                         .also { c -> runCatching { c.start() }.onFailure { c.close(); throw it } }
                 }
             }
-            attach(session)
+            attachUnlessStopped(session, epoch)
         } catch (e: Exception) {
             val kind = AdapterSelector.wifi(cam.remoteApiBase)
-            val d = ConnectionPolicy.diagnose(kind, e)
+            val d = if (network == null && e is java.io.IOException) ConnectionPolicy.NO_WIFI else ConnectionPolicy.diagnose(kind, e)
             event(LogLevel.ERROR, "connection.failed", "Wi-Fi connection failed: ${e.javaClass.simpleName}: ${e.message}",
                 "transport" to "wifi", "kind" to kind, "title" to d.title, "error" to e.javaClass.simpleName,
                 "category" to app.scai.core.error.ErrorMapper.map(e).category)
-            _state.value = LinkState.Failed(kind, d.title, d.message)
+            attemptFailed(epoch, if (reconnectEpoch == null) LinkState.Failed(kind, d.title, d.message) else before)
         }
     }
 
@@ -489,7 +507,20 @@ class ConnectionManager(
     @androidx.annotation.VisibleForTesting
     internal fun attachForTest(session: CameraSession) = attach(session)
 
+    /** The camera answered. If the user pressed Disconnect or Stop meanwhile ([epoch] is over), the new session is closed again. */
+    private suspend fun attachUnlessStopped(session: CameraSession, epoch: Int) {
+        if (connectEpoch.get() == epoch) attach(session)
+        else runCatching { withTimeoutOrNull(4000) { session.close() } }
+    }
+
+    /**
+     * An attempt did not work. The user's own attempt shows why; an automatic one goes back to what was on the screen
+     * before it, so that [ConnectionPolicy.onConnectRequest] never takes an attempt that is over for one that is running.
+     */
+    private fun attemptFailed(epoch: Int, shown: LinkState) { if (connectEpoch.get() == epoch) _state.value = shown }
+
     private fun attach(session: CameraSession) {
+        opened.incrementAndGet()
         _session.value = session
         transfers.session = session
         _state.value = LinkState.Connected(session)
@@ -510,7 +541,7 @@ class ConnectionManager(
                         // An unplugged USB camera is not reconnected (the detach handler owns that state).
                         val t = lastTarget
                         val present = t !is ConnectionTarget.Usb || (t.deviceName !in detachedUsb && usbDevice(t.deviceName) != null)
-                        scope.launch { closeSession(ev.reason, reconnect = ConnectionPolicy.shouldReconnect(userDisconnected, t, present)) }
+                        scope.launch { closeSession(session, ev.reason, reconnect = ConnectionPolicy.shouldReconnect(userDisconnected, t, present)) }
                     }
                     is SessionEvent.Message -> { log('I', ev.text); _messages.tryEmit(ev.text) }
                     is SessionEvent.NewRemoteMedia -> {
@@ -548,36 +579,44 @@ class ConnectionManager(
         runCatching { withTimeoutOrNull(4000) { s.close() } }
     }
 
-    private val reconnecting = java.util.concurrent.atomic.AtomicBoolean(false)
-
-    private suspend fun closeSession(reason: String, reconnect: Boolean) {
-        connectMutex.withLock { closeSessionLocked() }
+    /**
+     * Ends [lost], or whatever session is open when it is null. A session can report its loss more than once (poll loop,
+     * live view) and the user may have connected another camera meanwhile: only the first report for the open session counts.
+     */
+    private suspend fun closeSession(lost: CameraSession?, reason: String, reconnect: Boolean) {
+        val epoch = connectMutex.withLock {
+            if (lost != null && _session.value !== lost) return
+            closeSessionLocked()
+            connectEpoch.get()
+        }
         refreshUsb()
-        if (!reconnect) { if (_state.value is LinkState.Connected) _state.value = LinkState.Idle; return }
-        // A session can report its loss more than once (poll loop, live view); reconnect only once.
-        if (!reconnecting.compareAndSet(false, true)) return
-        try { reconnectLoop(reason) } finally { reconnecting.set(false) }
+        if (reconnect) reconnectLoop(reason, epoch) else if (_state.value is LinkState.Connected) _state.value = LinkState.Idle
     }
 
-    /** Graceful recovery with backoff; keeps transfers and UI state intact. */
-    private suspend fun reconnectLoop(reason: String) {
+    /**
+     * Graceful recovery with backoff; keeps transfers and UI state intact. When the phone joins a Wi-Fi network the
+     * attempts start again from the first. After the last attempt a Wi-Fi camera is still looked for ([lookAgain]).
+     */
+    private suspend fun reconnectLoop(reason: String, epoch: Int) {
         val target = lastTarget ?: run { _state.value = LinkState.Idle; return }
         val kind = when (target) {
             is ConnectionTarget.Usb -> ConnectionKind.USB_PTP_REMOTE
             is ConnectionTarget.Wifi -> if (target.remoteApi) ConnectionKind.WIFI_REMOTE_API else ConnectionKind.WIFI_PTP_IP
         }
         val max = ConnectionPolicy.MAX_RECONNECT_ATTEMPTS
-        val epoch = connectEpoch.get()
-        fun superseded() = userDisconnected || connectEpoch.get() != epoch
-        for (attempt in 1..max) {
-            if (superseded()) return
-            if (target is ConnectionTarget.Usb && target.deviceName in detachedUsb) return
+        var joins = wifiJoins.value
+        var attempt = 1
+        while (attempt <= max) {
+            if (superseded(epoch)) return
+            if (target is ConnectionTarget.Usb && target.deviceName in detachedUsb) { _state.value = unplugged; return }
             _state.value = LinkState.Reconnecting(kind, attempt, reason)
             val wait = ConnectionPolicy.reconnectDelayMs(attempt)
             event(LogLevel.INFO, "connection.reconnect_attempt", "Reconnect attempt $attempt/$max in ${wait / 1000.0} s ($reason)",
                 "attempt" to attempt, "max" to max, "waitMs" to wait)
-            delay(wait)
-            if (superseded()) return
+            val before = joins
+            if (target is ConnectionTarget.Wifi) joins = awaitWifiJoin(joins, wait) else delay(wait)
+            if (superseded(epoch)) return
+            val sessions = opened.get()
             when (target) {
                 is ConnectionTarget.Usb -> {
                     refreshUsb()
@@ -589,27 +628,74 @@ class ConnectionManager(
                     if (cam != null) connectWifi(cam, reconnectEpoch = epoch)
                 }
             }
-            if (superseded()) return
-            if (_state.value is LinkState.Connected) {
-                _reconnects.value++
-                event(LogLevel.INFO, "connection.reconnected", "Reconnected after $attempt attempt(s)", "attempts" to attempt); return
-            }
+            if (reconnected(sessions, attempt) || superseded(epoch)) return
+            attempt = if (joins != before) 1 else attempt + 1
         }
         event(LogLevel.WARN, "connection.reconnect_gave_up", "Reconnect gave up after $max attempts", "attempts" to max, "reason" to reason)
+        if (target is ConnectionTarget.Wifi) {
+            _state.value = LinkState.Failed(kind, "Connection lost", "$reason. SCAI tried to reconnect $max times and keeps looking for the camera while it is open. Check the camera, or press Try again.")
+            if (lookAgain(target, epoch, joins)) return
+        }
         _state.value = LinkState.Failed(kind, "Connection lost", "$reason. SCAI tried to reconnect $max times. Check the camera and connect again.")
     }
 
-    fun retryLast() {
-        when (val t = lastTarget) {
-            is ConnectionTarget.Usb -> usbDevice(t.deviceName)?.let { scope.launch { connectUsb(it) } }
-            is ConnectionTarget.Wifi -> scope.launch { (lastWifiCamera?.takeIf { it.host == t.host } ?: probeHost(t.host))?.let { connectWifi(it) } }
-            null -> {}
+    /**
+     * A camera that was switched off, got a new battery or was out of reach comes back without a tap: while SCAI is on
+     * the screen its address is tried every few seconds, for some minutes. In the background nothing is sent; opening SCAI
+     * again goes on. The reason of the loss stays on the screen meanwhile. True when the camera is back or the user has
+     * done something else.
+     */
+    private suspend fun lookAgain(target: ConnectionTarget.Wifi, epoch: Int, joinsSeen: Int): Boolean {
+        var joins = joinsSeen
+        repeat(ConnectionPolicy.LOOK_AGAIN_TIMES) {
+            joins = awaitWifiJoin(joins, ConnectionPolicy.LOOK_AGAIN_EVERY_MS)
+            AppVisibility.awaitForeground()
+            if (superseded(epoch)) return true
+            val found = probeHost(target.host) ?: return@repeat
+            if (superseded(epoch)) return true
+            val sessions = opened.get()
+            connectWifi(lastWifiCamera?.takeIf { it.host == found.host && (it.remoteApiBase == null) == (found.remoteApiBase == null) } ?: found, reconnectEpoch = epoch)
+            if (reconnected(sessions, ConnectionPolicy.MAX_RECONNECT_ATTEMPTS)) return true
         }
+        return superseded(epoch)
+    }
+
+    /** The user disconnected or connected something else since [epoch]: an older reconnect loop ends. */
+    private fun superseded(epoch: Int) = userDisconnected || connectEpoch.get() != epoch
+
+    /** Waits [ms], or shorter when the phone joins a Wi-Fi network. Returns the number of joins it has seen. */
+    private suspend fun awaitWifiJoin(seen: Int, ms: Long): Int = withTimeoutOrNull(ms) { wifiJoins.first { it != seen } } ?: seen
+
+    /** True when a session was opened since [sessions]; counts it. */
+    private fun reconnected(sessions: Int, attempts: Int): Boolean {
+        if (opened.get() == sessions) return false
+        _reconnects.update { it + 1 }
+        event(LogLevel.INFO, "connection.reconnected", "Reconnected after $attempts attempt(s)", "attempts" to attempts)
+        return true
+    }
+
+    /**
+     * "Try again" after [failed]. False when there is nothing to try again with (cable unplugged, no camera chosen yet):
+     * the screen then goes to the search.
+     */
+    fun retry(failed: LinkState.Failed): Boolean {
+        val t = lastTarget
+        if (failed.kind?.isWifi == true) {
+            if (t !is ConnectionTarget.Wifi) return false
+            scope.launch { (lastWifiCamera?.takeIf { it.host == t.host } ?: probeHost(t.host))?.let { connectWifi(it) } }
+            return true
+        }
+        refreshUsb()
+        val device = (t as? ConnectionTarget.Usb)?.let { usbDevice(it.deviceName) }
+            ?: _usb.value.firstOrNull { it.mode == UsbCameraMode.PC_REMOTE_OR_MTP }?.let { usbDevice(it.deviceName) } ?: return false
+        scope.launch { connectUsb(device) }
+        return true
     }
 
     suspend fun disconnect() {
         userDisconnected = true
         connectEpoch.incrementAndGet()
+        if (_session.value == null) _state.value = LinkState.Idle // an attempt that is under way ends by itself
         connectMutex.withLock { closeSessionLocked() }
         specifierCallback?.let { runCatching { connectivity.unregisterNetworkCallback(it) } }
         specifierCallback = null

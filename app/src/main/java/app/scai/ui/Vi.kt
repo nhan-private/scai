@@ -205,6 +205,7 @@ internal object Vi {
         "Connect your Sony," to "Nối máy ảnh Sony,",
         "see the live picture." to "xem hình ngay.",
         "Connecting" to "Đang kết nối",
+        "Connecting…" to "Đang kết nối…",
         "to the camera…" to "với máy ảnh…",
         "Connection lost," to "Mất kết nối,",
         "reconnecting…" to "đang nối lại…",
@@ -1096,6 +1097,7 @@ internal object Vi {
         "Pairing. Confirm on the camera if it asks." to "Đang ghép nối. Xác nhận trên máy ảnh nếu máy hỏi.",
         "Lost contact with the camera" to "Mất liên lạc với máy ảnh",
         "Check the camera and connect again." to "Kiểm tra máy ảnh rồi kết nối lại.",
+        "Check the camera, or press Try again." to "Kiểm tra máy ảnh hoặc nhấn Thử lại.",
         "Sony camera" to "Máy ảnh Sony",
         "Sony camera (PC Remote)" to "Máy ảnh Sony (PC Remote)",
         "Sony USB device" to "Thiết bị USB của Sony",
@@ -1459,6 +1461,7 @@ internal object Vi {
         Regex("Joining (.+)\\. Confirm if Android asks\\.") to "Đang vào Wi-Fi {1}. Xác nhận nếu Android hỏi.",
         Regex("Starting remote shooting on (.+)") to "Đang bật chụp từ xa trên {t1}",
         Regex("SCAI tried to reconnect (\\d+) times?\\.") to "SCAI đã thử kết nối lại {1} lần.",
+        Regex("SCAI tried to reconnect (\\d+) times and keeps looking for the camera while it is open\\.") to "SCAI đã thử kết nối lại {1} lần và sẽ tiếp tục tìm máy ảnh khi bạn còn mở ứng dụng.",
         Regex("Scanning did not start \\(error (-?\\d+)\\)\\. Turn Bluetooth off and on, then scan again\\.") to
             "Chưa quét được (lỗi {1}). Tắt rồi bật lại Bluetooth và quét lại.",
         // The camera's answers
