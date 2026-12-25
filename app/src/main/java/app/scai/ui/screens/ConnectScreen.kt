@@ -43,6 +43,7 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
+import androidx.lifecycle.viewModelScope
 import app.scai.core.ble.BleState
 import app.scai.core.camera.Capability
 import app.scai.core.camera.ConnectionKind
@@ -52,6 +53,7 @@ import app.scai.core.connection.LinkState
 import app.scai.core.connection.UsbCameraMode
 import app.scai.settings.ThemeMode
 import app.scai.ui.AppViewModel
+import app.scai.ui.FACTS
 import app.scai.ui.ToastKind
 import app.scai.ui.components.ButtonKind
 import app.scai.ui.components.GlassButton
@@ -179,7 +181,7 @@ private fun BusyPill(text: String) = Row(verticalAlignment = Alignment.CenterVer
 /** What this connection offers, from the camera's own list. */
 @Composable
 private fun usable(caps: Set<Capability>): String? = listOfNotNull(
-    t("Live View").takeIf { Capability.LIVE_VIEW in caps },
+    t("live view").takeIf { Capability.LIVE_VIEW in caps },
     t("camera settings").takeIf { Capability.PROPERTY_CONTROL in caps },
     t("photos").takeIf { Capability.STILL_CAPTURE in caps },
     t("movies").takeIf { Capability.MOVIE_RECORD in caps },
@@ -199,7 +201,7 @@ private fun LinkFigures(vm: AppViewModel, link: LinkState.Connected, modifier: M
         cardLeft(status)?.let { (n, unit) -> add { m -> StatCard(Glyph.Card, Tone.Orange, t(unit, n), t("Left on the memory card"), m) } }
         if (transfer.bytesPerSecond > 0) add { m -> StatCard(Glyph.Transfer, Tone.Blue, "${fileSize(transfer.bytesPerSecond)}/s", t("Transfer speed"), m) }
         add { m -> StatCard(Glyph.Timer, Tone.Teal, Timecode.format(now - link.sinceMillis), t("Connected for"), m) }
-        if (link.session.kind.isWifi) add { m -> StatCard(Glyph.Wifi, Tone.Teal, t(signalName(wifi.rssi)), listOfNotNull(t("Wi-Fi signal"), wifi.rssi?.let { "$it dBm" }, wifi.linkSpeedMbps?.let { "$it Mbps" }).joinToString(" · "), m, signalColor(wifi.rssi)) }
+        if (link.session.kind.isWifi) add { m -> StatCard(Glyph.Wifi, Tone.Teal, t(signalName(wifi.rssi)), listOfNotNull(t("Wi-Fi signal"), wifi.rssi?.let { "$it dBm" }, wifi.linkSpeedMbps?.let { "$it Mbps" }).joinToString(FACTS), m, signalColor(wifi.rssi)) }
         if (reconnects > 0) add { m -> StatCard(Glyph.Refresh, Tone.Orange, reconnects.toString(), t("Times reconnected"), m, ScaiColors.Warn) }
     }
     BoxWithConstraints(modifier.fillMaxWidth()) {
@@ -306,7 +308,7 @@ private fun WifiSection(vm: AppViewModel, onSearch: () -> Unit, onGuide: () -> U
         }
         Hairline()
         SettingRow(wifi.ssid ?: if (wifi.connected) t("Phone is on Wi-Fi") else t("Phone is not on Wi-Fi"),
-            listOfNotNull(wifi.ipAddress?.let { "IP $it" }, wifi.frequencyMhz?.let { if (it > 4000) "5 GHz" else "2.4 GHz" }, wifi.rssi?.let { "$it dBm" }).joinToString(" · ").ifBlank { null }, Glyph.Phone, Tone.Neutral)
+            listOfNotNull(wifi.ipAddress?.let { "IP $it" }, wifi.frequencyMhz?.let { if (it > 4000) "5 GHz" else "2.4 GHz" }, wifi.rssi?.let { "$it dBm" }).joinToString(FACTS).ifBlank { null }, Glyph.Phone, Tone.Neutral)
     }
     UnavailableNote(t("FX30 and other recent cameras ship with Access Authen. on, which only Sony's apps can open. Turn it off on the camera before connecting over Wi-Fi."), icon = Glyph.Shield)
     GlassButton(t("How to set up the camera"), onGuide, Modifier.fillMaxWidth(), Glyph.Book, ButtonKind.Plain)
@@ -366,7 +368,7 @@ private fun BleSection(vm: AppViewModel, onGuide: () -> Unit) {
         found.forEachIndexed { i, c ->
             if (i > 0) Hairline()
             val connected = st.device?.address == c.address && st.state == BleState.READY
-            SettingRow(c.name, listOfNotNull(if (c.bonded) t("Paired") else null, if (c.rssi != 0) "${c.rssi} dBm" else null, c.address).joinToString(" · "), Glyph.Camera, Tone.Blue) {
+            SettingRow(c.name, listOfNotNull(if (c.bonded) t("Paired") else null, if (c.rssi != 0) "${c.rssi} dBm" else null, c.address).joinToString(FACTS), Glyph.Camera, Tone.Blue) {
                 if (connected) StatusPill(t("Ready"), ScaiColors.Good)
                 else GlassButton(t(if (st.state == BleState.CONNECTING || st.state == BleState.BONDING) "Pairing…" else "Connect"), {
                     if (Build.VERSION.SDK_INT >= 31 && ContextCompat.checkSelfPermission(context, Manifest.permission.BLUETOOTH_CONNECT) != PackageManager.PERMISSION_GRANTED) ask.launch(permissions)
@@ -378,7 +380,8 @@ private fun BleSection(vm: AppViewModel, onGuide: () -> Unit) {
     if (st.state == BleState.READY) {
         GlassCard(padding = PaddingValues(16.dp), gap = 14.dp) {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly, verticalAlignment = Alignment.CenterVertically) {
-                HoldButton("AF", t("Hold to focus"), { scope.launch { ble.halfPress(true) } }, { scope.launch { ble.halfPress(false) } })
+                // Not in this screen's scope: the release must be sent even if the screen goes away meanwhile.
+                HoldButton("AF", t("Hold to focus"), { vm.viewModelScope.launch { ble.halfPress(true) } }, { vm.viewModelScope.launch { ble.halfPress(false) } })
                 GlassIconButton(Glyph.Camera, t("Shutter button"), { scope.launch { ble.shutter() } }, size = 64.dp)
                 GlassIconButton(Glyph.Record, t("Record"), { scope.launch { ble.toggleRecord() } }, size = 64.dp, active = st.recording, tone = Tone.Red)
             }

@@ -178,6 +178,18 @@ class TransferManagerTest {
         assertEquals(TransferState.RECEIVING, rows.getValue(current.id).state)
     }
 
+    /** The clock that dates files is a little behind the clock of the app; a file being written at the start must survive. */
+    @Test fun partialFilesOfThisRunAreNotCleanedUpAtTheStart() {
+        val now = System.currentTimeMillis()
+        val fresh = File(writer.privateDir, ".FRESH.JPG.part").apply { writeBytes(ByteArray(10)); setLastModified(now - 10) }
+        val old = File(writer.privateDir, ".OLD.JPG.part").apply { writeBytes(ByteArray(10)); setLastModified(now - 60_000) }
+        TransferManager(settings, TransferDatabase(ApplicationProvider.getApplicationContext<Application>()), writer, scope)
+        val end = now + 5000
+        while (old.exists() && System.currentTimeMillis() < end) Thread.sleep(10)
+        assertFalse("a file of an earlier run is removed", old.exists())
+        assertTrue("a file of this run stays", fresh.exists())
+    }
+
     @Test fun transferStartedDuringStartupIsNotOverwrittenByHistory() {
         val ctx = ApplicationProvider.getApplicationContext<Application>()
         repeat(15) { i ->
@@ -186,8 +198,11 @@ class TransferManagerTest {
             val size = 20_000 + i // unique content: identical bytes would (correctly) be a duplicate
             val h = manager.open(IncomingFile(name, size.toLong(), MediaKind.PHOTO, TransferOrigin.REMOTE_CAPTURE, cam, "ptp:$name"))
             h.output.write(SimulatedSonyCamera.fakeJpeg(size)); h.complete(size.toLong())
+            fun state() = manager.items.value.first { it.name == name }.state
+            val end = System.currentTimeMillis() + 5000 // saving takes longer on a busy computer
+            while (state() != TransferState.SAVED && System.currentTimeMillis() < end) Thread.sleep(10)
             Thread.sleep(150) // let the history load finish
-            assertEquals("iteration $i", TransferState.SAVED, manager.items.value.first { it.name == name }.state)
+            assertEquals("iteration $i", TransferState.SAVED, state())
         }
     }
 }

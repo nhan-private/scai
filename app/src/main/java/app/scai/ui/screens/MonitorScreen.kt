@@ -21,6 +21,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -85,6 +86,7 @@ import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.rememberTextMeasurer
@@ -134,10 +136,12 @@ import app.scai.ui.components.GlassIconButton
 import app.scai.ui.components.RecTally
 import app.scai.ui.components.StatusPill
 import app.scai.ui.components.fadeEnds
+import app.scai.ui.components.keyAccess
 import app.scai.ui.components.stripLayoutOf
 import app.scai.ui.glass.GlassBackdropHost
 import app.scai.ui.glass.GlassKind
 import app.scai.ui.glass.GlassSurface
+import app.scai.ui.glass.focusMark
 import app.scai.ui.icons.Glyph
 import app.scai.ui.icons.ScaiIcon
 import app.scai.ui.t
@@ -366,7 +370,10 @@ fun MonitorScreen(vm: AppViewModel, immersive: Boolean, onImmersive: (Boolean) -
         }
         if (locked) {
             // Topmost layer: takes every touch (taps, pinch, capture buttons) until a long press.
-            Box(Modifier.fillMaxSize().pointerInput(Unit) { detectTapGestures(onLongPress = { locked = false }) }) {
+            val unlock = t("Unlock")
+            val src = remember { MutableInteractionSource() }
+            Box(Modifier.fillMaxSize().focusMark(src, 28.dp).keyAccess(src, onClick = { locked = false })
+                .pointerInput(Unit) { detectTapGestures(onLongPress = { locked = false }) }.semantics { onClick(unlock) { locked = false; true } }) {
                 StatusPill(t("Screen locked. Touch and hold to unlock."), ScaiColors.TextPrimary, Modifier.align(Alignment.BottomCenter).padding(start = start, end = end, bottom = bottom), icon = Glyph.Lock, onPicture = true)
             }
         }
@@ -601,9 +608,9 @@ private fun DrawScope.drawAfMarker(p: Offset, c: Color) {
 @Composable
 private fun CaptureButtons(vm: AppViewModel, caps: Set<Capability>, capturing: Boolean, recordSize: Int, shutterSize: Int) {
     val rec by vm.recording.collectAsState()
-    if (Capability.MOVIE_RECORD in caps) ShutterButton(video = true, recording = rec.recording, busy = false, enabled = true, onTap = { vm.toggleRecording() }, onHold = {}, buttonSize = recordSize.dp)
+    if (Capability.MOVIE_RECORD in caps) ShutterButton(video = true, recording = rec.recording, busy = false, enabled = true, onTap = { vm.toggleRecording() }, buttonSize = recordSize.dp)
     if (Capability.STILL_CAPTURE in caps) ShutterButton(video = false, recording = false, busy = capturing, enabled = true,
-        onTap = { vm.capture(0) }, onHold = { down -> if (Capability.CONTINUOUS_SHOOTING in caps) vm.continuous(down) }, buttonSize = shutterSize.dp)
+        onTap = { vm.capture(0) }, onHold = if (Capability.CONTINUOUS_SHOOTING in caps) vm::continuous else null, buttonSize = shutterSize.dp)
 }
 
 // ---------------------------------------------------------------------------------- info bar

@@ -103,6 +103,7 @@ import app.scai.core.media.SizeBucket
 import app.scai.core.media.StorageReport
 import app.scai.core.transfer.files
 import app.scai.ui.AppViewModel
+import app.scai.ui.FACTS
 import app.scai.ui.I18n
 import app.scai.ui.LocalLanguage
 import app.scai.ui.ToastKind
@@ -611,8 +612,9 @@ internal fun Badge(text: String, modifier: Modifier = Modifier, icon: Glyph? = n
 private fun Thumb(vm: AppViewModel, m: LocalMedia, fav: Boolean, sel: Boolean, selecting: Boolean, onClick: () -> Unit, onLongClick: () -> Unit) {
     val bmp by produceState(vm.graph.media.cachedThumb(m.key), m.key) { if (value == null) value = vm.graph.media.thumbnail(m) }
     MediaTile(m.name, sel, selecting, onClick, onLongClick) {
-        bmp?.let { Image(it.asImageBitmap(), null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop) }
-            ?: ScaiIcon(if (m.kind == MediaKind.VIDEO) Glyph.Video else Glyph.Image, null, Modifier.align(Alignment.Center).size(26.dp), tint = ScaiColors.TextTertiary)
+        val pic = bmp
+        if (pic != null) Image(pic.asImageBitmap(), null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+        else if (m.kind != MediaKind.VIDEO) ScaiIcon(Glyph.Image, null, Modifier.align(Alignment.Center).size(26.dp), tint = ScaiColors.TextTertiary)
         if (m.kind == MediaKind.VIDEO) ScaiIcon(Glyph.PlayCircle, null, Modifier.align(Alignment.Center).size(28.dp), tint = Color.White)
         Row(Modifier.align(Alignment.BottomStart).padding(7.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
             if (m.kind == MediaKind.RAW) Badge("RAW")
@@ -637,9 +639,9 @@ private fun ListRow(vm: AppViewModel, m: LocalMedia, fav: Boolean, sel: Boolean,
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
             Text(m.name, style = ScaiType.headline, color = p.ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Text(listOfNotNull(MediaFormat.of(m.name, m.mime).label.let { t(it) }, fileSize(m.size), if (m.width > 0) "${m.width} × ${m.height}" else null,
-                if (m.kind == MediaKind.VIDEO && m.durationMs > 0) LocalMediaRepository.formatDuration(m.durationMs) else null).joinToString(" · "),
+                if (m.kind == MediaKind.VIDEO && m.durationMs > 0) LocalMediaRepository.formatDuration(m.durationMs) else null).joinToString(FACTS),
                 style = ScaiType.caption, color = p.ink2, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Text(listOfNotNull(dateTime(m.dateMillis, short = true), m.cameraModel?.let { t(it) }).joinToString(" · "), style = ScaiType.caption, color = p.ink3, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(listOfNotNull(dateTime(m.dateMillis, short = true), m.cameraModel?.let { t(it) }).joinToString(FACTS), style = ScaiType.caption, color = p.ink3, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
         if (m.location == MediaLocation.PRIVATE) ScaiIcon(Glyph.Lock, t("Only in SCAI"), Modifier.size(16.dp), tint = p.ink3)
         if (fav) ScaiIcon(Glyph.HeartFill, t("Favourite"), Modifier.size(17.dp), tint = p.bad)

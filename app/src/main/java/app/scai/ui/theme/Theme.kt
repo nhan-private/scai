@@ -26,8 +26,13 @@ import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.ContentDrawScope
+import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.node.DelegatableNode
 import androidx.compose.ui.node.DrawModifierNode
 import androidx.compose.ui.platform.LocalContext
@@ -39,6 +44,8 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontVariation
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.LineHeightStyle
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
 import app.scai.R
@@ -153,17 +160,18 @@ fun Appearance(palette: ScaiPalette, content: @Composable () -> Unit) {
     }
     CompositionLocalProvider(LocalScaiPalette provides palette) {
         MaterialTheme(colorScheme = scheme) {
-            CompositionLocalProvider(LocalTextStyle provides ScaiType.body, LocalIndication provides remember(palette) { SoftHighlight(palette.ink) }, content = content)
+            CompositionLocalProvider(LocalTextStyle provides ScaiType.body, LocalIndication provides remember(palette) { SoftHighlight(palette) }, content = content)
         }
     }
 }
 
-/** Press and keyboard-focus feedback of rows and plain clickable areas: a soft tint that fades in and out. */
-private data class SoftHighlight(val ink: Color) : IndicationNodeFactory {
-    override fun create(interactionSource: InteractionSource): DelegatableNode = Node(interactionSource, ink)
+/** Feedback of rows and plain clickable areas: a soft tint under the finger, the focus ring under a keyboard. */
+private data class SoftHighlight(val palette: ScaiPalette) : IndicationNodeFactory {
+    override fun create(interactionSource: InteractionSource): DelegatableNode = Node(interactionSource, palette)
 
-    private class Node(private val source: InteractionSource, private val ink: Color) : Modifier.Node(), DrawModifierNode {
-        private val strength = Animatable(0f)
+    private class Node(private val source: InteractionSource, private val palette: ScaiPalette) : Modifier.Node(), DrawModifierNode {
+        private val tint = Animatable(0f)
+        private val ring = Animatable(0f)
 
         override fun onAttach() {
             coroutineScope.launch {
@@ -175,15 +183,32 @@ private data class SoftHighlight(val ink: Color) : IndicationNodeFactory {
                         is FocusInteraction.Focus -> focused = true
                         is FocusInteraction.Unfocus -> focused = false
                     }
-                    val target = if (pressed > 0) 1f else if (focused) .8f else 0f
-                    launch { strength.animateTo(target, if (target == 1f) Tokens.tweenPress.let { tween(it.millis) } else tween(Tokens.tweenSettle.millis)) }
+                    val down = pressed > 0; val at = focused
+                    launch { tint.animateTo(if (down) 1f else 0f, if (down) Tokens.tweenPress.let { tween(it.millis) } else tween(Tokens.tweenSettle.millis)) }
+                    launch { ring.animateTo(if (at) 1f else 0f, Motion.fade()) }
                 }
             }
         }
 
         override fun ContentDrawScope.draw() {
-            if (strength.value > 0f) drawRect(ink, alpha = .075f * strength.value)
+            if (tint.value > 0f) drawRect(palette.ink, alpha = .075f * tint.value)
             drawContent()
+            focusRing(palette, if (size.minDimension <= 48.dp.toPx()) size.minDimension / 2 else 14.dp.toPx(), ring.value)
         }
     }
+}
+
+/**
+ * Ring of the control that a keyboard or D-pad has reached: a line in the accent colour between two in the page colour, so it
+ * stands out on glass, on a blue button and on a photo alike. It lies inside the edge, where neither a card nor a scrolling row
+ * cuts it off; the glow around it shows where there is room.
+ */
+internal fun DrawScope.focusRing(p: ScaiPalette, radius: Float, strength: Float) {
+    if (strength <= 0f) return
+    val r = radius.coerceAtMost(size.minDimension / 2)
+    fun line(from: Dp, width: Dp, color: Color, alpha: Float = 1f) {
+        val d = from.toPx()
+        drawRoundRect(color, Offset(d, d), Size(size.width - 2 * d, size.height - 2 * d), CornerRadius((r - d).coerceAtLeast(0f)), Stroke(width.toPx()), alpha = alpha * strength)
+    }
+    line((-4).dp, 8.dp, p.tones.blue.glow, .7f); line(3.dp, 5.dp, p.bgMid); line(3.dp, 2.5.dp, p.accent)
 }

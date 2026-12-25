@@ -16,6 +16,7 @@ import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -88,6 +89,7 @@ import app.scai.settings.StorageDestination
 import app.scai.settings.TransferSettings
 import app.scai.settings.TransferSize
 import app.scai.ui.AppViewModel
+import app.scai.ui.FACTS
 import app.scai.ui.HoldLiveView
 import app.scai.ui.components.AdjustmentContent
 import app.scai.ui.components.ButtonKind
@@ -110,11 +112,13 @@ import app.scai.ui.components.ScreenTitle
 import app.scai.ui.components.StatusPill
 import app.scai.ui.components.fadeUnderBars
 import app.scai.ui.components.haptic
+import app.scai.ui.components.keyAccess
 import app.scai.ui.components.rise
 import app.scai.ui.components.sides
 import app.scai.ui.components.statusBarHeight
 import app.scai.ui.glass.GlassKind
 import app.scai.ui.glass.GlassSurface
+import app.scai.ui.glass.focusMark
 import app.scai.ui.glass.well
 import app.scai.ui.icons.GlassIcon
 import app.scai.ui.icons.Glyph
@@ -229,7 +233,7 @@ private fun CaptureCard(vm: AppViewModel, video: Boolean, setVideo: (Boolean) ->
                         else -> vm.capture(timer)
                     }
                 },
-                onHold = { down -> if (!video && Capability.CONTINUOUS_SHOOTING in caps) vm.continuous(down) },
+                onHold = if (!video && Capability.CONTINUOUS_SHOOTING in caps) vm::continuous else null,
             )
             Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
                 if (!video && !bleOnly) GlassIconButton(Glyph.Timer, if (timer > 0) t("Self-timer: %d s", timer) else t("Self-timer"),
@@ -287,12 +291,17 @@ private val QUICK_SETTINGS = listOf(
 private val PhotoCore = listOf(Color.White, Color(0xFFF1F4FD), Color(0xFFCBD3E6))
 private val VideoCore = listOf(Color(0xFFFF8A80), Color(0xFFFF453A), Color(0xFFC9281E))
 
-/** Shutter and record button. The core turns from the photo disc into the record disc and, while recording, into a square. */
+/**
+ * Shutter and record button. The core turns from the photo disc into the record disc and, while recording, into a square.
+ * [onHold] shoots while the finger stays down; without it a long touch is a normal one. The release always reaches the camera,
+ * also when the button goes away under the finger, for example because the phone is turned.
+ */
 @Composable
-internal fun ShutterButton(video: Boolean, recording: Boolean, busy: Boolean, enabled: Boolean, onTap: () -> Unit, onHold: (Boolean) -> Unit, buttonSize: Dp = 84.dp) {
+internal fun ShutterButton(video: Boolean, recording: Boolean, busy: Boolean, enabled: Boolean, onTap: () -> Unit, onHold: ((Boolean) -> Unit)? = null, buttonSize: Dp = 84.dp) {
     val tap = haptic()
     var pressed by remember { mutableStateOf(false) }
-    var holding by remember { mutableStateOf(false) }
+    // Ends the running burst. Kept from the press on: the camera may stop offering bursts while one runs.
+    var release by remember { mutableStateOf<(() -> Unit)?>(null) }
     val doTap by rememberUpdatedState(onTap)
     val doHold by rememberUpdatedState(onHold)
     val red by animateFloatAsState(if (video) 1f else 0f, Motion.fade(), label = "red")
@@ -308,21 +317,23 @@ internal fun ShutterButton(video: Boolean, recording: Boolean, busy: Boolean, en
     val scope = rememberCoroutineScope()
     fun pulse() { if (!reduce) scope.launch { ripple.snapTo(0f); ripple.animateTo(1f, tween(420)) } }
     val label = t(if (!video) "Shutter button" else if (recording) "Stop recording" else "Start recording")
+    val src = remember { MutableInteractionSource() }
+    val canHold = onHold != null || release != null
     Box(
         Modifier.size(buttonSize).graphicsLayer { alpha = if (enabled) 1f else .38f }
+            .focusMark(src).keyAccess(src, enabled, onClick = { tap(); pulse(); doTap() }) { pressed = it }
             .semantics(mergeDescendants = true) { contentDescription = label; role = Role.Button; if (enabled) onClick { doTap(); true } else disabled() }
-            .pointerInput(enabled, video) {
+            .pointerInput(enabled, canHold) {
                 if (!enabled) return@pointerInput
                 detectTapGestures(
                     onPress = {
-                        pressed = true
-                        tryAwaitRelease()
-                        pressed = false
-                        // Releasing after a long press ends the burst.
-                        if (holding) { holding = false; doHold(false) }
+                        try { pressed = true; tryAwaitRelease() } finally {
+                            pressed = false
+                            release?.let { release = null; it() }
+                        }
                     },
                     onTap = { tap(); pulse(); doTap() },
-                    onLongPress = { if (!video) { tap(); pulse(); holding = true; doHold(true) } },
+                    onLongPress = if (canHold) { { doHold?.let { hold -> tap(); pulse(); release = { hold(false) }; hold(true) } } } else null,
                 )
             },
     ) {
@@ -410,7 +421,7 @@ fun destinationLabel(ts: TransferSettings): String = listOf(
     },
     t(when (ts.formatFilter) { FormatFilter.ALL -> "RAW + JPEG"; FormatFilter.JPEG_ONLY -> "JPEG only"; FormatFilter.RAW_ONLY -> "RAW only" }),
     t(if (ts.size == TransferSize.OPTIMIZED_PREVIEW) "Small copy" else "Original file"),
-).joinToString(" · ")
+).joinToString(FACTS)
 
 /** What this connection can and cannot do with new photos. */
 @Composable

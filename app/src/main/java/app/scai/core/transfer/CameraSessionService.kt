@@ -25,7 +25,9 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
 /**
@@ -53,7 +55,7 @@ class CameraSessionService : Service() {
         }
         val graph = (application as ScaiApplication).graph
         job = scope.launch {
-            combine(graph.connection.state, graph.transfers.summary) { s, t -> s to t }.collectLatest { (state, sum) ->
+            combine(graph.connection.state, graph.transfers.summary, shown) { s, t, _ -> s to t }.collectLatest { (state, sum) ->
                 val connected = state is LinkState.Connected || state is LinkState.Reconnecting || state is LinkState.Connecting
                 val busy = sum.active + sum.queued > 0
                 if (!connected && !busy) {
@@ -99,5 +101,9 @@ class CameraSessionService : Service() {
     companion object {
         private const val CHANNEL = "camera_session"
         private const val ID = 42
+        private val shown = MutableStateFlow(0)
+
+        /** Android drops notifications sent before the user allowed them, so the current one is sent again after a yes. */
+        fun showAgain() = shown.update { it + 1 }
     }
 }

@@ -126,6 +126,9 @@ fun t(text: String, vararg args: Any?): String = LocalLanguage.current.let { Str
 @ReadOnlyComposable
 fun cameraValue(label: String): String = I18n.value(LocalLanguage.current, label)
 
+/** Between short facts on one line. The no-break space keeps the dot at the end of a line, never at the start of the next one. */
+const val FACTS = "\u00A0· "
+
 /** File sizes and dates written the way the app's language writes them. */
 @Composable
 @ReadOnlyComposable

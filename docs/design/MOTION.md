@@ -27,7 +27,7 @@ Sizes when pressed: button 0.97, icon tile 0.92, symbol 0.88, card 0.985.
 |---|---|
 | Hover (mouse, stylus) | grows by 3 % |
 | Press | shrinks at once, a light touch of vibration |
-| Focus (keyboard, D-pad) | soft blue ring in three widths |
+| Focus (keyboard, D-pad) | a line in the accent colour just inside the edge, with a soft glow around it (`focusRing`) |
 | Active | the glass takes the tone's colour and lights up from inside |
 | Busy | the symbol is replaced by a spinner until the camera answers |
 | Off | dimmed; a tap explains why where there is a reason to give |

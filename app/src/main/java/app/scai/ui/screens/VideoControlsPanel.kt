@@ -65,7 +65,7 @@ private fun RecordingCard(rec: RecordingState, onRecord: () -> Unit) {
     val busy = rec.phase == RecPhase.STARTING || rec.phase == RecPhase.STOPPING
     GlassCard(padding = PaddingValues(16.dp), gap = 12.dp) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-            ShutterButton(video = true, recording = rec.recording, busy = busy, enabled = available && !busy, onTap = onRecord, onHold = {}, buttonSize = 64.dp)
+            ShutterButton(video = true, recording = rec.recording, busy = busy, enabled = available && !busy, onTap = onRecord, buttonSize = 64.dp)
             Column(Modifier.weight(1f)) {
                 Text(phaseTitle(rec), style = ScaiType.title, color = if (rec.recording) ScaiColors.Bad else ScaiColors.TextPrimary)
                 val start = rec.startedAtMillis

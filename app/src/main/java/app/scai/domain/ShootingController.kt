@@ -99,8 +99,20 @@ class ShootingController(
     fun toggleRecording(): Job? = video.toggle()
     val recordingState get() = video.state
 
-    fun halfPress(down: Boolean) = launch("Autofocus") {
-        store.requireCapability(Capability.HALF_PRESS, "Half-press AF").halfPress(down)
+    private val focusLock = Mutex()
+    private var focusSession: CameraSession? = null
+
+    /** Autofocus while held. As with [continuous], press and release reach the camera in order, and the release always follows. */
+    fun halfPress(down: Boolean): Job = scope.launch(start = CoroutineStart.UNDISPATCHED) {
+        focusLock.withLock {
+            errors.guard("Autofocus") {
+                if (down) store.requireCapability(Capability.HALF_PRESS, "Half-press AF").let { focusSession = it; it.halfPress(true) }
+                else {
+                    val s = focusSession; focusSession = null
+                    if (s != null && s === store.session.value) s.halfPress(false)
+                }
+            }
+        }
     }
 
     fun touchFocus(x: Float, y: Float) = launch("Touch AF") {

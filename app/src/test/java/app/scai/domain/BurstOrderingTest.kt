@@ -58,4 +58,16 @@ class BurstOrderingTest {
         runBlocking { shooting.continuous(false).join() }
         assertEquals("burst release", cam.calls.last())
     }
+
+    /** Autofocus held by the user, on a camera that stops reporting the function while it focuses. */
+    @Test fun autofocusIsReleasedInOrderAndAlsoWhenTheCameraStoppedReportingIt() {
+        val cam = TestCameraSession(setOf(Capability.HALF_PRESS))
+        val shooting = setup(cam)
+        shooting.halfPress(true)
+        cam.capabilities.value = emptySet()
+        runBlocking { shooting.halfPress(false).join() }
+        assertEquals(listOf("half true", "half false"), cam.calls.toList())
+        runBlocking { shooting.halfPress(false).join() } // nothing is held any more
+        assertEquals(2, cam.calls.size)
+    }
 }

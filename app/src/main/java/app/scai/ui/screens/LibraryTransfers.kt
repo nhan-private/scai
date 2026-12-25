@@ -26,6 +26,7 @@ import app.scai.core.camera.TransferOrigin
 import app.scai.core.transfer.TransferRecord
 import app.scai.core.transfer.TransferState
 import app.scai.ui.AppViewModel
+import app.scai.ui.FACTS
 import app.scai.ui.components.EmptyState
 import app.scai.ui.components.FocusClearOfBars
 import app.scai.ui.components.GlassButton
@@ -96,7 +97,7 @@ private fun TransferRow(r: TransferRecord, vm: AppViewModel) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             Column(Modifier.weight(1f)) {
                 Text(r.savedName ?: r.name, style = ScaiType.headline, color = ScaiColors.TextPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Text(listOfNotNull(t(originName(r.origin)), r.cameraModel.takeIf { it.isNotBlank() }, if (r.expectedSize > 0) fileSize(r.expectedSize) else null, r.destLabel?.let { t(it) }).joinToString(" · "),
+                Text(listOfNotNull(t(originName(r.origin)), r.cameraModel.takeIf { it.isNotBlank() }, if (r.expectedSize > 0) fileSize(r.expectedSize) else null, r.destLabel?.let { t(it) }).joinToString(FACTS),
                     style = ScaiType.caption, color = ScaiColors.TextSecondary, maxLines = 2, overflow = TextOverflow.Ellipsis)
             }
             StatusPill(t(when (r.state) {

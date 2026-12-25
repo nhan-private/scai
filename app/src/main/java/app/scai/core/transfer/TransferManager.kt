@@ -105,8 +105,9 @@ class TransferManager(
 
     init {
         scope.launch(Dispatchers.IO) {
-            // Partial files left by a previous run that was killed mid-transfer (never published).
-            runCatching { writer.cleanupOrphans(before = startedAt) }.onFailure { ScaiLog.w(TAG, "Orphan cleanup failed", it) }
+            // Partial files left by a previous run that was killed mid-transfer (never published). The clock that dates files
+            // runs a few milliseconds behind, so a file of this run could look older than its start: leave the last seconds alone.
+            runCatching { writer.cleanupOrphans(before = startedAt - 2_000) }.onFailure { ScaiLog.w(TAG, "Orphan cleanup failed", it) }
             db.failInterrupted(before = startedAt, reason = INTERRUPTED)
             // In-memory records are always newer than the stored history: a transfer that started
             // while the history was loading must not be overwritten by its older database row.

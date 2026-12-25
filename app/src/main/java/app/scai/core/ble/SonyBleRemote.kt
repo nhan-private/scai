@@ -18,11 +18,13 @@ import android.os.Build
 import app.scai.core.error.ErrorMapper
 import app.scai.core.log.ScaiLog
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import java.util.UUID
 
@@ -239,19 +241,19 @@ class SonyBleRemote(private val context: Context) {
 
     suspend fun halfPress(down: Boolean) = write(if (down) cmd(0x0107) else cmd(0x0106))
 
-    /** Full shutter release: half → full → release. */
-    suspend fun shutter(): Boolean {
-        if (!write(cmd(0x0107))) return false
+    /** Full shutter release: half → full → release. Once pressed it always ends with the release, also when the caller goes away. */
+    suspend fun shutter(): Boolean = withContext(NonCancellable) {
+        if (!write(cmd(0x0107))) return@withContext false
         withTimeoutOrNull(1500) { while (!_status.value.focusAcquired) delay(30) }
         val ok = write(cmd(0x0109))
         delay(80)
         write(cmd(0x0108)); write(cmd(0x0106))
-        return ok
+        ok
     }
 
     suspend fun shutterHold(down: Boolean) = if (down) write(cmd(0x0107)) && write(cmd(0x0109)) else write(cmd(0x0108)) && write(cmd(0x0106))
 
-    suspend fun toggleRecord(): Boolean { val a = write(cmd(0x010F)); delay(60); write(cmd(0x010E)); return a }
+    suspend fun toggleRecord(): Boolean = withContext(NonCancellable) { val a = write(cmd(0x010F)); delay(60); write(cmd(0x010E)); a }
 
     suspend fun afOn(down: Boolean) = write(if (down) cmd(0x0115) else cmd(0x0114))
 

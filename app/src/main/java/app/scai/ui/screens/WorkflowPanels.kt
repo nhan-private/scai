@@ -39,6 +39,7 @@ import app.scai.domain.PresetKind
 import app.scai.domain.Presets
 import app.scai.domain.ShootingPreset
 import app.scai.ui.AppViewModel
+import app.scai.ui.FACTS
 import app.scai.ui.components.ButtonKind
 import app.scai.ui.components.ConfirmDialog
 import app.scai.ui.components.DialogFrame
@@ -148,7 +149,7 @@ fun ColourWorkflowContent(props: List<CameraProp>, lut: String?, intensity: Floa
         Text(t("Colour"), style = ScaiType.headline, color = ScaiColors.TextPrimary)
         Column {
             Text(t("On the camera (recorded)"), style = ScaiType.caption, color = ScaiColors.TextTertiary)
-            Text(inCamera.joinToString(" · ").ifEmpty { t("Not reported by the camera") }, style = ScaiType.body, color = ScaiColors.TextPrimary)
+            Text(inCamera.joinToString(FACTS).ifEmpty { t("Not reported by the camera") }, style = ScaiType.body, color = ScaiColors.TextPrimary)
         }
         Column {
             Text(t("Shown in SCAI only (not recorded)"), style = ScaiType.caption, color = ScaiColors.TextTertiary)
@@ -228,7 +229,7 @@ private fun PresetList(presets: List<ShootingPreset>, onPlan: (ShootingPreset) -
         Row(Modifier.fillMaxWidth().clickable(role = Role.Button, onClickLabel = t("Review and apply")) { onPlan(p) }.padding(vertical = 5.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Column(Modifier.weight(1f)) {
                 Text(p.name, style = ScaiType.headline, color = ScaiColors.TextPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Text(listOfNotNull(if (p.values.size == 1) t("1 setting") else t("%d settings", p.values.size), p.cameraModel.ifBlank { null }).joinToString(" · "), style = ScaiType.caption, color = ScaiColors.TextTertiary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(listOfNotNull(if (p.values.size == 1) t("1 setting") else t("%d settings", p.values.size), p.cameraModel.ifBlank { null }).joinToString(FACTS), style = ScaiType.caption, color = ScaiColors.TextTertiary, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
             GlassIconButton(Glyph.Edit, t("Rename"), { onRename(p) }, size = 38.dp)
             GlassIconButton(Glyph.Trash, t("Delete"), { onDelete(p) }, size = 38.dp)

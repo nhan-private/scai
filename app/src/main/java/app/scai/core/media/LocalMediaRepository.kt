@@ -239,9 +239,19 @@ class LocalMediaRepository(
     suspend fun thumbnail(m: LocalMedia, px: Int = 320): Bitmap? = withContext(Dispatchers.IO) {
         thumbs.get(m.key)?.let { return@withContext it }
         val bmp = runCatching { resolver.loadThumbnail(m.uri, Size(px, px), null) }.getOrNull()
-            ?: if (m.kind == MediaKind.RAW) rawPreview(m.uri) else null
+            ?: when (m.kind) { MediaKind.RAW -> rawPreview(m.uri); MediaKind.VIDEO -> videoFrame(m.uri, px); else -> null }
         bmp?.also { thumbs.put(m.key, it) }
     }
+
+    /** Large still of a video for the full-screen viewer. Not kept in memory. */
+    suspend fun poster(m: LocalMedia): Bitmap? = withContext(Dispatchers.IO) {
+        runCatching { resolver.loadThumbnail(m.uri, Size(1280, 1280), null) }.getOrNull() ?: videoFrame(m.uri, 1280)
+    }
+
+    /** A frame of a video that Android keeps no picture of, for example one in SCAI's private library. */
+    private fun videoFrame(uri: Uri, px: Int): Bitmap? = runCatching {
+        MediaMetadataRetriever().use { r -> r.setDataSource(context, uri); r.getScaledFrameAtTime(-1, MediaMetadataRetriever.OPTION_CLOSEST_SYNC, px, px) }
+    }.getOrNull()
 
     /** Thumbnail for a saved file by URI (capture confirmation, last-capture button); RAW uses its embedded preview. */
     suspend fun thumbnail(uri: Uri, kind: MediaKind?, px: Int = 200): Bitmap? = withContext(Dispatchers.IO) {

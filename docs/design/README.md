@@ -76,8 +76,10 @@ transparency* slider lead to opaque surfaces step by step.
 - Every control can be touched on an area of at least 44 × 44 dp, also where it is drawn smaller
   (`AccessibilityUiTest`, all tabs and the tools panel with a camera attached).
 - Text up to 200 %: rows wrap or become two rows; nothing is cut off on purpose.
-- Keyboard, D-pad and switch access: a soft blue ring marks the control in focus, and the page scrolls so that it
-  is never hidden behind the tab bar.
+- Keyboard, D-pad and switch access: a line in the accent colour with a soft glow marks the control in focus
+  (`focusRing`, one drawing for all controls), and the page scrolls so that it is never hidden behind the tab bar.
+- Buttons that work while they are held (autofocus, burst) also work with Enter, Space and a screen reader, and always
+  send the release to the camera, even if the phone is turned meanwhile (`HeldButtonsTest`).
 - *Reduce motion*, in the app or in Android, removes movement and keeps short fades.
 
 See also [ICONS.md](ICONS.md), [MOTION.md](MOTION.md) and [TEST_REPORT.md](TEST_REPORT.md). Wording rules:

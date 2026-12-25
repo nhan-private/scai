@@ -15,18 +15,26 @@ a glossary and an automatic check (`docs/localization/`). Error messages say wha
 * Split screen: the tab bar moves to the side and the scopes lie over a corner of the picture, so the picture stays large.
 
 **Privacy.** A Wi-Fi search no longer asks for the location permission. Only Android 10 and 11 still ask, for
-Bluetooth, and SCAI now explains why first.
+Bluetooth, and SCAI now explains why first. On Android 13 and later, the question about notifications comes once a
+camera is connected and no longer covers the first screen.
 
 **Library.** When you delete a photo that another app saved, Android asks you once more. If you say no, the photo now
-keeps its favourite mark and its albums. Files that could not be deleted are reported. Deleting or sharing thousands of
-files at once no longer fails.
+keeps its favourite mark and its albums. Files that could not be deleted are reported. Thousands of files
+can be deleted at once; sharing that many shows a message instead of closing SCAI.
+
+**Videos.** SCAI has its own player in the new design: first picture, play and pause, a slider for the position. It fixes
+a fault on Android 10 and 11 (the page behind showed through while a video played) and AVCHD videos that were
+stretched. The position is kept when you leave SCAI for a moment.
+
+**Shooting.** A burst and autofocus now always stop when you let go, even if you turn the phone meanwhile. A long press
+takes a photo when the camera has no burst, and starts or stops recording on the record button; before, it did nothing.
 
 **Diagnostic report.** It is now sent as a text file, because after a long session it can be too long to share as text.
 New: *Save report*.
 
 **Accessibility.** Every control has a spoken name and at least 44 × 44 dp to touch; text contrast is at least
-4.5 : 1; text up to 200 %; focus from a keyboard is never hidden behind the tab bar; *Reduce motion* also follows
-the Android setting.
+4.5 : 1; text up to 200 %; with a keyboard, a clear ring shows where you are, it is never hidden behind the tab bar, and
+shutter and autofocus work with Enter and Space; *Reduce motion* also follows the Android setting.
 
 **Checked on:** see `docs/design/TEST_REPORT.md`.
 

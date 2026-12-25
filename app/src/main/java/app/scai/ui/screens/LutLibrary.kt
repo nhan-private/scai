@@ -43,6 +43,7 @@ import app.scai.core.analysis.LutInfo
 import app.scai.core.analysis.LutStore
 import app.scai.core.live.MonitorFrame
 import app.scai.ui.AppViewModel
+import app.scai.ui.FACTS
 import app.scai.ui.components.ButtonKind
 import app.scai.ui.components.ConfirmDialog
 import app.scai.ui.components.DialogFrame
@@ -104,7 +105,7 @@ internal fun LutLibrary(vm: AppViewModel, luts: List<LutInfo>, active: String?, 
                         GlassIconButton(if (l.favorite) Glyph.StarFill else Glyph.Star, t("Favourite"), { vm.setLutFavorite(l.fileName, !l.favorite) }, size = 38.dp, active = l.favorite, tone = Tone.Orange)
                         Column(Modifier.weight(1f)) {
                             Text(l.title, style = ScaiType.headline, color = if (used) ScaiColors.Accent else ScaiColors.TextPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            Text(listOfNotNull(if (used) inUse else null, "${l.kind} ${l.size}", l.category.ifBlank { null }).joinToString(" · "), style = ScaiType.caption, color = ScaiColors.TextTertiary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Text(listOfNotNull(if (used) inUse else null, "${l.kind} ${l.size}", l.category.ifBlank { null }).joinToString(FACTS), style = ScaiType.caption, color = ScaiColors.TextTertiary, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         }
                         GlassIconButton(Glyph.Info, t("LUT information"), { details = if (details == l.fileName) null else l.fileName }, size = 38.dp, active = details == l.fileName)
                         GlassIconButton(Glyph.Edit, t("Rename"), { editing = l }, size = 38.dp)

@@ -4,13 +4,7 @@ import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.ImageDecoder
-import android.graphics.SurfaceTexture
-import android.media.MediaPlayer
 import android.util.Size
-import android.view.Surface
-import android.view.TextureView
-import android.widget.MediaController
-import android.widget.VideoView
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.animateFloatAsState
@@ -45,7 +39,6 @@ import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.collectAsState
@@ -72,7 +65,6 @@ import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.window.DialogWindowProvider
@@ -82,9 +74,7 @@ import app.scai.core.camera.MediaKind
 import app.scai.core.media.ArwDecoder
 import app.scai.core.media.LocalMedia
 import app.scai.core.media.LocalMediaRepository
-import app.scai.core.media.M2tsDataSource
 import app.scai.core.media.MediaDetails
-import app.scai.core.media.MediaFormat
 import app.scai.core.media.MediaLocation
 import app.scai.core.media.MetaSource
 import app.scai.ui.AppViewModel
@@ -141,7 +131,7 @@ internal fun Viewer(vm: AppViewModel, items: List<LocalMedia>, start: Int, favor
                 HorizontalPager(pager, Modifier.fillMaxSize(), key = { items[it].key }, beyondViewportPageCount = 1) { page ->
                     val m = items[page]
                     val here = m.key == cur.key
-                    if (m.kind == MediaKind.VIDEO) VideoPage(m, here)
+                    if (m.kind == MediaKind.VIDEO) VideoPage(vm, m, here, chrome, stay = info) { chrome = it }
                     else ZoomableImage(vm, m, if (here) turns else 0, if (lutOn && here) lutFile else null, settings.monitor.lutIntensity, rawDecode && here, chrome) { chrome = !chrome }
                 }
                 AnimatedVisibility(chrome, Modifier.align(Alignment.TopCenter), enter = fadeIn(Motion.fade()), exit = fadeOut(Motion.fade())) {
@@ -316,67 +306,3 @@ private fun decodePreview(context: Context, m: LocalMedia): Bitmap? = runCatchin
         }
     }
 }.getOrElse { runCatching { context.contentResolver.openInputStream(m.uri)?.use { BitmapFactory.decodeStream(it) } }.getOrNull() }
-
-// ---------------------------------------------------------------------------- video
-
-@Composable
-private fun VideoPage(m: LocalMedia, active: Boolean) {
-    var play by remember(m.key) { mutableStateOf(false) }
-    var error by remember(m.key) { mutableStateOf<String?>(null) }
-    val format = remember(m.key) { MediaFormat.of(m.name, m.mime) }
-    LaunchedEffect(active) { if (!active) play = false }
-    Box(Modifier.fillMaxSize().padding(bottom = 76.dp), contentAlignment = Alignment.Center) {
-        // Phase 17.5: MXF (XAVC Intra on cinema bodies) has no Android extractor; say so instead of a system error.
-        val problem = error ?: if (format == MediaFormat.MXF) MXF_NOT_PLAYABLE else null
-        when {
-            problem != null -> Text(t(problem), style = ScaiType.body, color = Color.White, textAlign = TextAlign.Center, modifier = Modifier.padding(32.dp))
-            play && active && format == MediaFormat.MTS -> AvchdPlayer(m) { error = it }
-            play && active -> AndroidView(factory = { ctx ->
-                VideoView(ctx).apply {
-                    setVideoURI(m.uri)
-                    setMediaController(MediaController(ctx).also { it.setAnchorView(this) })
-                    setOnPreparedListener { start() }
-                    // Phase 17.5: an in-app message instead of the system "Can't play this video" dialog.
-                    setOnErrorListener { _, _, _ -> error = VIDEO_NOT_PLAYABLE; true }
-                }
-            }, modifier = Modifier.fillMaxSize())
-            else -> GlassIconButton(Glyph.Play, t("Play"), { play = true }, size = 84.dp)
-        }
-    }
-}
-
-private const val VIDEO_NOT_PLAYABLE = "This phone cannot play the video because it lacks a decoder for it. The file is fine; you can still share or copy it."
-private const val MXF_NOT_PLAYABLE = "Android cannot play MXF files. You can still share or copy the file."
-
-/**
- * Phase 17.5: AVCHD (.MTS/.M2TS, 192-byte packets) through Android's own MPEG-TS extractor, via
- * [M2tsDataSource] (no copy). Tap pauses/resumes.
- */
-@Composable
-private fun AvchdPlayer(m: LocalMedia, onError: (String) -> Unit) {
-    val context = LocalContext.current
-    val player = remember(m.key) { MediaPlayer() }
-    val pfd = remember(m.key) { runCatching { context.contentResolver.openFileDescriptor(m.uri, "r") }.getOrNull() }
-    DisposableEffect(m.key) { onDispose { runCatching { player.release() }; runCatching { pfd?.close() } } }
-    AndroidView(factory = { ctx ->
-        TextureView(ctx).apply {
-            surfaceTextureListener = object : TextureView.SurfaceTextureListener {
-                override fun onSurfaceTextureAvailable(st: SurfaceTexture, w: Int, h: Int) {
-                    val source = pfd?.let { runCatching { M2tsDataSource.open(FileInputStream(it.fileDescriptor).channel) }.getOrNull() }
-                    if (source == null) { onError("This is not a valid AVCHD file, so it cannot be played."); return }
-                    runCatching {
-                        player.setDataSource(source)
-                        player.setSurface(Surface(st))
-                        player.setOnPreparedListener { it.start() }
-                        player.setOnErrorListener { _, _, _ -> onError(VIDEO_NOT_PLAYABLE); true }
-                        player.prepareAsync()
-                    }.onFailure { onError(VIDEO_NOT_PLAYABLE) }
-                }
-                override fun onSurfaceTextureSizeChanged(st: SurfaceTexture, w: Int, h: Int) {}
-                override fun onSurfaceTextureDestroyed(st: SurfaceTexture): Boolean { runCatching { player.pause() }; return true }
-                override fun onSurfaceTextureUpdated(st: SurfaceTexture) {}
-            }
-            setOnClickListener { runCatching { if (player.isPlaying) player.pause() else player.start() } }
-        }
-    }, modifier = Modifier.fillMaxSize())
-}

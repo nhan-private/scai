@@ -100,6 +100,7 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import app.scai.AppGraph
 import app.scai.core.camera.MediaKind
 import app.scai.core.connection.LinkState
+import app.scai.core.transfer.CameraSessionService
 import app.scai.core.transfer.TransferRecord
 import app.scai.settings.ThemeMode
 import app.scai.ui.components.haptic
@@ -110,6 +111,7 @@ import app.scai.ui.glass.GlassSurface
 import app.scai.ui.glass.LocalGlassBackdrop
 import app.scai.ui.glass.SurfaceLook
 import app.scai.ui.glass.Wallpaper
+import app.scai.ui.glass.focusMark
 import app.scai.ui.glass.surface
 import app.scai.ui.icons.GlassIcon
 import app.scai.ui.icons.Glyph
@@ -180,8 +182,12 @@ private fun ScaiContent(vm: AppViewModel, dark: Boolean, onLanguageChanged: () -
     LaunchedEffect(link is LinkState.Connected) { if (link is LinkState.Connected && tab == Tab.CONNECT) tab = Tab.MONITOR }
     if (immersive && tab != Tab.MONITOR) immersive = false
 
-    val notifLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {}
-    LaunchedEffect(Unit) { if (Build.VERSION.SDK_INT >= 33) notifLauncher.launch(Manifest.permission.POST_NOTIFICATIONS) }
+    // Asked once a camera is connected: only then is there something to tell, such as files being saved in the background.
+    var notifAsked by rememberSaveable { mutableStateOf(false) }
+    val notifLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { if (it) CameraSessionService.showAgain() }
+    LaunchedEffect(link is LinkState.Connected) {
+        if (link is LinkState.Connected && !notifAsked && Build.VERSION.SDK_INT >= 33) { notifAsked = true; notifLauncher.launch(Manifest.permission.POST_NOTIFICATIONS) }
+    }
 
     // Live view stays on black in both appearances: a bright surround changes how exposure and colour are judged.
     val darkPage = dark || tab == Tab.MONITOR
@@ -331,9 +337,10 @@ private fun TabCell(tab: Tab, selected: Boolean, link: LinkState, small: Boolean
     val label = t(tab.label)
     val linked = tab == Tab.CONNECT && (link is LinkState.Connected || link is LinkState.Reconnecting)
     val state = if (!linked) null else if (link is LinkState.Connected) t("Connected") else t("Reconnecting…")
+    val src = remember { MutableInteractionSource() }
     Box(
         modifier
-            .selectable(selected, remember { MutableInteractionSource() }, null, role = Role.Tab) { if (!selected) { tap(); onSelect(tab) } }
+            .focusMark(src, 28.dp).selectable(selected, src, null, role = Role.Tab) { if (!selected) { tap(); onSelect(tab) } }
             .semantics { contentDescription = label; if (state != null) stateDescription = state },
         contentAlignment = Alignment.Center,
     ) {

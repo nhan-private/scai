@@ -1,0 +1,66 @@
+# SCAI 0.7.0-beta: test report
+
+2026-12-25. What was checked before this version was handed over, how, and what is still unknown.
+
+> **No real camera and no physical phone was available.** Everything below ran on a computer: unit and UI tests, a
+> simulated Sony camera, and Android emulators running the signed release file. Hardware results stay
+> **NOT VERIFIED** until the FX30 test in the user guide has been done.
+
+## 1. Result
+
+| Area | Result |
+|---|---|
+| Unit, integration and UI tests | @TESTS@ |
+| Android lint | @LINT@ |
+| Release file | signed with the same key as 0.6.x, `apksigner` and `zipalign` pass |
+| Opens on Android 10, 12, 13, 14, 15, 16 (emulators) | @LAUNCH@ |
+| Different usage conditions (section 3) | @COND@ |
+| Live view speed after the redesign (section 4) | @BENCH@ |
+| Text contrast, both appearances | at least 4.56 : 1 on every surface (required: 4.5 : 1) |
+| Touch area of every control | at least 44 × 44 dp |
+
+## 2. Android versions
+
+The signed release APK is installed on a wiped emulator, opened, taken through all six tabs, turned sideways, sent to
+the background while Android asks for memory, killed by Android and opened again.
+
+@MATRIX@
+
+## 3. Usage conditions
+
+@CONDITIONS@
+
+## 4. Live view speed
+
+@SPEED@
+
+## 5. Problems found by these checks, and fixed
+
+| Problem | Found by | Fix |
+|---|---|---|
+| Every version from 0.6.0 to 0.6.6 closed on opening | opening the released file on an emulator | 0.6.7: text pattern corrected; `AndroidRegexTest`; opening on an emulator is a release step |
+| A Wi-Fi search asked for the location permission without needing it | reading the permission list against each Android version | the question is gone; Bluetooth on Android 10 and 11 still needs it, and SCAI now says why first |
+| Answering "no" to Android's delete question still removed the photo's favourite mark and albums | reading the code against Android's rules | marks are removed only after the file is gone (`GalleryDeleteTest`) |
+| Android 16 refuses a delete question for more than 2,000 files | the same | asked in parts (`GalleryDeleteTest`) |
+| Sharing several thousand files at once closed the app | the same | SCAI says that it is too many files at once |
+| The diagnostic report could be too long to share as text, which closes the app | the same | shared as a file; *Save report* added (`ReportFileTest`) |
+| In split screen the picture became very small | emulator at split-screen size | tab bar at the side, scopes over a corner of the picture |
+| Android 13 and later: the question about notifications covered the first screen, before it meant anything | emulator, Android 13 | asked once a camera is connected (`NotificationPermissionTest`) |
+| Android 10 and 11: while a video played in the library, the black background vanished and the page behind showed through | emulator, Android 10 | the video layer no longer clears the window around it; SCAI has its own player with the buttons of the new design |
+| An AVCHD video was stretched to the shape of the screen | reading the player's code | every video keeps its own shape |
+| A burst or autofocus could keep running when the phone was turned while the button was held | reading the code of the held buttons | the release is always sent (`HeldButtonsTest`, `BurstOrderingTest`) |
+| A long press on the shutter did nothing with a camera that has no burst; a long press on the record button never did anything | the same | both now act when the finger lifts (`HeldButtonsTest`) |
+| With a keyboard, the tab bar did not show where the focus was, and rows and switches hardly did | keyboard check on the emulator | one clear ring for every control; its picture is measured in both appearances (`HeldButtonsTest`) |
+| Shutter, autofocus and the locked screen could not be used with a keyboard, and autofocus not with a screen reader | the same | Enter, Space and the screen reader's double tap work |
+| A video without a thumbnail showed two signs on top of each other | emulator, library with sample files | one sign; private videos now have a thumbnail |
+| Android's own per-app language list did not offer SCAI's languages | lint (a file nothing referred to) | `localeConfig` is now named in the manifest |
+
+## 6. Not verified
+
+- Connection, live view, control, shooting and file transfer with a real FX30 or any other real camera.
+- The frame rate on a real phone. The numbers in section 4 come from a computer.
+- Heat, battery use and very long sessions on a phone.
+- Brand-specific Android changes (Samsung, Xiaomi, Oppo and others). The emulators run plain Android.
+- The look and speed of the glass on a real graphics chip. The emulators draw in software.
+
+How to repeat the emulator check: `docs/RELEASE.md`, step 3.

@@ -56,26 +56,32 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.ReadOnlyComposable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.focus.focusProperties
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.InputMode
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
@@ -84,6 +90,7 @@ import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.semantics.LiveRegionMode
@@ -92,6 +99,7 @@ import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.disabled
 import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.progressBarRangeInfo
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
@@ -120,6 +128,7 @@ import app.scai.ui.glass.GlassKind
 import app.scai.ui.glass.GlassSurface
 import app.scai.ui.glass.SoftShadow
 import app.scai.ui.glass.SurfaceLook
+import app.scai.ui.glass.focusMark
 import app.scai.ui.glass.softShadow
 import app.scai.ui.glass.surface
 import app.scai.ui.glass.touchFeedback
@@ -140,6 +149,8 @@ import app.scai.ui.theme.Tone
 import kotlin.math.abs
 import kotlin.math.ceil
 import kotlin.math.roundToInt
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 
 private val Pill = CircleShape
 
@@ -235,7 +246,32 @@ fun GlassIconButton(
     )
 }
 
-/** Round button that acts while it is held (focus, continuous shooting). */
+/**
+ * Keyboard and D-pad access for a control that handles its own touches: it can take the focus, and Enter or Space works like a
+ * finger. [onKey] hears once that the key went down (true) and always that it is over (false), also when the control goes away
+ * meanwhile; [onClick] hears only of a key that was pressed and let go here.
+ */
+@Composable
+internal fun Modifier.keyAccess(source: MutableInteractionSource, enabled: Boolean = true, onClick: () -> Unit = {}, onKey: (Boolean) -> Unit = {}): Modifier {
+    val keyboard = LocalInputModeManager.current.inputMode == InputMode.Keyboard
+    var down by remember { mutableStateOf(false) }
+    val act by rememberUpdatedState(onKey)
+    val click by rememberUpdatedState(onClick)
+    fun set(on: Boolean) { if (on != down) { down = on; act(on) } }
+    DisposableEffect(Unit) { onDispose { set(false) } }
+    return onFocusChanged { if (!it.isFocused) set(false) }.onKeyEvent { e ->
+        if (e.key !in ACT_KEYS) return@onKeyEvent false
+        if (e.type == KeyEventType.KeyDown) set(true) else if (e.type == KeyEventType.KeyUp && down) { set(false); click() }
+        true
+    }.focusProperties { canFocus = keyboard }.focusable(enabled, source)
+}
+
+private val ACT_KEYS = setOf(Key.Enter, Key.NumPadEnter, Key.DirectionCenter, Key.Spacebar)
+
+/**
+ * Round button that acts while it is held (autofocus). The release always reaches the camera, also when the button goes away
+ * under the finger, for example because the phone is turned. A screen reader's double tap holds it for a second.
+ */
 @Composable
 fun HoldButton(label: String, contentDescription: String, onDown: () -> Unit, onUp: () -> Unit, modifier: Modifier = Modifier, size: Dp = 64.dp, enabled: Boolean = true) {
     val p = LocalScaiPalette.current
@@ -243,13 +279,20 @@ fun HoldButton(label: String, contentDescription: String, onDown: () -> Unit, on
     val down by rememberUpdatedState(onDown)
     val up by rememberUpdatedState(onUp)
     val tap = haptic()
+    val src = remember { MutableInteractionSource() }
+    val scope = rememberCoroutineScope()
+    fun hold(on: Boolean) { if (on == held) return; held = on; if (on) { tap(); down() } else up() }
     val fill by animateColorAsState(if (held) p.accent.copy(alpha = .34f) else p.fillStrong, Motion.press(), label = "hold")
     val scale by animateFloatAsState(if (held) Tokens.pressTile else 1f, if (held) Motion.press() else Motion.bouncy(), label = "holdScale")
     Box(
         modifier.size(size).graphicsLayer { scaleX = scale; scaleY = scale; alpha = if (enabled) 1f else DISABLED }
             .surface(size / 2, SurfaceLook(listOf(fill, fill), Color.White.copy(alpha = if (p.dark) .14f else .9f), Color.White.copy(alpha = if (p.dark) .2f else .95f)))
-            .semantics { this.contentDescription = contentDescription; role = Role.Button; if (!enabled) disabled() }
-            .then(if (!enabled) Modifier else Modifier.pointerInput(Unit) { detectTapGestures(onPress = { held = true; tap(); down(); tryAwaitRelease(); held = false; up() }) }),
+            .focusMark(src).keyAccess(src, enabled, onKey = ::hold)
+            .semantics {
+                this.contentDescription = contentDescription; role = Role.Button
+                if (enabled) onClick { scope.launch { try { hold(true); delay(1000) } finally { hold(false) } }; true } else disabled()
+            }
+            .then(if (!enabled) Modifier else Modifier.pointerInput(Unit) { detectTapGestures(onPress = { try { hold(true); tryAwaitRelease() } finally { hold(false) } }) }),
         contentAlignment = Alignment.Center,
     ) { Text(label, style = ScaiType.headline, color = if (held) p.accent else p.ink) }
 }
@@ -381,7 +424,7 @@ fun GlassSlider(
                 drawRoundRect(if (p.dark) Color.White.copy(alpha = .14f) else p.ink.copy(alpha = .12f), Offset(0f, y), Size(size.width, h), r)
                 val x = inset + (size.width - 2 * inset) * part
                 drawRoundRect(Brush.horizontalGradient(listOf(p.accentLo, p.accentHi), 0f, x.coerceAtLeast(1f)), Offset(0f, y), Size(x, h), r)
-                if (focused) drawCircle(p.tones.blue.glow, 20.dp.toPx(), Offset(x, size.height / 2))
+                if (focused) { val at = Offset(x, size.height / 2); drawCircle(p.tones.blue.glow, 21.dp.toPx(), at); drawCircle(p.accent, 17.dp.toPx(), at, style = Stroke(2.5.dp.toPx())) }
             },
     ) {
         Box(Modifier.align(Alignment.CenterStart).offset { IntOffset(((width - 28.dp.roundToPx()) * part).roundToInt().coerceAtLeast(0), 0) }.size(28.dp).surface(14.dp, Knob))
@@ -609,7 +652,8 @@ fun DialogFrame(onDismiss: () -> Unit, content: @Composable () -> Unit) =
         LaunchedEffect(window, scrim) { window?.setDimAmount(scrim.alpha) }
         val shown = remember { MutableTransitionState(false).apply { targetState = true } }
         Box(
-            Modifier.fillMaxSize().clickable(remember { MutableInteractionSource() }, null, onClickLabel = t("Close"), onClick = onDismiss).safeDrawingPadding().imePadding().padding(18.dp),
+            // Not a stop for the keyboard: Back and the close button do the same there.
+            Modifier.fillMaxSize().focusProperties { canFocus = false }.clickable(remember { MutableInteractionSource() }, null, onClickLabel = t("Close"), onClick = onDismiss).safeDrawingPadding().imePadding().padding(18.dp),
             contentAlignment = Alignment.Center,
         ) { AnimatedVisibility(shown, enter = fadeIn(Motion.fade()) + scaleIn(Motion.plain(), initialScale = .94f)) { content() } }
     }

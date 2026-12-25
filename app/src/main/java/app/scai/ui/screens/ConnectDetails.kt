@@ -45,6 +45,7 @@ import app.scai.core.compat.Conn
 import app.scai.core.compat.Support
 import app.scai.core.log.ReportFile
 import app.scai.ui.AppViewModel
+import app.scai.ui.FACTS
 import app.scai.ui.ToastKind
 import app.scai.ui.components.Chevron
 import app.scai.ui.components.GlassButton
@@ -250,7 +251,7 @@ private fun ModelLookup(onDismiss: () -> Unit) {
                         }
                     }
                     val expected = if (f.verification == Verification.NOT_VERIFIED) t("Per documents: %s", t(f.support.label)) else ""
-                    val more = listOf(expected, t(f.via), t(f.note)).filter { it.isNotBlank() && it != "—" }.joinToString(" · ")
+                    val more = listOf(expected, t(f.via), t(f.note)).filter { it.isNotBlank() && it != "—" }.joinToString(FACTS)
                     if (more.isNotEmpty()) Text(more, style = ScaiType.caption, color = ScaiColors.TextTertiary)
                 }
             }

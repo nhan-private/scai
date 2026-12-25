@@ -53,6 +53,7 @@ import app.scai.core.transfer.TransferManager
 import app.scai.core.transfer.TransferRecord
 import app.scai.core.transfer.TransferState
 import app.scai.ui.AppViewModel
+import app.scai.ui.FACTS
 import app.scai.ui.components.ButtonKind
 import app.scai.ui.components.DialogTitle
 import app.scai.ui.components.EmptyState
@@ -194,7 +195,7 @@ private fun CardPreview(vm: AppViewModel, item: RemoteMediaItem, onImport: () ->
     Text(listOfNotNull(
         t(when (item.kind) { MediaKind.PHOTO -> "Photo"; MediaKind.RAW -> "RAW"; MediaKind.VIDEO -> "Video"; else -> "File" }), item.size.takeIf { it > 0 }?.let { fileSize(it) }, item.dateMillis?.let { dateTime(it) },
         if (item.width > 0) "${item.width} × ${item.height}" else null,
-    ).joinToString(" · "), style = ScaiType.caption, color = ScaiColors.TextSecondary)
+    ).joinToString(FACTS), style = ScaiType.caption, color = ScaiColors.TextSecondary)
     Text(t(if (bmp != null) "This is the camera's small picture. Copy the file to see it in full size." else "The camera sends no small picture for this file."), style = ScaiType.caption, color = ScaiColors.TextTertiary)
     if (saved == true) StatusPill(t("Already on this phone"), ScaiColors.Good, icon = Glyph.CheckCircle)
     GlassButton(t("Copy to this phone"), onImport, Modifier.fillMaxWidth(), icon = Glyph.Download, kind = ButtonKind.Primary, enabled = saved != true)

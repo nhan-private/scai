@@ -59,6 +59,7 @@ import app.scai.ui.theme.Motion
 import app.scai.ui.theme.ScaiPalette
 import app.scai.ui.theme.ScaiUi
 import app.scai.ui.theme.Tokens
+import app.scai.ui.theme.focusRing
 import kotlin.math.abs
 import kotlin.math.cos
 import kotlin.math.sin
@@ -286,30 +287,25 @@ fun Modifier.well(radius: Dp, on: Boolean = false): Modifier = composed {
 
 /**
  * Feedback shared by every control: shrinks at once when pressed and springs back, lifts under a mouse pointer,
- * and shows a soft ring when reached with a keyboard or D-pad. Reduced motion keeps the ring and dims instead.
+ * and shows the focus ring when reached with a keyboard or D-pad. Reduced motion keeps the ring and dims instead.
  */
 fun Modifier.touchFeedback(source: InteractionSource, pressed: Float = Tokens.pressButton, radius: Dp = Tokens.radiusPill.dp): Modifier = composed {
     val reduce = LocalScaiUi.current.reduceMotion
-    val ring = LocalScaiPalette.current.tones.blue.glow
     val isPressed by source.collectIsPressedAsState()
     val isHovered by source.collectIsHoveredAsState()
-    val isFocused by source.collectIsFocusedAsState()
     val target = if (reduce) 1f else if (isPressed) pressed else if (isHovered) 1.03f else 1f
     val scale by animateFloatAsState(target, if (isPressed) Motion.press() else Motion.bouncy(), label = "press")
     val dim by animateFloatAsState(if (reduce && isPressed) .72f else 1f, Motion.fade(), label = "dim")
-    val focus by animateFloatAsState(if (isFocused) 1f else 0f, Motion.fade(), label = "focus")
-    graphicsLayer { scaleX = scale; scaleY = scale; alpha = dim }.drawBehind {
-        if (focus > 0f) {
-            val r = radius.toPx().coerceAtMost(size.minDimension / 2)
-            for ((grow, a) in FOCUS_RING) {
-                val g = grow.dp.toPx()
-                drawRoundRect(ring, Offset(-g / 2, -g / 2), Size(size.width + g, size.height + g), CornerRadius(r + g / 2), Stroke(g), alpha = a * focus)
-            }
-        }
-    }
+    graphicsLayer { scaleX = scale; scaleY = scale; alpha = dim }.focusMark(source, radius)
 }
 
-private val FOCUS_RING = listOf(3f to 1f, 9f to .28f, 16f to .12f)
+/** Draws the focus ring over a control while it is reached with a keyboard or D-pad. */
+fun Modifier.focusMark(source: InteractionSource, radius: Dp = Tokens.radiusPill.dp): Modifier = composed {
+    val p = LocalScaiPalette.current
+    val focused by source.collectIsFocusedAsState()
+    val strength by animateFloatAsState(if (focused) 1f else 0f, Motion.fade(), label = "focus")
+    drawWithContent { drawContent(); focusRing(p, radius.toPx(), strength) }
+}
 
 // ------------------------------------------------------------------------------------------------ wallpaper
 
