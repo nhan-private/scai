@@ -5,89 +5,67 @@ import android.net.Uri
 import android.provider.Settings as AndroidSettings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.statusBars
-import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.layout.wrapContentWidth
-import androidx.compose.foundation.layout.windowInsetsPadding
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.BasicTextField
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Accessibility
-import androidx.compose.material.icons.rounded.AutoAwesome
-import androidx.compose.material.icons.rounded.CameraAlt
-import androidx.compose.material.icons.rounded.CloudSync
-import androidx.compose.material.icons.rounded.CalendarMonth
-import androidx.compose.material.icons.rounded.Folder
-import androidx.compose.material.icons.rounded.Info
-import androidx.compose.material.icons.rounded.Language
-import androidx.compose.material.icons.rounded.LightMode
-import androidx.compose.material.icons.rounded.PhotoLibrary
-import androidx.compose.material.icons.rounded.Restore
-import androidx.compose.material.icons.rounded.SdCard
-import androidx.compose.material.icons.rounded.Security
-import androidx.compose.material.icons.rounded.Usb
-import androidx.compose.material.icons.rounded.Vibration
-import androidx.compose.material.icons.rounded.Videocam
-import androidx.compose.material.icons.rounded.Wifi
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.documentfile.provider.DocumentFile
 import app.scai.BuildConfig
+import app.scai.R
 import app.scai.settings.CameraSaveTarget
 import app.scai.settings.FormatFilter
 import app.scai.settings.InputProfile
 import app.scai.settings.SignalFormat
 import app.scai.settings.StorageDestination
+import app.scai.settings.ThemeMode
+import app.scai.settings.TransferSettings
 import app.scai.settings.TransferSize
 import app.scai.ui.AppViewModel
-import app.scai.ui.components.GlassButton
+import app.scai.ui.ToastKind
+import app.scai.ui.components.ConfirmDialog
 import app.scai.ui.components.GlassCard
+import app.scai.ui.components.GlassDialog
 import app.scai.ui.components.GlassSegmented
+import app.scai.ui.components.GlassTextField
 import app.scai.ui.components.Hairline
 import app.scai.ui.components.OptionPicker
+import app.scai.ui.components.Page
+import app.scai.ui.components.ScreenTitle
 import app.scai.ui.components.SectionHeader
+import app.scai.ui.components.SettingBlock
 import app.scai.ui.components.SettingRow
+import app.scai.ui.components.SheetHeader
 import app.scai.ui.components.SliderRow
 import app.scai.ui.components.ToggleRow
 import app.scai.ui.components.UnavailableNote
-import app.scai.ui.glass.GlassSurface
-import app.scai.ui.glass.GlassTone
+import app.scai.ui.components.rise
+import app.scai.ui.icons.Glyph
 import app.scai.ui.t
 import app.scai.ui.theme.ScaiColors
 import app.scai.ui.theme.ScaiType
+import app.scai.ui.theme.Tone
+
+private enum class Pick { SAVE_TARGET, SIGNAL, PROFILE, LANGUAGE }
 
 @Composable
-fun SettingsScreen(vm: AppViewModel, contentPadding: Modifier, onLanguageChanged: () -> Unit) {
+fun SettingsScreen(vm: AppViewModel, bars: PaddingValues, onLanguageChanged: () -> Unit) {
     val s by vm.settings.collectAsState()
     val repo = vm.graph.settings
-    val tr = s.transfer
     val context = LocalContext.current
-    var picker by remember { mutableStateOf<String?>(null) }
-    val folderLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri: Uri? ->
+    var pick by rememberSaveable { mutableStateOf<Pick?>(null) }
+    var restore by rememberSaveable { mutableStateOf(false) }
+    var licences by rememberSaveable { mutableStateOf(false) }
+    val chooseFolder = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri: Uri? ->
         if (uri != null) {
             runCatching { context.contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION) }
             val label = DocumentFile.fromTreeUri(context, uri)?.name ?: uri.lastPathSegment
@@ -95,159 +73,156 @@ fun SettingsScreen(vm: AppViewModel, contentPadding: Modifier, onLanguageChanged
         }
     }
 
-    LazyColumn(Modifier.fillMaxSize().then(contentPadding).wrapContentWidth().widthIn(max = 820.dp), contentPadding = PaddingValues(start = 14.dp, end = 14.dp, bottom = 40.dp)) {
-        item {
-            Text(t("Settings"), style = ScaiType.display, color = ScaiColors.TextPrimary, modifier = Modifier.windowInsetsPadding(WindowInsets.statusBars).padding(start = 4.dp, top = 8.dp))
-        }
-        // ---------------------------------------------------------- Auto Transfer
-        item {
-            SectionHeader(t("Auto Transfer"))
+    Page(bars) {
+        ScreenTitle(t("Settings"), Modifier.rise(0))
+
+        Column(Modifier.rise(1)) {
+            SectionHeader(t("Appearance"))
             GlassCard {
-                ToggleRow(t("Transfer automatically after capture"), tr.autoTransfer, { v -> repo.updateTransfer { it.copy(autoTransfer = v) } },
-                    t("Files the camera produces are saved straight to this phone"), Icons.Rounded.CloudSync)
+                SettingBlock(null) { GlassSegmented(listOf(t("Automatic"), t("Dark"), t("Light")), s.ui.theme.ordinal, { i -> repo.updateUi { it.copy(theme = ThemeMode.entries[i]) } }) }
+                SliderRow(t("Glass transparency"), s.ui.glassIntensity, 0f..1f, "${(s.ui.glassIntensity * 100).toInt()}%", { v -> repo.updateUi { it.copy(glassIntensity = v) } }, enabled = !s.ui.reduceTransparency)
                 Hairline()
-                ToggleRow(t("Over Wi-Fi"), tr.overWifi, { v -> repo.updateTransfer { it.copy(overWifi = v) } }, icon = Icons.Rounded.Wifi, enabled = tr.autoTransfer)
+                ToggleRow(t("Reduce transparency"), s.ui.reduceTransparency, { v -> repo.updateUi { it.copy(reduceTransparency = v) } }, t("Solid backgrounds, easier to read"), Glyph.Layers, Tone.Violet)
                 Hairline()
-                ToggleRow(t("Over USB"), tr.overUsb, { v -> repo.updateTransfer { it.copy(overUsb = v) } }, icon = Icons.Rounded.Usb, enabled = tr.autoTransfer)
+                ToggleRow(t("Reduce motion"), s.ui.reduceMotion, { v -> repo.updateUi { it.copy(reduceMotion = v) } }, t("Also follows “Remove animations” in Android settings"), Glyph.Accessibility, Tone.Green)
                 Hairline()
-                Column(Modifier.padding(16.dp)) {
-                    Text(t("File types"), style = ScaiType.body, color = ScaiColors.TextPrimary)
-                    Spacer(Modifier.height(8.dp))
-                    GlassSegmented(listOf(t("RAW + JPEG"), t("JPEG only"), t("RAW only")), tr.formatFilter.ordinal, { i -> repo.updateTransfer { it.copy(formatFilter = FormatFilter.entries[i]) } })
-                    Spacer(Modifier.height(12.dp))
-                    Text(t("Transfer size"), style = ScaiType.body, color = ScaiColors.TextPrimary)
-                    Spacer(Modifier.height(8.dp))
-                    GlassSegmented(listOf(t("Original file"), t("Optimized preview")), tr.size.ordinal, { i -> repo.updateTransfer { it.copy(size = TransferSize.entries[i]) } })
-                    Text(t(if (tr.size == TransferSize.ORIGINAL) "Byte-for-byte originals at full resolution and quality." else "Saves a 2048 px JPEG copy with EXIF instead of the original (explicitly named _preview). RAW files are not kept in this mode; originals stay on the camera card."),
-                        style = ScaiType.caption, color = if (tr.size == TransferSize.ORIGINAL) ScaiColors.TextTertiary else ScaiColors.Warn, modifier = Modifier.padding(top = 6.dp))
-                }
-                Hairline()
-                ToggleRow(t("Transfer videos"), tr.transferVideos, { v -> repo.updateTransfer { it.copy(transferVideos = v) } }, t("Original movie files, never re-encoded"), Icons.Rounded.Videocam)
-                Hairline()
-                ToggleRow(t("Import new card files automatically"), tr.autoImportNewCardFiles, { v -> repo.updateTransfer { it.copy(autoImportNewCardFiles = v) } },
-                    t("MTP mode: watches the card and imports new photos/videos"), Icons.Rounded.SdCard)
-                Hairline()
-                SettingRow(t("Camera save destination"), t(if (tr.cameraSaveTarget == CameraSaveTarget.PHONE_AND_CARD) "Phone + camera card (recommended: keeps a backup)" else "Phone only"),
-                    Icons.Rounded.CameraAlt, onClick = { picker = "save" })
-                Hairline()
-                SliderRow(t("Automatic retries"), tr.maxRetries.toFloat(), 0f..6f, tr.maxRetries.toString(), { v -> repo.updateTransfer { it.copy(maxRetries = v.toInt()) } }, steps = 5)
-                Hairline()
-                ToggleRow(t("Pause transfer queue"), tr.paused, { v -> vm.graph.transfers.setPaused(v) })
+                SettingRow(t("Language"), when (s.language) { "vi" -> "Tiếng Việt"; "en" -> "English"; else -> t("Same as the phone") }, Glyph.Globe, Tone.Blue, onClick = { pick = Pick.LANGUAGE })
             }
         }
-        // ---------------------------------------------------------- Storage
-        item {
-            SectionHeader(t("Storage destination"))
-            GlassCard {
-                Column(Modifier.padding(16.dp)) {
-                    GlassSegmented(listOf(t("Gallery"), t("SCAI private"), t("Folder")), tr.destination.ordinal, { i ->
-                        if (StorageDestination.entries[i] == StorageDestination.FOLDER && tr.folderUri == null) folderLauncher.launch(null)
-                        else repo.updateTransfer { it.copy(destination = StorageDestination.entries[i]) }
-                    })
-                    Spacer(Modifier.height(8.dp))
-                    Text(t(when (tr.destination) {
-                        StorageDestination.GALLERY -> "Visible in Google Photos and gallery apps (Pictures / Movies). Also shown in the SCAI Library."
-                        StorageDestination.SCAI_PRIVATE -> "Kept in SCAI's own storage, hidden from gallery apps. Removed if SCAI is uninstalled."
-                        StorageDestination.FOLDER -> "Saved into a folder you chose (SD card, USB drive or cloud folder via the system picker)."
-                    }), style = ScaiType.caption, color = ScaiColors.TextTertiary)
-                }
-                if (tr.destination == StorageDestination.GALLERY) {
-                    Hairline()
-                    Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Text(t("Album folder"), style = ScaiType.body, color = ScaiColors.TextPrimary, modifier = Modifier.weight(1f))
-                        var name by remember(tr.albumName) { mutableStateOf(tr.albumName) }
-                        GlassSurface(Modifier.width(150.dp).height(40.dp), shape = RoundedCornerShape(12.dp), tone = GlassTone.Thick, elevation = 0.dp) {
-                            Box(Modifier.fillMaxSize().padding(horizontal = 12.dp), contentAlignment = Alignment.CenterStart) {
-                                BasicTextField(name, { name = it; if (it.isNotBlank()) repo.updateTransfer { s2 -> s2.copy(albumName = it.trim()) } }, singleLine = true,
-                                    textStyle = ScaiType.body.copy(color = ScaiColors.TextPrimary), cursorBrush = SolidColor(Color.White))
-                            }
-                        }
-                    }
-                }
-                if (tr.destination != StorageDestination.SCAI_PRIVATE) {
-                    Hairline()
-                    ToggleRow(t("Organise by date"), tr.organizeByDate, { v -> repo.updateTransfer { it.copy(organizeByDate = v) } },
-                        t("One subfolder per day of capture (yyyy-MM-dd)"), Icons.Rounded.CalendarMonth)
-                }
-                Hairline()
-                SettingRow(t("Chosen folder"), tr.folderLabel ?: t("None"), Icons.Rounded.Folder, onClick = { folderLauncher.launch(null) })
-            }
+
+        Column(Modifier.rise(2)) {
+            SectionHeader(t("Saving to this phone"))
+            SavingCard(vm, s.transfer) { pick = Pick.SAVE_TARGET }
+            SectionHeader(t("Where files go"))
+            DestinationCard(vm, s.transfer) { chooseFolder.launch(null) }
         }
-        // ---------------------------------------------------------- Monitoring
-        item {
-            SectionHeader(t("Monitoring"))
+
+        Column(Modifier.rise(3)) {
+            SectionHeader(t("Shooting"))
             GlassCard {
-                Column(Modifier.padding(16.dp)) {
-                    Text(t("Processing resolution"), style = ScaiType.body, color = ScaiColors.TextPrimary)
-                    Spacer(Modifier.height(8.dp))
-                    val opts = listOf(640, 960, 1280)
-                    GlassSegmented(opts.map { "$it px" }, opts.indexOf(s.processingWidth).coerceAtLeast(0), { i -> repo.setProcessingWidth(opts[i]) })
-                    Text(t("Higher is sharper but uses more power. Scopes always use the frame being shown."), style = ScaiType.caption, color = ScaiColors.TextTertiary, modifier = Modifier.padding(top = 6.dp))
+                ToggleRow(t("Focus before each shot"), s.ui.halfPressBeforeCapture, { v -> repo.updateUi { it.copy(halfPressBeforeCapture = v) } }, t("Half-presses the shutter first, on Wi-Fi connections"), Glyph.Focus, Tone.Teal)
+                Hairline()
+                ToggleRow(t("Keep the screen on"), s.ui.keepScreenOn, { v -> repo.updateUi { it.copy(keepScreenOn = v) } }, t("While SCAI is open"), Glyph.Sun, Tone.Orange)
+                Hairline()
+                ToggleRow(t("Vibrate on touch"), s.ui.haptics, { v -> repo.updateUi { it.copy(haptics = v) } }, icon = Glyph.Vibration, tone = Tone.Violet)
+            }
+
+            SectionHeader(t("Live View"))
+            GlassCard {
+                SettingBlock(t("Detail for monitoring tools"), t("A higher number is sharper but uses more battery. Scopes always measure the picture you see.")) {
+                    val widths = listOf(640, 960, 1280)
+                    GlassSegmented(widths.map { "$it px" }, widths.indexOf(s.processingWidth).coerceAtLeast(0), { i -> repo.setProcessingWidth(widths[i]) })
                 }
                 Hairline()
-                SettingRow(t("Signal format (video devices)"), t(when (s.monitor.signal) { SignalFormat.Auto -> "Automatic"; SignalFormat.Bt709Legal -> "BT.709 · legal 16–235"; SignalFormat.Bt709Full -> "BT.709 · full range"; SignalFormat.Bt601Full -> "BT.601 · full range" }),
-                    onClick = { picker = "signal" })
+                SettingRow(t("Picture profile on the camera"), profileName(s.monitor.profile), Glyph.Lut, Tone.Violet, onClick = { pick = Pick.PROFILE })
                 Hairline()
-                SettingRow(t("Input profile"), when (s.monitor.profile) { InputProfile.Rec709 -> "Rec.709"; InputProfile.SLog3 -> "S-Log3 → Rec.709"; InputProfile.Hlg -> "HLG → Rec.709" }, onClick = { picker = "profile" })
+                SettingRow(t("USB video signal"), t(signalName(s.monitor.signal)), Glyph.Source, Tone.Teal, onClick = { pick = Pick.SIGNAL })
                 Hairline()
                 SliderRow(t("Zebra level"), s.monitor.zebraLevel.toFloat(), 70f..105f, "${s.monitor.zebraLevel}%", { v -> repo.updateMonitor { it.copy(zebraLevel = v.toInt()) } })
-                Hairline()
                 SliderRow(t("Peaking sensitivity"), s.monitor.peakingSensitivity, 0f..1f, "${(s.monitor.peakingSensitivity * 100).toInt()}%", { v -> repo.updateMonitor { it.copy(peakingSensitivity = v) } })
                 Hairline()
-                SettingRow(t("Restore monitoring defaults"), null, Icons.Rounded.Restore, onClick = { repo.restoreMonitorDefaults(); vm.toast("Monitoring settings restored") })
+                SettingRow(t("Reset monitoring tools"), null, Glyph.Restore, Tone.Neutral, onClick = { restore = true })
             }
-        }
-        // ---------------------------------------------------------- Interface
-        item {
-            SectionHeader(t("Interface & accessibility"))
+
+            SectionHeader(t("About SCAI"))
             GlassCard {
-                SliderRow(t("Glass intensity"), s.ui.glassIntensity, 0f..1f, "${(s.ui.glassIntensity * 100).toInt()}%", { v -> repo.updateUi { it.copy(glassIntensity = v) } })
+                SettingRow(t("Version %s", BuildConfig.VERSION_NAME), "${BuildConfig.APPLICATION_ID} · ${BuildConfig.VERSION_CODE}", Glyph.Info, Tone.Blue)
                 Hairline()
-                ToggleRow(t("Reduce transparency"), s.ui.reduceTransparency, { v -> repo.updateUi { it.copy(reduceTransparency = v) } }, t("Solid surfaces for maximum legibility"), Icons.Rounded.LightMode)
-                Hairline()
-                ToggleRow(t("Reduce motion"), s.ui.reduceMotion, { v -> repo.updateUi { it.copy(reduceMotion = v) } }, t("Also follows Android's \"Remove animations\""), Icons.Rounded.Accessibility)
-                Hairline()
-                ToggleRow(t("Haptic feedback"), s.ui.haptics, { v -> repo.updateUi { it.copy(haptics = v) } }, icon = Icons.Rounded.Vibration)
-                Hairline()
-                ToggleRow(t("Keep screen on while SCAI is open"), s.ui.keepScreenOn, { v -> repo.updateUi { it.copy(keepScreenOn = v) } }, icon = Icons.Rounded.AutoAwesome)
-                Hairline()
-                ToggleRow(t("Half-press before capture (Wi-Fi)"), s.ui.halfPressBeforeCapture, { v -> repo.updateUi { it.copy(halfPressBeforeCapture = v) } })
-                Hairline()
-                SettingRow(t("Language"), when (s.language) { "vi" -> "Tiếng Việt"; "en" -> "English"; else -> t("System default") }, Icons.Rounded.Language, onClick = { picker = "lang" })
-            }
-        }
-        // ---------------------------------------------------------- Application
-        item {
-            SectionHeader(t("Application"))
-            GlassCard {
-                SettingRow(t("App version"), "${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE}) · ${BuildConfig.APPLICATION_ID}", Icons.Rounded.Info)
-                Hairline()
-                SettingRow(t("Permissions"), t("Open Android app settings"), Icons.Rounded.Security, onClick = {
+                SettingRow(t("App permissions"), t("Open Android settings"), Glyph.Shield, Tone.Green, onClick = {
                     context.startActivity(Intent(AndroidSettings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:${context.packageName}")))
                 })
                 Hairline()
-                SettingRow(t("SCAI Library"), t("%d items saved through SCAI this session", vm.transferSummary.collectAsState().value.savedThisSession), Icons.Rounded.PhotoLibrary)
+                SettingRow(t("Open-source licences"), t("Typeface and libraries SCAI uses"), Glyph.Book, Tone.Violet, onClick = { licences = true })
             }
-            Spacer(Modifier.height(10.dp))
-            UnavailableNote(t("Remote control, transfer and monitoring follow Sony's documented and community-documented protocols. This build has not yet been validated with physical cameras — see the compatibility list in Connect → Info."))
-            Spacer(Modifier.height(10.dp))
-            Row(horizontalArrangement = Arrangement.Center, modifier = Modifier.fillMaxWidth()) {
-                Text("SCAI · Sony camera companion", style = ScaiType.caption, color = ScaiColors.TextTertiary)
-            }
+            UnavailableNote(t("SCAI is an independent app, not made by Sony. This version has not been tested with a real camera yet."), Modifier.padding(top = 12.dp), Glyph.Info)
         }
     }
 
-    when (picker) {
-        "save" -> OptionPicker(t("Camera save destination"), listOf(CameraSaveTarget.PHONE_AND_CARD.name to t("Phone + camera card"), CameraSaveTarget.PHONE_ONLY.name to t("Phone only")),
-            tr.cameraSaveTarget.name, { k -> repo.updateTransfer { it.copy(cameraSaveTarget = CameraSaveTarget.valueOf(k)) }; picker = null }, { picker = null })
-        "signal" -> OptionPicker(t("Signal format"), SignalFormat.entries.map { it.name to t(when (it) { SignalFormat.Auto -> "Automatic"; SignalFormat.Bt709Legal -> "BT.709 · legal 16–235"; SignalFormat.Bt709Full -> "BT.709 · full range"; SignalFormat.Bt601Full -> "BT.601 · full range" }) },
-            s.monitor.signal.name, { k -> repo.updateMonitor { it.copy(signal = SignalFormat.valueOf(k)) }; picker = null }, { picker = null })
-        "profile" -> OptionPicker(t("Input profile"), listOf("Rec709" to "Rec.709", "SLog3" to "S-Log3 → Rec.709", "Hlg" to "HLG → Rec.709"), s.monitor.profile.name,
-            { k -> repo.updateMonitor { it.copy(profile = InputProfile.valueOf(k)) }; picker = null }, { picker = null })
-        "lang" -> OptionPicker(t("Language"), listOf("system" to t("System default"), "en" to "English", "vi" to "Tiếng Việt"), s.language ?: "system", { k ->
-            picker = null
+    when (pick) {
+        Pick.SAVE_TARGET -> OptionPicker(t("Where the camera saves files"), CameraSaveTarget.entries.map { it.name to t(saveTargetName(it)) }, s.transfer.cameraSaveTarget.name,
+            { k -> repo.updateTransfer { it.copy(cameraSaveTarget = CameraSaveTarget.valueOf(k)) }; pick = null }, { pick = null })
+        Pick.SIGNAL -> OptionPicker(t("USB video signal"), SignalFormat.entries.map { it.name to t(signalName(it)) }, s.monitor.signal.name,
+            { k -> repo.updateMonitor { it.copy(signal = SignalFormat.valueOf(k)) }; pick = null }, { pick = null })
+        Pick.PROFILE -> OptionPicker(t("Picture profile on the camera"), InputProfile.entries.map { it.name to profileName(it) }, s.monitor.profile.name,
+            { k -> repo.updateMonitor { it.copy(profile = InputProfile.valueOf(k)) }; pick = null }, { pick = null })
+        Pick.LANGUAGE -> OptionPicker(t("Language"), listOf("system" to t("Same as the phone"), "vi" to "Tiếng Việt", "en" to "English"), s.language ?: "system", { k ->
+            pick = null
             repo.setLanguage(if (k == "system") null else k)
             onLanguageChanged()
-        }, { picker = null })
+        }, { pick = null })
+        null -> {}
     }
+    if (restore) ConfirmDialog(Glyph.Restore, t("Reset monitoring tools?"), t("Zebra, peaking, scopes and guides go back to their defaults. Your LUTs stay."), t("Reset"),
+        { repo.restoreMonitorDefaults(); restore = false; vm.toast("Monitoring tools reset", ToastKind.DONE) }, { restore = false }, danger = false, dismiss = t("Cancel"))
+    if (licences) Licences { licences = false }
+}
+
+internal fun signalName(f: SignalFormat) = when (f) { SignalFormat.Auto -> "Automatic"; SignalFormat.Bt709Legal -> "BT.709 · 16–235"; SignalFormat.Bt709Full -> "BT.709 · 0–255"; SignalFormat.Bt601Full -> "BT.601 · 0–255" }
+internal fun profileName(p: InputProfile) = when (p) { InputProfile.Rec709 -> "Rec.709"; InputProfile.SLog3 -> "S-Log3 → Rec.709"; InputProfile.Hlg -> "HLG → Rec.709" }
+private fun saveTargetName(t: CameraSaveTarget) = when (t) { CameraSaveTarget.PHONE_AND_CARD -> "Phone and memory card"; CameraSaveTarget.PHONE_ONLY -> "Phone only" }
+
+@Composable
+private fun SavingCard(vm: AppViewModel, tr: TransferSettings, onSaveTarget: () -> Unit) = GlassCard {
+    val repo = vm.graph.settings
+    ToggleRow(t("Save right after shooting"), tr.autoTransfer, { v -> repo.updateTransfer { it.copy(autoTransfer = v) } }, t("New files go straight to this phone"), Glyph.Sync, Tone.Green)
+    Hairline()
+    ToggleRow(t("Save over Wi-Fi"), tr.overWifi, { v -> repo.updateTransfer { it.copy(overWifi = v) } }, icon = Glyph.Wifi, tone = Tone.Teal, enabled = tr.autoTransfer)
+    Hairline()
+    ToggleRow(t("Save over USB"), tr.overUsb, { v -> repo.updateTransfer { it.copy(overUsb = v) } }, icon = Glyph.Usb, tone = Tone.Blue, enabled = tr.autoTransfer)
+    Hairline()
+    ToggleRow(t("Save movies"), tr.transferVideos, { v -> repo.updateTransfer { it.copy(transferVideos = v) } }, t("Original files, never re-encoded"), Glyph.Video, Tone.Red)
+    Hairline()
+    ToggleRow(t("Copy new files from the card"), tr.autoImportNewCardFiles, { v -> repo.updateTransfer { it.copy(autoImportNewCardFiles = v) } }, t("When the camera is connected in MTP mode"), Glyph.Card, Tone.Orange)
+    Hairline()
+    SettingBlock(t("Photo files to save")) {
+        GlassSegmented(listOf("RAW + JPEG", "JPEG", "RAW"), tr.formatFilter.ordinal, { i -> repo.updateTransfer { it.copy(formatFilter = FormatFilter.entries[i]) } })
+    }
+    val small = tr.size == TransferSize.OPTIMIZED_PREVIEW
+    SettingBlock(t("Photo size"), t(if (small) "Saves a JPEG copy 2048 px wide, named _preview. RAW files and originals stay on the memory card." else "Saves the exact file from the camera, at full size and quality."),
+        noteColor = if (small) ScaiColors.Warn else ScaiColors.TextTertiary) {
+        GlassSegmented(listOf(t("Original file"), t("Small copy")), tr.size.ordinal, { i -> repo.updateTransfer { it.copy(size = TransferSize.entries[i]) } })
+    }
+    Hairline()
+    SettingRow(t("Where the camera saves files"), t(saveTargetName(tr.cameraSaveTarget)), Glyph.Camera, Tone.Violet, onClick = onSaveTarget)
+    Hairline()
+    SliderRow(t("Retries when a file fails"), tr.maxRetries.toFloat(), 0f..6f, tr.maxRetries.toString(), { v -> repo.updateTransfer { it.copy(maxRetries = v.toInt()) } }, steps = 5)
+    Hairline()
+    ToggleRow(t("Pause all transfers"), tr.paused, { v -> vm.graph.transfers.setPaused(v) }, icon = Glyph.Pause, tone = Tone.Neutral)
+}
+
+@Composable
+private fun DestinationCard(vm: AppViewModel, tr: TransferSettings, onChooseFolder: () -> Unit) = GlassCard {
+    val repo = vm.graph.settings
+    SettingBlock(null, t(when (tr.destination) {
+        StorageDestination.GALLERY -> "Shown in Google Photos and other gallery apps, and in the SCAI library."
+        StorageDestination.SCAI_PRIVATE -> "Only SCAI can open these files. Android deletes them if you uninstall SCAI."
+        StorageDestination.FOLDER -> "Saved in the folder you choose, such as an SD card or a USB drive."
+    })) {
+        GlassSegmented(listOf(t("Gallery"), t("Only in SCAI"), t("Folder")), tr.destination.ordinal, { i ->
+            if (StorageDestination.entries[i] == StorageDestination.FOLDER && tr.folderUri == null) onChooseFolder()
+            else repo.updateTransfer { it.copy(destination = StorageDestination.entries[i]) }
+        })
+    }
+    if (tr.destination == StorageDestination.GALLERY) SettingBlock(t("Album name")) {
+        var name by remember(tr.albumName) { mutableStateOf(tr.albumName) }
+        GlassTextField(name, { name = it; if (it.isNotBlank()) repo.updateTransfer { old -> old.copy(albumName = it.trim()) } }, "SCAI", icon = Glyph.Library)
+    }
+    if (tr.destination == StorageDestination.FOLDER) {
+        Hairline()
+        SettingRow(tr.folderLabel ?: t("No folder chosen"), t("Choose another folder"), Glyph.Folder, Tone.Orange, onClick = onChooseFolder)
+    }
+    if (tr.destination != StorageDestination.SCAI_PRIVATE) {
+        Hairline()
+        ToggleRow(t("One folder per day"), tr.organizeByDate, { v -> repo.updateTransfer { it.copy(organizeByDate = v) } }, t("Named by shooting date, such as 2026-01-31"), Glyph.Calendar, Tone.Red)
+    }
+}
+
+@Composable
+private fun Licences(onDismiss: () -> Unit) = GlassDialog(onDismiss, maxWidth = 520.dp) {
+    val context = LocalContext.current
+    val inter = remember { context.resources.openRawResource(R.raw.inter_license).bufferedReader().use { it.readText() } }
+    SheetHeader(t("Open-source licences"), onDismiss)
+    Text(t("AndroidX and Jetpack Compose, Kotlin and kotlinx.coroutines: Apache License 2.0."), style = ScaiType.body, color = ScaiColors.TextSecondary)
+    Text(t("Inter typeface: SIL Open Font License 1.1."), style = ScaiType.body, color = ScaiColors.TextSecondary)
+    Text(inter, style = ScaiType.caption, color = ScaiColors.TextTertiary)
 }

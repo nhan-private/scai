@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="notif_channel">Kết nối máy ảnh và truyền tệp</string>
+    <string name="notif_connected">Đang kết nối với %1$s</string>
+    <string name="notif_connecting">Đang kết nối với máy ảnh…</string>
+    <string name="notif_reconnecting">Đang nối lại với máy ảnh…</string>
+    <string name="notif_saving">Đang lưu tệp từ máy ảnh</string>
+    <string name="notif_transfers">Còn lại: %1$d tệp · Đã lưu: %2$d</string>
+    <string name="notif_saved">Đã lưu: %1$d tệp</string>
+
+    <string name="crash_title">SCAI vừa dừng đột ngột</string>
+    <string name="crash_body">Bạn chép hoặc gửi báo cáo này cho người làm ứng dụng để tìm lỗi. Báo cáo không có mật khẩu hay tệp riêng của bạn.</string>
+    <string name="crash_copy">Chép</string>
+    <string name="crash_copied">Đã chép báo cáo</string>
+    <string name="crash_share">Gửi báo cáo</string>
+    <string name="crash_open">Mở SCAI</string>
+    <string name="crash_close">Đóng</string>
+</resources>

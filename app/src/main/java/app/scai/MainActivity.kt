@@ -7,7 +7,6 @@ import android.hardware.usb.UsbDevice
 import android.hardware.usb.UsbManager
 import android.os.Build
 import android.os.Bundle
-import android.os.LocaleList
 import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
@@ -15,24 +14,17 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.lifecycle.lifecycleScope
 import app.scai.settings.SettingsRepository
+import app.scai.settings.ThemeMode
 import app.scai.ui.ScaiRoot
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
-import java.util.Locale
 
 class MainActivity : ComponentActivity() {
 
     private val graph get() = (application as ScaiApplication).graph
 
-    override fun attachBaseContext(newBase: Context) {
-        // Language preference from 0.3.0 ("scai_language"); unset = follow the device.
-        val code = SettingsRepository.storedLanguage(newBase)
-        if (code == null) { super.attachBaseContext(newBase); return }
-        val locale = Locale.forLanguageTag(code)
-        Locale.setDefault(locale)
-        val cfg = Configuration(newBase.resources.configuration).apply { setLocales(LocaleList(locale)) }
-        super.attachBaseContext(newBase.createConfigurationContext(cfg))
-    }
+    // Language preference from 0.3.0 ("scai_language"); unset = follow the device.
+    override fun attachBaseContext(newBase: Context) = super.attachBaseContext(SettingsRepository.localized(newBase))
 
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge(
@@ -60,6 +52,10 @@ class MainActivity : ComponentActivity() {
 
     private fun startUi() {
         uiStarted = true
+        // Seen for a moment before the first frame (start, rotation): the colour of the chosen appearance.
+        val night = resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK == Configuration.UI_MODE_NIGHT_YES
+        val dark = when (graph.settings.settings.value.ui.theme) { ThemeMode.DARK -> true; ThemeMode.LIGHT -> false; ThemeMode.SYSTEM -> night }
+        window.setBackgroundDrawableResource(if (dark) R.color.window_dark else R.color.window_light)
         setContent { ScaiRoot(graph, onLanguageChanged = { recreate() }) }
         handleUsbIntent(intent)
         lifecycleScope.launch {

@@ -1,62 +1,34 @@
 package app.scai.ui.screens
 
-import app.scai.ui.HoldLiveView
-import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.core.Spring
-import androidx.compose.animation.core.spring
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.slideInVertically
-import androidx.compose.animation.slideOutVertically
-import androidx.compose.animation.togetherWith
-import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.background
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBars
-import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
+import androidx.compose.foundation.lazy.grid.LazyGridScope
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Add
-import androidx.compose.material.icons.rounded.CenterFocusStrong
-import androidx.compose.material.icons.rounded.ChevronLeft
-import androidx.compose.material.icons.rounded.ChevronRight
-import androidx.compose.material.icons.rounded.FilterCenterFocus
-import androidx.compose.material.icons.rounded.KeyboardArrowDown
-import androidx.compose.material.icons.rounded.KeyboardArrowUp
-import androidx.compose.material.icons.rounded.KeyboardDoubleArrowLeft
-import androidx.compose.material.icons.rounded.KeyboardDoubleArrowRight
-import androidx.compose.material.icons.rounded.Lock
-import androidx.compose.material.icons.rounded.Remove
-import androidx.compose.material.icons.rounded.Tune
-import androidx.compose.material.icons.rounded.ZoomIn
-import androidx.compose.material.icons.rounded.ZoomOut
-import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -64,17 +36,13 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.IntOffset
-import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import app.scai.core.camera.CameraProp
 import app.scai.core.camera.Capability
@@ -82,145 +50,161 @@ import app.scai.core.camera.FocusState
 import app.scai.core.camera.MagnifierAction
 import app.scai.core.camera.PropGroup
 import app.scai.core.camera.PropId
+import app.scai.core.camera.Workflow
 import app.scai.core.connection.LinkState
 import app.scai.ui.AppViewModel
+import app.scai.ui.HoldLiveView
+import app.scai.ui.components.ButtonKind
+import app.scai.ui.components.CameraPicture
 import app.scai.ui.components.EmptyState
 import app.scai.ui.components.GlassButton
+import app.scai.ui.components.GlassCard
+import app.scai.ui.components.GlassChip
 import app.scai.ui.components.GlassIconButton
 import app.scai.ui.components.GlassSegmented
+import app.scai.ui.components.HoldButton
 import app.scai.ui.components.OptionPicker
+import app.scai.ui.components.PAGE_MARGIN
+import app.scai.ui.components.Page
+import app.scai.ui.components.RollingValue
+import app.scai.ui.components.ScreenTitle
 import app.scai.ui.components.SectionHeader
 import app.scai.ui.components.StatusPill
 import app.scai.ui.components.UnavailableNote
+import app.scai.ui.components.fadeEnds
+import app.scai.ui.components.fadeUnderStatusBar
+import app.scai.ui.components.focusColor
 import app.scai.ui.components.haptic
+import app.scai.ui.components.rise
+import app.scai.ui.components.sides
+import app.scai.ui.components.statusBarHeight
+import app.scai.ui.glass.GlassKind
 import app.scai.ui.glass.GlassSurface
-import app.scai.ui.glass.GlassTone
-import app.scai.ui.glass.pressScale
+import app.scai.ui.glass.touchFeedback
+import app.scai.ui.icons.Glyph
+import app.scai.ui.icons.ScaiIcon
 import app.scai.ui.t
+import app.scai.ui.theme.Appearance
+import app.scai.ui.theme.DarkPalette
+import app.scai.ui.theme.Motion
 import app.scai.ui.theme.ScaiColors
 import app.scai.ui.theme.ScaiType
+import app.scai.ui.theme.Tokens
 
-private val groupOrder = listOf(PropGroup.EXPOSURE, PropGroup.COLOR, PropGroup.FOCUS, PropGroup.SHOOTING, PropGroup.FILE, PropGroup.ADVANCED)
-private fun groupLabel(g: PropGroup) = when (g) {
-    PropGroup.EXPOSURE -> "Exposure"; PropGroup.COLOR -> "White balance & colour"; PropGroup.FOCUS -> "Focus"
-    PropGroup.SHOOTING -> "Shooting"; PropGroup.FILE -> "Image & recording"; PropGroup.ADVANCED -> "All other camera properties"
+private val groupOrder = listOf(PropGroup.EXPOSURE, PropGroup.FOCUS, PropGroup.COLOR, PropGroup.SHOOTING, PropGroup.FILE, PropGroup.ADVANCED)
+
+private fun groupLabel(g: PropGroup): String = when (g) {
+    PropGroup.EXPOSURE -> "Exposure"; PropGroup.FOCUS -> "Focus"; PropGroup.COLOR -> "Colour"
+    PropGroup.SHOOTING -> "Shooting"; PropGroup.FILE -> "File"; PropGroup.ADVANCED -> "Other"
 }
 
+/** Groups offered as filters on the "All settings" view; files and shooting belong together. */
+private val filters = listOf("All" to groupOrder, "Exposure" to listOf(PropGroup.EXPOSURE), "Focus" to listOf(PropGroup.FOCUS), "Colour" to listOf(PropGroup.COLOR), "File" to listOf(PropGroup.FILE, PropGroup.SHOOTING))
+
 @Composable
-fun ControlScreen(vm: AppViewModel, contentPadding: Modifier) {
+fun ControlScreen(vm: AppViewModel, bars: PaddingValues, onConnect: () -> Unit) {
     HoldLiveView(vm)
     val props by vm.props.collectAsState()
     val caps by vm.caps.collectAsState()
     val link by vm.link.collectAsState()
-    val session by vm.session.collectAsState()
     var picking by remember { mutableStateOf<CameraProp?>(null) }
-    var filter by rememberSaveable { mutableStateOf(0) }
+    var view by rememberSaveable { mutableIntStateOf(0) }
+    var filter by rememberSaveable { mutableIntStateOf(0) }
 
-    Box(Modifier.fillMaxSize().then(contentPadding)) {
-        if (link !is LinkState.Connected || Capability.PROPERTY_CONTROL !in caps) {
-            Column(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.statusBars).padding(16.dp), verticalArrangement = Arrangement.Center) {
-                GlassSurface(Modifier.fillMaxWidth(), shape = RoundedCornerShape(28.dp)) {
-                    EmptyState(Icons.Rounded.Tune, t("Remote control unavailable"),
-                        if (link is LinkState.Connected) t("This connection (%s) does not allow camera settings to be changed. Use USB \"PC Remote\" or Wi-Fi remote shooting.", session?.kind?.name ?: "")
-                        else t("Connect a camera in the Connect tab. Settings appear here exactly as the camera reports them."))
+    if (link !is LinkState.Connected || Capability.PROPERTY_CONTROL !in caps) {
+        Page(bars) {
+            ScreenTitle(t("Control"), Modifier.rise(0))
+            GlassCard(Modifier.rise(1)) {
+                val connected = link is LinkState.Connected
+                EmptyState(Glyph.Sliders, t(if (connected) "Settings cannot be changed here" else "No camera connected"),
+                    t(if (connected) "This connection only copies files. To change settings, use USB with PC Remote, or Wi-Fi."
+                    else "Connect your camera to change shutter speed, aperture, ISO and more from this phone.")) {
+                    GlassButton(t(if (connected) "Change connection" else "Connect a camera"), onConnect, Modifier.fillMaxWidth(), icon = Glyph.Connect, kind = ButtonKind.Primary)
                 }
             }
-            return@Box
         }
-        val tabs = listOf(t("Photo"), t("Video"), t("All"), t("Exposure"), t("Focus"), t("Colour"), t("File"))
-        val visibleGroups = when (filter) {
-            0, 1 -> emptyList()
-            3 -> listOf(PropGroup.EXPOSURE); 4 -> listOf(PropGroup.FOCUS); 5 -> listOf(PropGroup.COLOR)
-            6 -> listOf(PropGroup.FILE, PropGroup.SHOOTING); else -> groupOrder
-        }
+        return
+    }
+    val top = statusBarHeight()
+    Box(Modifier.fillMaxSize().padding(bars.sides()).fadeUnderStatusBar(top), contentAlignment = Alignment.TopCenter) {
         LazyVerticalGrid(
-            columns = GridCells.Adaptive(150.dp),
-            modifier = Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(start = 14.dp, end = 14.dp, top = 8.dp, bottom = 24.dp),
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp),
+            GridCells.Adaptive(150.dp), Modifier.widthIn(max = 760.dp).fillMaxSize(),
+            contentPadding = PaddingValues(start = PAGE_MARGIN, end = PAGE_MARGIN, top = top + 8.dp, bottom = bars.calculateBottomPadding() + 8.dp),
+            horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            item(span = { GridItemSpan(maxLineSpan) }) {
-                Column(Modifier.windowInsetsPadding(WindowInsets.statusBars)) {
-                    ControlHeader(vm)
+            wide("head") {
+                Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                    ScreenTitle(t("Control"))
+                    ControlHeader(vm, caps)
                     StaleSettingsNote(vm)
-                    Spacer(Modifier.height(10.dp))
-                    GlassSegmented(tabs, filter, { filter = it }, Modifier.fillMaxWidth())
+                    GlassSegmented(listOf(t("Photo"), t("Video"), t("All settings")), view, { view = it })
                 }
             }
-            if (filter == 0) item(span = { GridItemSpan(maxLineSpan) }) {
-                Column {
-                    WorkflowCard(vm, app.scai.core.camera.Workflow.PHOTO)
-                    PhotoControlsPanel(vm) { FocusPanel(vm, caps) }
-                    ColourWorkflowCard(vm)
+            if (view < 2) {
+                val workflow = if (view == 1) Workflow.VIDEO else Workflow.PHOTO
+                wide("workflow$view") { WorkflowCard(vm, workflow) }
+                wide("controls$view") {
+                    Column {
+                        if (view == 1) VideoControlsPanel(vm) { FocusPanel(vm, caps) } else PhotoControlsPanel(vm) { FocusPanel(vm, caps) }
+                    }
+                }
+                wide("colour") { ColourWorkflowCard(vm) }
+            } else {
+                wide("filter") {
+                    val scroll = rememberScrollState()
+                    Row(Modifier.fillMaxWidth().fadeEnds(scroll).horizontalScroll(scroll), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        filters.forEachIndexed { i, (name, _) -> GlassChip(t(name), filter == i, { filter = i }) }
+                    }
+                }
+                for (g in filters[filter].second) {
+                    val list = props.filter { it.id.group == g }
+                    if (list.isEmpty() && g != PropGroup.FOCUS) continue
+                    wide("title$g") { SectionHeader(t(groupLabel(g)), Modifier.padding(top = 0.dp)) }
+                    if (g == PropGroup.FOCUS) wide("focus") { FocusPanel(vm, caps) }
+                    items(list, key = { it.code + it.id }) { p -> PropTile(p, onPick = { picking = p }, onStep = { d -> vm.stepProperty(p, d) }) }
                 }
             }
-            if (filter == 1) item(span = { GridItemSpan(maxLineSpan) }) {
-                Column {
-                    WorkflowCard(vm, app.scai.core.camera.Workflow.VIDEO)
-                    VideoControlsPanel(vm) { FocusPanel(vm, caps) }
-                    ColourWorkflowCard(vm)
-                }
-            }
-            for (g in visibleGroups) {
-                val list = props.filter { it.id.group == g }
-                if (g == PropGroup.FOCUS) {
-                    item(span = { GridItemSpan(maxLineSpan) }) { SectionHeader(t(groupLabel(g))) }
-                    item(span = { GridItemSpan(maxLineSpan) }) { FocusPanel(vm, caps) }
-                } else if (list.isNotEmpty()) item(span = { GridItemSpan(maxLineSpan) }) { SectionHeader(t(groupLabel(g))) }
-                items(list, key = { it.code + it.id }) { p -> PropTile(p, onPick = { picking = p }, onStep = { d -> vm.stepProperty(p, d) }) }
-            }
-            item(span = { GridItemSpan(maxLineSpan) }) {
-                UnavailableNote(t("Only settings reported by the connected camera are shown. Locked tiles are read-only in the camera's current mode (e.g. aperture in S mode). Changes are sent to the camera and the tile updates when the camera confirms."),
-                    Modifier.padding(top = 8.dp))
+            wide("note") {
+                UnavailableNote(t("SCAI shows only the settings this camera reports. A lock marks what cannot be changed in the current mode, such as the aperture in S mode. A new value appears once the camera confirms it."),
+                    Modifier.padding(top = 8.dp), icon = Glyph.Info)
             }
         }
     }
     picking?.let { p ->
-        OptionPicker(t(p.label), p.options.map { it.key to it.label }, p.currentKey,
-            onPick = { k -> vm.setProperty(p, k); picking = null }, onDismiss = { picking = null })
+        OptionPicker(t(p.label), p.options.map { it.key to it.label }, p.currentKey, onPick = { k -> vm.setProperty(p, k); picking = null }, onDismiss = { picking = null })
     }
 }
+
+/** Grid row across all columns. */
+private fun LazyGridScope.wide(key: String, content: @Composable () -> Unit) = item(key = key, span = { GridItemSpan(maxLineSpan) }) { content() }
 
 /** Shown only while the camera's settings could not be read: the values are the last ones read. */
 @Composable
 private fun StaleSettingsNote(vm: AppViewModel) {
     val status by vm.status.collectAsState()
-    if (!status.propertiesStale) return
-    UnavailableNote(t("Could not read the camera's settings. The values shown are the last ones read and may be out of date."),
-        Modifier.padding(top = 10.dp))
+    if (status.propertiesStale) UnavailableNote(t("The camera's settings could not be read. The values below are the last ones and may have changed."), icon = Glyph.Warning)
 }
 
 @Composable
-private fun ControlHeader(vm: AppViewModel) {
-    val frame by vm.frames.collectAsState()
+private fun ControlHeader(vm: AppViewModel, caps: Set<Capability>) {
     val status by vm.status.collectAsState()
     val session by vm.session.collectAsState()
-    val caps by vm.caps.collectAsState()
-    GlassSurface(Modifier.fillMaxWidth(), shape = RoundedCornerShape(26.dp), tone = GlassTone.Regular) {
-        Row(Modifier.padding(10.dp), verticalAlignment = Alignment.CenterVertically) {
-            Box(Modifier.width(150.dp).aspectRatio(3f / 2f).clip(RoundedCornerShape(16.dp)).background(Color.Black)
-                .pointerInput(caps) {
-                    detectTapGestures { p -> if (Capability.TOUCH_AF in caps) vm.touchFocus(p.x / size.width, p.y / size.height) }
-                }) {
-                frame?.image?.let { b ->
-                    Canvas(Modifier.fillMaxSize()) {
-                        drawImage(b.asImageBitmap(), dstOffset = IntOffset.Zero, dstSize = IntSize(size.width.toInt(), size.height.toInt()))
-                    }
+    val touch = Capability.TOUCH_AF in caps
+    GlassSurface(Modifier.fillMaxWidth()) {
+        Row(Modifier.padding(10.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+            Appearance(DarkPalette) {
+                CameraPicture(vm.frames, Modifier.size(140.dp, 94.dp).clip(RoundedCornerShape(16.dp)), if (touch) ({ u, v -> vm.touchFocus(u, v) }) else null) {
+                    ScaiIcon(Glyph.Video, null, Modifier.align(Alignment.Center), tint = ScaiColors.TextTertiary)
                 }
             }
-            Spacer(Modifier.width(12.dp))
-            Column(Modifier.weight(1f)) {
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(7.dp)) {
                 Text(session?.identity?.displayName ?: "", style = ScaiType.title, color = ScaiColors.TextPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Spacer(Modifier.height(4.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    status.batteryPercent?.let { StatusPill("$it%", if (it < 15) ScaiColors.Rec else ScaiColors.Good) }
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    status.batteryPercent?.let { StatusPill("$it%", if (it < 15) ScaiColors.Bad else ScaiColors.Good, icon = Glyph.Battery) }
                     val f = status.focus
-                    StatusPill(t(when (f) { FocusState.FOCUSED -> "Focused"; FocusState.FOCUSING -> "Focusing"; FocusState.FAILED -> "No focus"; else -> "AF idle" }),
-                        when (f) { FocusState.FOCUSED -> ScaiColors.Good; FocusState.FAILED -> ScaiColors.Rec; else -> ScaiColors.TextSecondary })
+                    if (f != FocusState.IDLE) StatusPill(t(when (f) { FocusState.FOCUSED -> "In focus"; FocusState.FOCUSING -> "Focusing"; else -> "Not in focus" }), focusColor(f))
                 }
-                Spacer(Modifier.height(4.dp))
-                Text(t("Tap the preview to focus there"), style = ScaiType.caption, color = ScaiColors.TextTertiary)
+                if (touch) Text(t("Tap the picture to focus there"), style = ScaiType.caption, color = ScaiColors.TextTertiary)
             }
         }
     }
@@ -231,32 +215,21 @@ private fun PropTile(p: CameraProp, onPick: () -> Unit, onStep: (Int) -> Unit) {
     val src = remember { MutableInteractionSource() }
     val tap = haptic()
     val canPick = p.writable && p.options.isNotEmpty()
-    GlassSurface(
-        Modifier.fillMaxWidth().heightIn(min = 96.dp).pressScale(src, 0.96f).semantics { contentDescription = "${p.label}: ${p.valueLabel}" },
-        shape = RoundedCornerShape(22.dp), tone = GlassTone.Regular, elevation = 6.dp,
-    ) {
+    val name = "${t(p.label)}: ${p.valueLabel}"
+    GlassSurface(Modifier.fillMaxWidth().touchFeedback(src, Tokens.pressCard, 22.dp), radius = 22.dp, kind = GlassKind.Tile) {
         Column(
-            Modifier.fillMaxWidth().clickable(src, null, enabled = canPick) { tap(); onPick() }.padding(14.dp),
+            Modifier.fillMaxWidth().clickable(src, null, enabled = canPick, role = Role.Button) { tap(); onPick() }.semantics { contentDescription = name }.heightIn(min = 78.dp).padding(horizontal = 15.dp, vertical = 13.dp),
+            verticalArrangement = Arrangement.spacedBy(3.dp, Alignment.CenterVertically),
         ) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(t(p.label).uppercase(), style = ScaiType.label, color = ScaiColors.TextTertiary, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
-                if (!p.writable) Icon(Icons.Rounded.Lock, t("Read-only"), Modifier.size(13.dp), tint = ScaiColors.TextTertiary)
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                Text(t(p.label), style = ScaiType.caption, color = ScaiColors.TextSecondary, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                if (!p.writable) ScaiIcon(Glyph.Lock, t("Read-only"), Modifier.size(14.dp), tint = ScaiColors.TextTertiary)
             }
-            Spacer(Modifier.height(6.dp))
-            AnimatedContent(p.valueLabel, transitionSpec = {
-                (slideInVertically(spring(0.8f, Spring.StiffnessMedium)) { it / 2 } + fadeIn()) togetherWith (slideOutVertically { -it / 2 } + fadeOut())
-            }, label = "value") { v ->
-                Text(v, style = ScaiType.title, color = if (p.enabled) ScaiColors.TextPrimary else ScaiColors.TextTertiary, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            }
-            if (p.stepOnly) {
-                Spacer(Modifier.height(8.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    GlassIconButton(Icons.Rounded.Remove, t("Decrease"), { onStep(-1) }, size = 34.dp)
-                    GlassIconButton(Icons.Rounded.Add, t("Increase"), { onStep(1) }, size = 34.dp)
-                }
-            } else if (p.id == PropId.OTHER) {
-                Text(p.code, style = ScaiType.caption, color = ScaiColors.TextTertiary)
-            }
+            RollingValue(p.valueLabel, p.options.indexOfFirst { it.key == p.currentKey }, ScaiType.title, if (p.enabled) ScaiColors.TextPrimary else ScaiColors.TextTertiary)
+            if (p.stepOnly) Row(Modifier.padding(top = 5.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                GlassIconButton(Glyph.Minus, t("Decrease"), { onStep(-1) }, size = 36.dp)
+                GlassIconButton(Glyph.Plus, t("Increase"), { onStep(1) }, size = 36.dp)
+            } else if (p.id == PropId.OTHER) Text(p.code, style = ScaiType.code, color = ScaiColors.TextTertiary)
         }
     }
 }
@@ -264,38 +237,33 @@ private fun PropTile(p: CameraProp, onPick: () -> Unit, onStep: (Int) -> Unit) {
 @Composable
 private fun FocusPanel(vm: AppViewModel, caps: Set<Capability>) {
     val status by vm.status.collectAsState()
-    GlassSurface(Modifier.fillMaxWidth(), shape = RoundedCornerShape(24.dp), tone = GlassTone.Regular) {
-        Column(Modifier.padding(14.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                FocusRing(status.focus)
-                Spacer(Modifier.width(12.dp))
-                Column(Modifier.weight(1f)) {
-                    Text(t("Autofocus"), style = ScaiType.headline, color = ScaiColors.TextPrimary)
-                    Text(t("Hold to focus (half-press). Tap the preview for touch AF."), style = ScaiType.caption, color = ScaiColors.TextSecondary)
-                }
-                if (Capability.HALF_PRESS in caps) HoldButton(t("AF"), onDown = { vm.halfPress(true) }, onUp = { vm.halfPress(false) })
+    GlassCard(padding = PaddingValues(16.dp), gap = 12.dp) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(13.dp)) {
+            FocusRing(status.focus)
+            Column(Modifier.weight(1f)) {
+                Text(t("Autofocus"), style = ScaiType.headline, color = ScaiColors.TextPrimary)
+                Text(t(when {
+                    Capability.HALF_PRESS in caps && Capability.TOUCH_AF in caps -> "Hold AF to focus, or tap the picture above."
+                    Capability.HALF_PRESS in caps -> "Hold AF to focus."
+                    Capability.TOUCH_AF in caps -> "Tap the picture above to focus."
+                    else -> "This connection has no focus control. Focus on the camera."
+                }), style = ScaiType.caption, color = ScaiColors.TextSecondary)
             }
-            Spacer(Modifier.height(12.dp))
-            if (Capability.MANUAL_FOCUS_DRIVE in caps) {
-                Text(t("Manual focus drive").uppercase(), style = ScaiType.label, color = ScaiColors.TextTertiary)
-                Spacer(Modifier.height(8.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                    GlassIconButton(Icons.Rounded.KeyboardDoubleArrowLeft, t("Near, large step"), { vm.driveFocus(-7) })
-                    GlassIconButton(Icons.Rounded.ChevronLeft, t("Near, fine step"), { vm.driveFocus(-1) })
-                    Text(t("Near · Far"), style = ScaiType.caption, color = ScaiColors.TextSecondary, modifier = Modifier.weight(1f), textAlign = androidx.compose.ui.text.style.TextAlign.Center)
-                    GlassIconButton(Icons.Rounded.ChevronRight, t("Far, fine step"), { vm.driveFocus(1) })
-                    GlassIconButton(Icons.Rounded.KeyboardDoubleArrowRight, t("Far, large step"), { vm.driveFocus(7) })
-                }
-                Text(t("Works when the camera is in MF or DMF. Large steps move ~7× faster."), style = ScaiType.caption, color = ScaiColors.TextTertiary, modifier = Modifier.padding(top = 6.dp))
-            } else {
-                UnavailableNote(t("Manual focus drive is not available on this connection. Use the focus ring on the lens, or connect over USB PC Remote."))
-            }
-            if (Capability.TOUCH_AF !in caps) {
-                Spacer(Modifier.height(8.dp))
-                UnavailableNote(t("Touch AF is not reported for this camera/connection."))
-            }
-            if (Capability.FOCUS_MAGNIFY in caps) FocusMagnifierRow(vm, Capability.FOCUS_MAGNIFY_MOVE in caps)
+            if (Capability.HALF_PRESS in caps) HoldButton(t("AF"), t("Hold to focus"), onDown = { vm.halfPress(true) }, onUp = { vm.halfPress(false) }, size = 58.dp)
         }
+        if (Capability.HALF_PRESS in caps && Capability.TOUCH_AF !in caps) UnavailableNote(t("This camera does not report touch AF on this connection."))
+        if (Capability.MANUAL_FOCUS_DRIVE in caps) {
+            Text(t("Manual focus"), style = ScaiType.headline, color = ScaiColors.TextPrimary)
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                GlassIconButton(Glyph.Back, t("Nearer, large step"), { vm.driveFocus(-7) })
+                GlassIconButton(Glyph.ChevronLeft, t("Nearer, small step"), { vm.driveFocus(-1) })
+                Text(t("Near · Far"), style = ScaiType.caption, color = ScaiColors.TextSecondary, modifier = Modifier.weight(1f), textAlign = TextAlign.Center)
+                GlassIconButton(Glyph.ChevronRight, t("Farther, small step"), { vm.driveFocus(1) })
+                GlassIconButton(Glyph.Forward, t("Farther, large step"), { vm.driveFocus(7) })
+            }
+            Text(t("Works in MF and DMF. The outer buttons move about 7 times as far."), style = ScaiType.caption, color = ScaiColors.TextTertiary)
+        } else UnavailableNote(t("SCAI cannot turn the focus ring on this connection. Use the ring on the lens, or connect over USB with PC Remote."))
+        if (Capability.FOCUS_MAGNIFY in caps) FocusMagnifierRow(vm, Capability.FOCUS_MAGNIFY_MOVE in caps)
     }
 }
 
@@ -305,54 +273,24 @@ private fun FocusPanel(vm: AppViewModel, caps: Set<Capability>) {
  */
 @Composable
 private fun FocusMagnifierRow(vm: AppViewModel, canMove: Boolean) {
-    Column(Modifier.padding(top = 14.dp)) {
-        Text(t("Camera focus magnifier").uppercase(), style = ScaiType.label, color = ScaiColors.TextTertiary)
-        Spacer(Modifier.height(8.dp))
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-            GlassButton(t("Magnify"), { vm.focusMagnifier(MagnifierAction.STEP) }, icon = Icons.Rounded.ZoomIn)
-            GlassButton(t("Exit"), { vm.focusMagnifier(MagnifierAction.EXIT) }, icon = Icons.Rounded.ZoomOut)
-        }
+    Text(t("Camera focus magnifier"), style = ScaiType.headline, color = ScaiColors.TextPrimary)
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp), itemVerticalAlignment = Alignment.CenterVertically) {
+        GlassButton(t("Magnify"), { vm.focusMagnifier(MagnifierAction.STEP) }, icon = Glyph.ZoomIn)
+        GlassButton(t("Exit"), { vm.focusMagnifier(MagnifierAction.EXIT) }, icon = Glyph.ZoomOut)
         if (canMove) {
-            Spacer(Modifier.height(8.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                GlassIconButton(Icons.Rounded.ChevronLeft, t("Move magnified area left"), { vm.focusMagnifier(MagnifierAction.LEFT) }, size = 36.dp)
-                GlassIconButton(Icons.Rounded.KeyboardArrowUp, t("Move magnified area up"), { vm.focusMagnifier(MagnifierAction.UP) }, size = 36.dp)
-                GlassIconButton(Icons.Rounded.KeyboardArrowDown, t("Move magnified area down"), { vm.focusMagnifier(MagnifierAction.DOWN) }, size = 36.dp)
-                GlassIconButton(Icons.Rounded.ChevronRight, t("Move magnified area right"), { vm.focusMagnifier(MagnifierAction.RIGHT) }, size = 36.dp)
-            }
+            GlassIconButton(Glyph.ChevronLeft, t("Move magnified area left"), { vm.focusMagnifier(MagnifierAction.LEFT) })
+            GlassIconButton(Glyph.ChevronUp, t("Move magnified area up"), { vm.focusMagnifier(MagnifierAction.UP) })
+            GlassIconButton(Glyph.ChevronDown, t("Move magnified area down"), { vm.focusMagnifier(MagnifierAction.DOWN) })
+            GlassIconButton(Glyph.ChevronRight, t("Move magnified area right"), { vm.focusMagnifier(MagnifierAction.RIGHT) })
         }
-        Text(t("The camera magnifies its own live view; each press steps its magnification. Not yet verified on a real camera."),
-            style = ScaiType.caption, color = ScaiColors.TextTertiary, modifier = Modifier.padding(top = 6.dp))
     }
+    Text(t("The camera enlarges its own picture; each press goes one step further. Not yet verified on a real camera."), style = ScaiType.caption, color = ScaiColors.TextTertiary)
 }
 
 @Composable
 private fun FocusRing(f: FocusState) {
-    val c = when (f) { FocusState.FOCUSED -> ScaiColors.Good; FocusState.FAILED -> ScaiColors.Rec; FocusState.FOCUSING -> ScaiColors.Accent; else -> ScaiColors.TextTertiary }
-    Box(Modifier.size(44.dp), contentAlignment = Alignment.Center) {
-        Canvas(Modifier.fillMaxSize()) { drawCircle(c, style = Stroke(2.dp.toPx())) }
-        Icon(if (f == FocusState.FOCUSED) Icons.Rounded.CenterFocusStrong else Icons.Rounded.FilterCenterFocus, null, tint = c)
+    val c by animateColorAsState(focusColor(f), Motion.fade(), label = "focusRing")
+    Box(Modifier.size(44.dp).clip(CircleShape).drawBehind { drawCircle(c.copy(alpha = .14f)); drawCircle(c, size.minDimension / 2 - 1.dp.toPx(), style = Stroke(2.dp.toPx())) }, contentAlignment = Alignment.Center) {
+        ScaiIcon(Glyph.Focus, null, Modifier.size(24.dp), tint = c)
     }
 }
-
-/** Press-and-hold glass button (e.g. AF half-press, burst). */
-@Composable
-fun HoldButton(label: String, onDown: () -> Unit, onUp: () -> Unit, color: Color = Color.White) {
-    var pressed by remember { mutableStateOf(false) }
-    val tap = haptic()
-    GlassSurface(Modifier.size(64.dp), shape = RoundedCornerShape(32.dp), tone = if (pressed) GlassTone.Tinted else GlassTone.Regular,
-        tint = if (pressed) color.copy(alpha = 0.5f) else null) {
-        Box(Modifier.fillMaxSize().pointerInput(Unit) {
-            detectTapGestures(onPress = {
-                pressed = true; tap(); onDown()
-                tryAwaitRelease()
-                pressed = false; onUp()
-            })
-        }, contentAlignment = Alignment.Center) {
-            Text(label, style = ScaiType.headline, color = ScaiColors.TextPrimary)
-        }
-    }
-}
-
-@Suppress("unused") private val unusedSize = Size.Zero
-@Suppress("unused") private val unusedOffset = Offset.Zero

@@ -229,7 +229,11 @@ data class MonitorSettings(
     }
 }
 
+/** Appearance of the app. Live View always keeps a black background so colours are judged correctly. */
+enum class ThemeMode { SYSTEM, DARK, LIGHT }
+
 data class InterfaceSettings(
+    val theme: ThemeMode = ThemeMode.DARK,
     val reduceTransparency: Boolean = false,
     val reduceMotion: Boolean = false,
     val haptics: Boolean = true,
@@ -303,6 +307,7 @@ class SettingsRepository(context: Context) {
         )
         val u = store.getString("v4.ui", null)?.let { runCatching { JSONObject(it) }.getOrNull() }
         val ui = if (u == null) InterfaceSettings() else InterfaceSettings(
+            theme = ThemeMode.entries.firstOrNull { it.name == u.optString("theme") } ?: ThemeMode.DARK,
             reduceTransparency = u.optBoolean("reduceTransparency"),
             reduceMotion = u.optBoolean("reduceMotion"),
             haptics = u.optBoolean("haptics", true),
@@ -346,6 +351,7 @@ class SettingsRepository(context: Context) {
         _settings.update { it.copy(ui = f(it.ui)) }
         val u = current.ui
         store.edit().putString("v4.ui", JSONObject()
+            .put("theme", u.theme.name)
             .put("reduceTransparency", u.reduceTransparency).put("reduceMotion", u.reduceMotion)
             .put("haptics", u.haptics).put("keepScreenOn", u.keepScreenOn)
             .put("glassIntensity", u.glassIntensity.toDouble()).put("shutterSound", u.shutterSound)
@@ -390,5 +396,12 @@ class SettingsRepository(context: Context) {
         fun storedLanguage(context: Context): String? =
             context.getSharedPreferences("scai_language", Context.MODE_PRIVATE).getString("language", null)
                 ?.takeIf { it == "vi" || it == "en" }
+
+        /** The same context with SCAI's own language setting, for texts that Android shows (notification, crash report). */
+        fun localized(base: Context): Context {
+            val locale = java.util.Locale.forLanguageTag(storedLanguage(base) ?: return base)
+            java.util.Locale.setDefault(locale)
+            return base.createConfigurationContext(android.content.res.Configuration(base.resources.configuration).apply { setLocales(android.os.LocaleList(locale)) })
+        }
     }
 }

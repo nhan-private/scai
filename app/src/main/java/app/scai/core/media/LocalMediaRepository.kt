@@ -23,6 +23,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.withContext
 import java.io.File
+import java.util.Locale
 
 enum class MediaLocation { GALLERY, PRIVATE, FOLDER }
 
@@ -562,17 +563,17 @@ class LocalMediaRepository(
         /** SQL LIKE pattern and regex for `yyyy-MM-dd` date subfolders. */
         const val DATE_DIR_PATTERN = "____-__-__"
         val DATE_DIR = Regex("\\d{4}-\\d{2}-\\d{2}")
-        fun formatBytes(b: Long): String = when {
+        fun formatBytes(b: Long, locale: Locale = Locale.getDefault()): String = when {
             b < 0 -> "—"
             b < 1024 -> "$b B"
-            b < 1024 * 1024 -> "%.1f KB".format(b / 1024.0)
-            b < 1024L * 1024 * 1024 -> "%.1f MB".format(b / 1048576.0)
-            else -> "%.2f GB".format(b / 1073741824.0)
+            b < 1024 * 1024 -> String.format(locale, "%.1f KB", b / 1024.0)
+            b < 1024L * 1024 * 1024 -> String.format(locale, "%.1f MB", b / 1048576.0)
+            else -> String.format(locale, "%.2f GB", b / 1073741824.0)
         }
 
         fun formatDuration(ms: Long): String {
             val s = ms / 1000
-            return if (s >= 3600) "%d:%02d:%02d".format(s / 3600, (s / 60) % 60, s % 60) else "%d:%02d".format(s / 60, s % 60)
+            return if (s >= 3600) String.format(Locale.US, "%d:%02d:%02d", s / 3600, (s / 60) % 60, s % 60) else String.format(Locale.US, "%d:%02d", s / 60, s % 60)
         }
     }
 }

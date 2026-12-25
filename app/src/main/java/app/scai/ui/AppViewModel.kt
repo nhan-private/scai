@@ -23,6 +23,11 @@ import kotlinx.coroutines.launch
 /** Kept in the ui package for source compatibility; defined by the live view module. */
 typealias MonitorSourceKind = app.scai.domain.MonitorSourceKind
 
+/** What a message is about; decides its icon (the text always says what happened). */
+enum class ToastKind { DONE, INFO, PROBLEM }
+
+class Toast(val text: String, val kind: ToastKind = ToastKind.INFO)
+
 data class CaptureFeedback(val record: TransferRecord?, val message: String? = null)
 
 /**
@@ -49,7 +54,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     val transfers = graph.transfers.items
     val transferSummary = graph.transfers.summary
 
-    private val _toasts = MutableSharedFlow<String>(extraBufferCapacity = 16)
+    private val _toasts = MutableSharedFlow<Toast>(extraBufferCapacity = 16)
     val toasts = _toasts.asSharedFlow()
     private val _captured = MutableSharedFlow<CaptureFeedback>(extraBufferCapacity = 8)
     val captured = _captured.asSharedFlow()
@@ -59,14 +64,14 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     val monitorSource: StateFlow<MonitorSourceKind> = liveView.source
 
     init {
-        viewModelScope.launch { graph.connection.messages.collect { _toasts.tryEmit(it) } }
-        viewModelScope.launch { graph.errors.errors.collect { _toasts.tryEmit(it.display) } }
-        viewModelScope.launch { graph.monitoring.notices.collect { _toasts.tryEmit(it) } }
+        viewModelScope.launch { graph.connection.messages.collect { toast(it) } }
+        viewModelScope.launch { graph.errors.errors.collect { toast(it.display, ToastKind.PROBLEM) } }
+        viewModelScope.launch { graph.monitoring.notices.collect { toast(it, ToastKind.DONE) } }
         viewModelScope.launch { graph.transfers.saved.collect { _captured.tryEmit(CaptureFeedback(it)) } }
-        viewModelScope.launch { graph.transfers.notices.collect { _toasts.tryEmit(it) } }
+        viewModelScope.launch { graph.transfers.notices.collect { toast(it) } }
     }
 
-    fun toast(msg: String) { _toasts.tryEmit(msg) }
+    fun toast(msg: String, kind: ToastKind = ToastKind.INFO) { _toasts.tryEmit(Toast(msg, kind)) }
 
     // ------------------------------------------------------------ live view
     fun acquireLiveView() = liveView.acquire()
@@ -121,7 +126,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             if (r.deleted.isNotEmpty()) add("Deleted ${r.deleted.size} file(s) from the camera")
             if (r.failed.isNotEmpty()) add("${r.failed.size} not deleted: ${r.failed.first()}")
         }
-        if (parts.isNotEmpty()) toast(parts.joinToString(". "))
+        if (parts.isNotEmpty()) toast(parts.joinToString(". "), if (r.failed.isEmpty()) ToastKind.DONE else ToastKind.PROBLEM)
     }
 
     /** How many of [items] are not saved on this phone (shown before deleting them on the camera). */
@@ -137,14 +142,14 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             if (r.alreadyInGallery > 0) add("${r.alreadyInGallery} already in Gallery")
             if (r.failed.isNotEmpty()) add("${r.failed.size} failed: ${r.failed.first()}")
         }
-        toast(parts.joinToString(" · ").ifEmpty { "Nothing to save" })
+        toast(parts.joinToString(" · ").ifEmpty { "Nothing to save" }, if (r.failed.isNotEmpty()) ToastKind.PROBLEM else if (r.saved > 0) ToastKind.DONE else ToastKind.INFO)
         onDone()
     }
     fun deleteMedia(items: Collection<LocalMedia>, onConfirmNeeded: (android.app.PendingIntent) -> Unit) = media.deleteMedia(items, onConfirmNeeded)
     fun renameMedia(m: LocalMedia, newBase: String, onResult: (app.scai.core.media.RenameResult) -> Unit) = media.rename(m, newBase, onResult)
     fun storageReport() = media.storageReport()
     fun clearCaches(onDone: () -> Unit = {}) = media.clearCaches { freed ->
-        toast(if (freed > 0) "Cache cleared · %s freed".format(app.scai.core.media.LocalMediaRepository.formatBytes(freed)) else "Cache cleared")
+        toast(if (freed > 0) "Cache cleared · %s freed".format(app.scai.core.media.LocalMediaRepository.formatBytes(freed)) else "Cache cleared", ToastKind.DONE)
         onDone()
     }
 

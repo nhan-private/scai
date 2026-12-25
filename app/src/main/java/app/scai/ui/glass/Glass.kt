@@ -1,11 +1,12 @@
 package app.scai.ui.glass
 
+import android.graphics.Paint
+import android.graphics.RectF
 import android.os.Build
-import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.foundation.background
-import androidx.compose.foundation.border
-import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.InteractionSource
+import androidx.compose.foundation.interaction.collectIsFocusedAsState
+import androidx.compose.foundation.interaction.collectIsHoveredAsState
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
@@ -13,6 +14,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -20,40 +22,100 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.composed
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.draw.drawWithContent
-import androidx.compose.ui.draw.scale
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.BlurEffect
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.TileMode
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
+import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.layer.GraphicsLayer
 import androidx.compose.ui.graphics.layer.drawLayer
-import androidx.compose.ui.graphics.drawscope.translate
+import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.graphics.rememberGraphicsLayer
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInRoot
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
+import app.scai.ui.theme.LocalScaiPalette
 import app.scai.ui.theme.LocalScaiUi
 import app.scai.ui.theme.Motion
-import app.scai.ui.theme.ScaiColors
+import app.scai.ui.theme.ScaiPalette
+import app.scai.ui.theme.ScaiUi
+import app.scai.ui.theme.Tokens
+import kotlin.math.abs
+import kotlin.math.cos
+import kotlin.math.sin
+
+// ------------------------------------------------------------------------------------------------ light and shadow
+
+/** One soft shadow: offset down, blur and spread as in the design (CSS box-shadow values). */
+@Immutable
+class SoftShadow(val y: Dp, val blur: Dp, val spread: Dp, val color: Color)
+
+/** Shadows around a rounded rectangle. The shape itself is cut out, so glass stays clear instead of turning grey. */
+internal class ShadowLayers(rect: Rect, private val radius: Float, layers: List<SoftShadow>, density: Density) {
+    private val outline = android.graphics.Path().apply {
+        addRoundRect(RectF(rect.left, rect.top, rect.right, rect.bottom), radius, radius, android.graphics.Path.Direction.CW)
+    }
+    private val items = with(density) {
+        layers.filter { it.color.alpha > 0f }.map { l ->
+            val grow = l.spread.toPx().coerceAtLeast(-minOf(rect.width, rect.height) / 2 + 1f)
+            val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = android.graphics.Color.BLACK
+                // CSS blur = 2 sigma; Android's radius relates to sigma by r = (sigma - 0.5) / 0.57735.
+                setShadowLayer(((l.blur.toPx() / 2 - 0.5f) / 0.57735f).coerceAtLeast(0.1f), 0f, l.y.toPx(), l.color.toArgb())
+            }
+            Triple(RectF(rect.left - grow, rect.top - grow, rect.right + grow, rect.bottom + grow), (radius + grow).coerceAtLeast(0f), paint)
+        }
+    }
+
+    fun draw(canvas: android.graphics.Canvas) {
+        if (items.isEmpty()) return
+        canvas.save()
+        canvas.clipOutPath(outline)
+        for ((r, corner, paint) in items) canvas.drawRoundRect(r, corner, corner, paint)
+        canvas.restore()
+    }
+}
+
+/** Linear gradient at a CSS angle (0 = up, 90 = right) covering [size] corner to corner. */
+internal fun angledGradient(degrees: Float, size: Size, vararg stops: Pair<Float, Color>): Brush {
+    val rad = Math.toRadians(degrees.toDouble())
+    val dir = Offset(sin(rad).toFloat(), -cos(rad).toFloat())
+    val half = (abs(size.width * dir.x) + abs(size.height * dir.y)) / 2
+    val c = Offset(size.width / 2, size.height / 2)
+    return Brush.linearGradient(*stops, start = c - dir * half, end = c + dir * half)
+}
+
+// ------------------------------------------------------------------------------------------------ backdrop
 
 /**
- * Backdrop for the Liquid Glass material. Content drawn by [GlassBackdropHost]'s backdrop is
- * recorded into a [GraphicsLayer]; glass surfaces above it sample and blur only the region
- * behind themselves (RenderEffect blur, API 31+). The recorded layer is referenced, not copied,
- * so live view updates flow through without re-recording the glass.
+ * Backdrop for floating glass. Content drawn by [GlassBackdropHost]'s backdrop is recorded into a
+ * [GraphicsLayer]; bars above it sample and blur only the region behind themselves (RenderEffect blur,
+ * API 31+). The recorded layer is referenced, not copied, so live view updates flow through without
+ * re-recording the glass.
  */
 @Stable
 class GlassBackdrop {
     var layer: GraphicsLayer? = null
     var origin by mutableStateOf(Offset.Zero)
-    /** Mean luminance (0..1) of the backdrop, used to adapt glass tint over bright footage. */
+    /** Mean luminance (0..1) of the backdrop, used to make glass denser over bright footage. */
     var luminance by mutableStateOf(0.25f)
 }
 
@@ -84,112 +146,183 @@ fun GlassBackdropHost(
     }
 }
 
-/** Glass emphasis levels. */
-enum class GlassTone { Clear, Regular, Thick, Tinted }
+// ------------------------------------------------------------------------------------------------ surfaces
 
 /**
- * The Liquid Glass surface: sampled backdrop blur + adaptive tint + specular highlight + rim light
- * + soft shadow. Falls back to an opaque-enough material when transparency is reduced or the
- * platform lacks RenderEffect (Android 10–11).
+ * What a surface is made of. Only [Bar] and [Overlay] float over moving content and blur it; everything that
+ * scrolls with the page is clear glass over a still wallpaper, which costs one gradient instead of a blur pass.
+ */
+enum class GlassKind {
+    /** Content card. */ Card,
+    /** Smaller tile inside a grid: lighter shadow. */ Tile,
+    /** Tab bar and other floating bars. */ Bar,
+    /** Read-outs and strips over live view: always dark. */ Overlay,
+    /** Panels with text and controls over live view: denser, so they read over any picture. */ Panel,
+    /** Dialogs and pickers: opaque, so text never competes with what is behind. */ Sheet,
+}
+
+/** Body gradient from top to bottom, outline, light on the upper edge, and the shadow below. */
+@Immutable
+class SurfaceLook(val fill: List<Color>, val edge: Color, val light: Color, val shadow: SoftShadow? = null) {
+    companion object {
+        fun primary(p: ScaiPalette) = SurfaceLook(listOf(p.accentHi, p.accentLo), Color.White.copy(alpha = .05f), Color.White.copy(alpha = .38f), SoftShadow(12.dp, 24.dp, (-10).dp, Color(0x990062E6)))
+        val danger = SurfaceLook(listOf(Color(0xFFE5342A), Color(0xFFB3261E)), Color.White.copy(alpha = .05f), Color.White.copy(alpha = .35f), SoftShadow(12.dp, 24.dp, (-10).dp, Color(0x80B3261E)))
+        fun soft(p: ScaiPalette) = SurfaceLook(listOf(p.fillStrong, p.fillStrong), outline(p), topLight(p))
+        /** The selected part of a segmented control or the tab bar. */
+        fun lens(p: ScaiPalette) = if (p.dark) SurfaceLook(listOf(Color.White.copy(alpha = .25f), Color.White.copy(alpha = .125f)), Color.White.copy(alpha = .06f), Color.White.copy(alpha = .17f), SoftShadow(5.dp, 13.dp, (-5).dp, p.shade))
+        else SurfaceLook(listOf(p.solid, p.solid), Color.White, Color.White, SoftShadow(5.dp, 13.dp, (-5).dp, p.shade))
+        val island = SurfaceLook(listOf(Color(0xFF0B0D14), Color(0xFF0B0D14)), Color.White.copy(alpha = .10f), Color.White.copy(alpha = .06f), SoftShadow(18.dp, 40.dp, (-14).dp, Color.Black.copy(alpha = .75f)))
+
+        internal fun outline(p: ScaiPalette) = Color.White.copy(alpha = if (p.dark) .10f else .90f)
+        internal fun topLight(p: ScaiPalette) = Color.White.copy(alpha = if (p.dark) .17f else .95f)
+    }
+}
+
+private fun look(kind: GlassKind, p: ScaiPalette, ui: ScaiUi, blurred: Boolean, luminance: Float): SurfaceLook {
+    val clear = if (ui.reduceTransparency) 0f else ui.glassIntensity.coerceIn(0f, 1f)
+    val edge = SurfaceLook.outline(p)
+    val light = SurfaceLook.topLight(p)
+    fun glass(c: Color) = lerp(p.solid, c, clear)
+    return when (kind) {
+        GlassKind.Card -> SurfaceLook(listOf(glass(p.fillTop), glass(p.fill)), edge, light, SoftShadow(20.dp, 40.dp, (-18).dp, p.shade))
+        GlassKind.Tile -> SurfaceLook(listOf(glass(p.fillTop), glass(p.fill)), edge, light, SoftShadow(14.dp, 28.dp, (-16).dp, p.shade))
+        GlassKind.Bar -> {
+            // Without a blur behind it the bar must hide the page on its own.
+            val c = when { clear == 0f -> p.solid; !blurred -> p.bar.copy(alpha = .965f); else -> p.bar.copy(alpha = (p.bar.alpha + (1 - clear) * .25f).coerceAtMost(1f)) }
+            SurfaceLook(listOf(c, c), if (p.dark) Color.White.copy(alpha = .13f) else Color.White.copy(alpha = .95f), light,
+                SoftShadow(18.dp, 36.dp, (-14).dp, if (p.dark) Color.Black.copy(alpha = .75f) else p.shade.copy(alpha = .34f)))
+        }
+        GlassKind.Overlay, GlassKind.Panel -> {
+            val panel = kind == GlassKind.Panel
+            val open = if (panel) .80f else .60f
+            val base = when { clear == 0f -> .97f; !blurred -> open + (if (panel) .13f else .20f); else -> open + (1 - clear) * (.95f - open) } + (luminance - .3f).coerceAtLeast(0f) * .35f
+            val c = Color(if (panel) 0xFF10172C else 0xFF0A0E1A).copy(alpha = base.coerceAtMost(.97f))
+            SurfaceLook(listOf(c, c), Color.White.copy(alpha = .13f), Color.White.copy(alpha = .14f), SoftShadow(10.dp, 24.dp, (-10).dp, Color.Black.copy(alpha = .55f)))
+        }
+        GlassKind.Sheet -> SurfaceLook(listOf(p.solid, p.solid), edge, light, SoftShadow(30.dp, 60.dp, (-20).dp, Color.Black.copy(alpha = if (p.dark) .8f else .35f)))
+    }
+}
+
+/**
+ * Glass surface: soft shadow, body, bright top edge. [blur] samples what is behind it; each blurring surface over
+ * live view costs a GPU blur pass per frame, so only large bars and panels ask for it.
  */
 @Composable
 fun GlassSurface(
     modifier: Modifier = Modifier,
-    shape: Shape = RoundedCornerShape(26.dp),
-    tone: GlassTone = GlassTone.Regular,
-    tint: Color? = null,
-    blur: Dp = 22.dp,
-    elevation: Dp = 18.dp,
-    /**
-     * Whether this surface blurs what is behind it. Each blurring surface over live view costs a
-     * GPU blur pass per frame, so small controls (icon buttons) pass false and use a denser tint.
-     */
-    sampleBackdrop: Boolean = true,
+    radius: Dp = Tokens.radiusCard.dp,
+    kind: GlassKind = GlassKind.Card,
+    blur: Boolean = kind == GlassKind.Bar || kind == GlassKind.Overlay || kind == GlassKind.Panel,
+    shadow: Boolean = true,
     content: @Composable BoxScope.() -> Unit,
 ) {
     val ui = LocalScaiUi.current
+    val palette = LocalScaiPalette.current
     val bd = LocalGlassBackdrop.current
-    val blurLayer = rememberGraphicsLayer()
-    var pos by remember { mutableStateOf(Offset.Zero) }
-    val canBlur = sampleBackdrop && Build.VERSION.SDK_INT >= 31 && bd?.layer != null && !ui.reduceTransparency && ui.glassIntensity > 0.05f
-    val blurRadiusPx = with(androidx.compose.ui.platform.LocalDensity.current) { blur.toPx() } * ui.glassIntensity.coerceIn(0.3f, 1f)
-    // One effect object per radius, not one per draw.
-    val blurEffect = remember(blurRadiusPx) { BlurEffect(blurRadiusPx, blurRadiusPx, TileMode.Clamp) }
-    // Adaptive transparency: darker glass over bright footage so white text stays readable.
-    val lum = bd?.luminance ?: 0.2f
-    val baseAlpha = when (tone) {
-        GlassTone.Clear -> 0.18f; GlassTone.Regular -> 0.34f; GlassTone.Thick -> 0.52f; GlassTone.Tinted -> 0.42f
-    } + (lum - 0.3f).coerceAtLeast(0f) * 0.45f
-    val fillAlpha = when {
-        ui.reduceTransparency -> 0.94f
-        !canBlur -> (baseAlpha + 0.32f).coerceAtMost(0.9f)
-        else -> (baseAlpha + (1f - ui.glassIntensity) * 0.4f).coerceIn(0.1f, 0.95f)
-    }
-    val fill = (tint ?: Color(0xFF16161B)).copy(alpha = fillAlpha)
+    val blurred = blur && Build.VERSION.SDK_INT >= 31 && bd?.layer != null && !ui.reduceTransparency && ui.glassIntensity > 0.05f
+    val look = remember(kind, palette, ui, blurred, bd?.luminance) { look(kind, palette, ui, blurred, bd?.luminance ?: .2f) }
+    val sample = if (blurred) Modifier.sampleBackdrop(bd!!, 22.dp) else Modifier
     Box(
-        modifier
-            .onGloballyPositioned { pos = it.positionInRoot() }
-            .graphicsLayer {
-                this.shape = shape
-                clip = true
-                shadowElevation = if (ui.reduceTransparency) elevation.toPx() * 0.5f else elevation.toPx()
-                ambientShadowColor = Color.Black
-                spotShadowColor = Color.Black
-            }
-            .drawBehind {
-                val src = bd?.layer
-                if (canBlur && src != null && size.width > 0 && size.height > 0) {
-                    blurLayer.renderEffect = blurEffect
-                    val offset = pos - bd.origin
-                    blurLayer.record(size = IntSize(size.width.toInt(), size.height.toInt())) {
-                        translate(-offset.x, -offset.y) { drawLayer(src) }
-                    }
-                    drawLayer(blurLayer)
-                }
-                drawRect(fill)
-                // Specular highlight: light from the top-left, fading through the body.
-                drawRect(Brush.linearGradient(
-                    0f to Color.White.copy(alpha = if (ui.reduceTransparency) 0.05f else 0.16f),
-                    0.45f to Color.White.copy(alpha = 0.02f),
-                    1f to Color.Transparent,
-                    start = Offset.Zero, end = Offset(size.width * 0.6f, size.height),
-                ))
-                // Inner glow along the bottom edge suggests thickness.
-                drawRect(Brush.verticalGradient(
-                    0.75f to Color.Transparent, 1f to Color.White.copy(alpha = 0.05f),
-                ))
-            }
-            .border(
-                width = 0.8.dp,
-                brush = Brush.linearGradient(
-                    listOf(Color.White.copy(alpha = 0.42f), Color.White.copy(alpha = 0.06f), Color.White.copy(alpha = 0.16f)),
-                ),
-                shape = shape,
-            ),
+        modifier.softShadow(radius, if (shadow) look.shadow else null).clip(RoundedCornerShape(radius)).then(sample).face(radius, look),
         content = content,
     )
 }
 
-/** Spring "press" feedback shared by glass controls. */
-@Composable
-fun Modifier.pressScale(source: MutableInteractionSource, pressed: Float = 0.94f): Modifier {
-    val isPressed by source.collectIsPressedAsState()
-    val s by animateFloatAsState(if (isPressed) pressed else 1f, Motion.bouncy(), label = "press")
-    return this.scale(s)
+/** Paints [look] behind the content without clipping it: buttons, selection pills, thumbs. */
+fun Modifier.surface(radius: Dp, look: SurfaceLook): Modifier = softShadow(radius, look.shadow).face(radius, look)
+
+fun Modifier.softShadow(radius: Dp, shadow: SoftShadow?): Modifier = if (shadow == null) this else drawWithCache {
+    val s = ShadowLayers(Rect(Offset.Zero, size), radius.toPx().coerceAtMost(size.minDimension / 2), listOf(shadow), this)
+    onDrawBehind { drawIntoCanvas { s.draw(it.nativeCanvas) } }
 }
 
-/** Ambient backdrop for non-monitor screens: deep black with soft, slow colour fields. */
-@Composable
-fun AmbientBackground(modifier: Modifier = Modifier, accent: Color = Color(0xFF4A4A57)) {
-    val a by animateColorAsState(accent.copy(alpha = 0.22f), Motion.gentle(), label = "ambient")
-    Box(
-        modifier
-            .fillMaxSize()
-            .background(ScaiColors.Black)
-            .drawBehind {
-                drawRect(Brush.radialGradient(listOf(a, Color.Transparent), center = Offset(size.width * 0.1f, size.height * 0.05f), radius = size.maxDimension * 0.7f))
-                drawRect(Brush.radialGradient(listOf(Color(0x332A3B8F), Color.Transparent), center = Offset(size.width * 0.95f, size.height * 0.55f), radius = size.maxDimension * 0.6f))
-                drawRect(Brush.radialGradient(listOf(Color(0x22FFFFFF), Color.Transparent), center = Offset(size.width * 0.5f, size.height * 1.05f), radius = size.maxDimension * 0.5f))
-            },
-    )
+private fun Modifier.face(radius: Dp, look: SurfaceLook): Modifier = drawWithCache {
+    val r = radius.toPx().coerceAtMost(size.minDimension / 2)
+    val w = 1.dp.toPx()
+    val fill = Brush.verticalGradient(look.fill)
+    // The upper edge catches the light; the rest of the outline stays faint.
+    val edge = Brush.verticalGradient(0f to look.light.copy(alpha = (look.light.alpha + look.edge.alpha).coerceAtMost(1f)), (r / size.height).coerceIn(.05f, .5f) to look.edge, 1f to look.edge)
+    onDrawBehind {
+        drawRoundRect(fill, cornerRadius = CornerRadius(r))
+        drawRoundRect(edge, Offset(w / 2, w / 2), Size(size.width - w, size.height - w), CornerRadius(r - w / 2), style = Stroke(w))
+    }
 }
+
+@Composable
+private fun Modifier.sampleBackdrop(bd: GlassBackdrop, blur: Dp): Modifier {
+    val layer = rememberGraphicsLayer()
+    var pos by remember { mutableStateOf(Offset.Zero) }
+    val px = with(LocalDensity.current) { blur.toPx() }
+    // One effect object per radius, not one per draw.
+    val effect = remember(px) { BlurEffect(px, px, TileMode.Clamp) }
+    return onGloballyPositioned { pos = it.positionInRoot() }.drawBehind {
+        val src = bd.layer ?: return@drawBehind
+        if (size.width <= 0 || size.height <= 0) return@drawBehind
+        layer.renderEffect = effect
+        val offset = pos - bd.origin
+        layer.record(size = IntSize(size.width.toInt(), size.height.toInt())) { translate(-offset.x, -offset.y) { drawLayer(src) } }
+        drawLayer(layer)
+    }
+}
+
+/** Surface sunk into a card: input fields, segment tracks, quiet chips. */
+fun Modifier.well(radius: Dp, on: Boolean = false): Modifier = composed {
+    val p = LocalScaiPalette.current
+    val fill = if (on) p.accentSoft else p.well
+    val edge = when {
+        on -> if (p.dark) Color(0x8C5AAEFF) else Color(0x590062E6)
+        p.dark -> Color.White.copy(alpha = .07f)
+        else -> Color(0xFF0B1220).copy(alpha = .06f)
+    }
+    drawBehind {
+        val r = radius.toPx().coerceAtMost(size.minDimension / 2); val w = 1.dp.toPx()
+        drawRoundRect(fill, cornerRadius = CornerRadius(r))
+        drawRoundRect(edge, Offset(w / 2, w / 2), Size(size.width - w, size.height - w), CornerRadius(r - w / 2), style = Stroke(w))
+    }
+}
+
+// ------------------------------------------------------------------------------------------------ touch, pointer and keyboard
+
+/**
+ * Feedback shared by every control: shrinks at once when pressed and springs back, lifts under a mouse pointer,
+ * and shows a soft ring when reached with a keyboard or D-pad. Reduced motion keeps the ring and dims instead.
+ */
+fun Modifier.touchFeedback(source: InteractionSource, pressed: Float = Tokens.pressButton, radius: Dp = Tokens.radiusPill.dp): Modifier = composed {
+    val reduce = LocalScaiUi.current.reduceMotion
+    val ring = LocalScaiPalette.current.tones.blue.glow
+    val isPressed by source.collectIsPressedAsState()
+    val isHovered by source.collectIsHoveredAsState()
+    val isFocused by source.collectIsFocusedAsState()
+    val target = if (reduce) 1f else if (isPressed) pressed else if (isHovered) 1.03f else 1f
+    val scale by animateFloatAsState(target, if (isPressed) Motion.press() else Motion.bouncy(), label = "press")
+    val dim by animateFloatAsState(if (reduce && isPressed) .72f else 1f, Motion.fade(), label = "dim")
+    val focus by animateFloatAsState(if (isFocused) 1f else 0f, Motion.fade(), label = "focus")
+    graphicsLayer { scaleX = scale; scaleY = scale; alpha = dim }.drawBehind {
+        if (focus > 0f) {
+            val r = radius.toPx().coerceAtMost(size.minDimension / 2)
+            for ((grow, a) in FOCUS_RING) {
+                val g = grow.dp.toPx()
+                drawRoundRect(ring, Offset(-g / 2, -g / 2), Size(size.width + g, size.height + g), CornerRadius(r + g / 2), Stroke(g), alpha = a * focus)
+            }
+        }
+    }
+}
+
+private val FOCUS_RING = listOf(3f to 1f, 9f to .28f, 16f to .12f)
+
+// ------------------------------------------------------------------------------------------------ wallpaper
+
+/** The page background: a still gradient with three soft lights. Nothing in it moves. */
+fun Modifier.wallpaper(p: ScaiPalette): Modifier = drawWithCache {
+    val w = size.width; val h = size.height
+    val base = angledGradient(165f, size, 0f to p.bgTop, .46f to p.bgMid, 1f to p.bgEnd)
+    fun light(c: Color, x: Float, y: Float, r: Float) = Brush.radialGradient(listOf(c, c.copy(alpha = 0f)), Offset(w * x, h * y), r)
+    val reach = maxOf(w, h)
+    val blue = light(p.glowBlue, .27f, .15f, reach * .32f)
+    val cyan = light(p.glowCyan, .90f, .47f, reach * .26f)
+    val warm = light(p.glowWarm, .25f, .87f, reach * .27f)
+    onDrawBehind { drawRect(base); drawRect(blue); drawRect(cyan); drawRect(warm) }
+}
+
+@Composable
+fun Wallpaper(modifier: Modifier = Modifier) = Box(modifier.fillMaxSize().wallpaper(LocalScaiPalette.current))

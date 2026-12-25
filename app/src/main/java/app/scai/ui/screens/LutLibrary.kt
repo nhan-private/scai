@@ -1,6 +1,9 @@
 package app.scai.ui.screens
 
 import android.graphics.Bitmap
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -9,30 +12,14 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Add
-import androidx.compose.material.icons.rounded.Close
-import androidx.compose.material.icons.rounded.Delete
-import androidx.compose.material.icons.rounded.Edit
-import androidx.compose.material.icons.rounded.Info
-import androidx.compose.material.icons.rounded.Search
-import androidx.compose.material.icons.rounded.Star
-import androidx.compose.material.icons.rounded.StarBorder
-import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -45,23 +32,36 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import app.scai.core.analysis.LutInfo
 import app.scai.core.analysis.LutStore
 import app.scai.core.live.MonitorFrame
 import app.scai.ui.AppViewModel
+import app.scai.ui.components.ButtonKind
+import app.scai.ui.components.ConfirmDialog
+import app.scai.ui.components.DialogFrame
+import app.scai.ui.components.DialogTitle
+import app.scai.ui.components.EmptyState
 import app.scai.ui.components.GlassButton
 import app.scai.ui.components.GlassChip
+import app.scai.ui.components.GlassDialog
 import app.scai.ui.components.GlassIconButton
-import app.scai.ui.glass.GlassSurface
-import app.scai.ui.glass.GlassTone
+import app.scai.ui.components.GlassSheet
+import app.scai.ui.components.GlassTextField
+import app.scai.ui.components.SheetHeader
+import app.scai.ui.dateTime
+import app.scai.ui.fileSize
+import app.scai.ui.icons.Glyph
 import app.scai.ui.t
 import app.scai.ui.theme.ScaiColors
 import app.scai.ui.theme.ScaiType
-import java.text.DateFormat
-import java.util.Date
+import app.scai.ui.theme.Tone
 import java.util.Locale
 
 /**
@@ -79,72 +79,47 @@ internal fun LutLibrary(vm: AppViewModel, luts: List<LutInfo>, active: String?, 
     var deleting by remember { mutableStateOf<LutInfo?>(null) }
     val categories = luts.map { it.category }.filter { it.isNotBlank() }.distinct().sortedBy { it.lowercase() }
     val shown = luts.filter { it.matches(query) && (category == null || it.category == category) && (!favoritesOnly || it.favorite) }
+    // Same validated import as the Colour page of the tools; the picked file is only read.
+    val importer = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri -> uri?.let { vm.importLut(it) } }
 
-    androidx.compose.ui.window.Dialog(onDismissRequest = onDismiss) {
-        GlassSurface(Modifier.widthIn(max = 460.dp).fillMaxWidth(), shape = RoundedCornerShape(28.dp), tone = GlassTone.Thick) {
-            Column(Modifier.padding(16.dp)) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(t("LUT library"), style = ScaiType.title, color = ScaiColors.TextPrimary, modifier = Modifier.weight(1f))
-                    // Import from here too (same validated import as the Colour section; the picked file is only read).
-                    val importer = androidx.activity.compose.rememberLauncherForActivityResult(
-                        androidx.activity.result.contract.ActivityResultContracts.OpenDocument()) { uri -> uri?.let { vm.importLut(it) } }
-                    GlassIconButton(Icons.Rounded.Add, t("Import LUT"), { importer.launch(arrayOf("*/*")) }, size = 34.dp)
-                    Spacer(Modifier.width(6.dp))
-                    GlassIconButton(Icons.Rounded.Close, t("Close"), onDismiss, size = 34.dp)
-                }
-                Spacer(Modifier.height(8.dp))
-                TextInput(query, { query = it }, t("Search LUTs"), Icons.Rounded.Search)
-                Spacer(Modifier.height(8.dp))
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    GlassChip(t("All"), category == null && !favoritesOnly, { category = null; favoritesOnly = false })
-                    GlassChip(t("Favourites"), favoritesOnly, { favoritesOnly = !favoritesOnly })
-                    categories.forEach { c -> GlassChip(c, category == c, { category = if (category == c) null else c }) }
-                }
-                Spacer(Modifier.height(8.dp))
-                Column(Modifier.heightIn(max = 380.dp).verticalScroll(rememberScrollState())) {
-                    if (shown.isEmpty()) Text(t(if (luts.isEmpty()) "No LUTs imported yet." else "No LUT matches."), style = ScaiType.caption,
-                        color = ScaiColors.TextTertiary, modifier = Modifier.padding(vertical = 12.dp))
-                    shown.forEach { l ->
-                        Row(Modifier.fillMaxWidth().clickable { vm.graph.settings.updateMonitor { it.copy(lutFile = l.fileName, lutEnabled = true) } }.padding(vertical = 6.dp),
-                            verticalAlignment = Alignment.CenterVertically) {
-                            Icon(if (l.favorite) Icons.Rounded.Star else Icons.Rounded.StarBorder, t("Favourite"),
-                                Modifier.size(22.dp).clickable { vm.setLutFavorite(l.fileName, !l.favorite) }, tint = if (l.favorite) ScaiColors.Warn else ScaiColors.TextTertiary)
-                            Spacer(Modifier.width(10.dp))
-                            Column(Modifier.weight(1f)) {
-                                Text(l.title, style = ScaiType.body, color = if (l.fileName == active) ScaiColors.Accent else ScaiColors.TextPrimary, maxLines = 1)
-                                Text(listOfNotNull("${l.kind} ${l.size}", l.category.ifBlank { null }, if (l.fileName == active) t("in use") else null).joinToString(" · "),
-                                    style = ScaiType.caption, color = ScaiColors.TextTertiary, maxLines = 1)
-                            }
-                            GlassIconButton(Icons.Rounded.Info, t("LUT information"), { details = if (details == l.fileName) null else l.fileName }, size = 34.dp, active = details == l.fileName)
-                            GlassIconButton(Icons.Rounded.Edit, t("Rename"), { editing = l }, size = 34.dp)
-                            GlassIconButton(Icons.Rounded.Delete, t("Delete LUT"), { deleting = l }, size = 34.dp)
-                        }
-                        if (details == l.fileName) LutDetails(vm, l, frameState)
-                    }
-                }
-                Text(t("LUTs are validated when imported and stored only on this phone. Deleting removes SCAI's copy, not the file you imported from."),
-                    style = ScaiType.caption, color = ScaiColors.TextTertiary, modifier = Modifier.padding(top = 6.dp))
+    DialogFrame(onDismiss) {
+        GlassSheet(padding = 18.dp, gap = 12.dp, scroll = false) {
+            SheetHeader(t("LUT library"), onDismiss) { GlassIconButton(Glyph.FolderAdd, t("Import a LUT"), { importer.launch(arrayOf("*/*")) }, size = 36.dp) }
+            GlassTextField(query, { query = it }, t("Search LUTs"), icon = Glyph.Search, trailing = if (query.isEmpty()) null else ({ GlassIconButton(Glyph.Close, t("Clear the search"), { query = "" }, size = 30.dp) }))
+            ChipRow {
+                GlassChip(t("All"), category == null && !favoritesOnly, { category = null; favoritesOnly = false })
+                GlassChip(t("Favourites"), favoritesOnly, { favoritesOnly = !favoritesOnly }, icon = Glyph.Star)
+                categories.forEach { c -> GlassChip(c, category == c, { category = if (category == c) null else c }) }
             }
+            Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                if (shown.isEmpty()) {
+                    if (luts.isEmpty()) EmptyState(Glyph.Lut, t("No LUTs yet"), t("Import a .cube file to see the picture with its colours."), tone = Tone.Violet) { GlassButton(t("Import a LUT"), { importer.launch(arrayOf("*/*")) }, icon = Glyph.FolderAdd, kind = ButtonKind.Primary) }
+                    else Text(t("No LUT fits the search."), style = ScaiType.body, color = ScaiColors.TextSecondary, modifier = Modifier.padding(vertical = 12.dp))
+                }
+                shown.forEach { l ->
+                    val used = l.fileName == active
+                    val inUse = t("In use")
+                    Row(Modifier.fillMaxWidth().clickable(role = Role.Button, onClickLabel = t("Use this LUT")) { vm.graph.settings.updateMonitor { it.copy(lutFile = l.fileName, lutEnabled = true) } }.semantics { if (used) stateDescription = inUse }.padding(vertical = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        GlassIconButton(if (l.favorite) Glyph.StarFill else Glyph.Star, t("Favourite"), { vm.setLutFavorite(l.fileName, !l.favorite) }, size = 38.dp, active = l.favorite, tone = Tone.Orange)
+                        Column(Modifier.weight(1f)) {
+                            Text(l.title, style = ScaiType.headline, color = if (used) ScaiColors.Accent else ScaiColors.TextPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Text(listOfNotNull(if (used) inUse else null, "${l.kind} ${l.size}", l.category.ifBlank { null }).joinToString(" · "), style = ScaiType.caption, color = ScaiColors.TextTertiary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        }
+                        GlassIconButton(Glyph.Info, t("LUT information"), { details = if (details == l.fileName) null else l.fileName }, size = 38.dp, active = details == l.fileName)
+                        GlassIconButton(Glyph.Edit, t("Rename"), { editing = l }, size = 38.dp)
+                        GlassIconButton(Glyph.Trash, t("Delete"), { deleting = l }, size = 38.dp)
+                    }
+                    AnimatedVisibility(details == l.fileName) { LutDetails(vm, l, frameState) }
+                }
+            }
+            if (luts.isNotEmpty()) Text(t("SCAI checks each LUT when you import it and keeps its own copy on this phone."), style = ScaiType.caption, color = ScaiColors.TextTertiary)
         }
     }
     editing?.let { l -> EditLutDialog(l, categories, onSave = { name, cat -> vm.renameLut(l.fileName, name); vm.setLutCategory(l.fileName, cat); editing = null }, onDismiss = { editing = null }) }
     deleting?.let { l ->
-        androidx.compose.ui.window.Dialog(onDismissRequest = { deleting = null }) {
-            GlassSurface(Modifier.widthIn(max = 380.dp).fillMaxWidth(), shape = RoundedCornerShape(26.dp), tone = GlassTone.Thick) {
-                Column(Modifier.padding(16.dp)) {
-                    Text(t("Delete this LUT?"), style = ScaiType.title, color = ScaiColors.TextPrimary)
-                    Spacer(Modifier.height(6.dp))
-                    Text(l.title, style = ScaiType.body, color = ScaiColors.TextSecondary)
-                    Spacer(Modifier.height(6.dp))
-                    Text(t("SCAI's copy is removed from this phone. The file you imported from is not changed."), style = ScaiType.caption, color = ScaiColors.TextTertiary)
-                    Spacer(Modifier.height(12.dp))
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        GlassButton(t("Cancel"), { deleting = null }, modifier = Modifier.weight(1f))
-                        GlassButton(t("Delete"), { vm.deleteLut(l.fileName); deleting = null }, modifier = Modifier.weight(1f), tint = ScaiColors.Rec)
-                    }
-                }
-            }
-        }
+        ConfirmDialog(Glyph.Trash, t("Delete the LUT “%s”?", l.title), t("SCAI's copy is removed from this phone. The file you imported stays where it is."), t("Delete LUT"),
+            onConfirm = { vm.deleteLut(l.fileName); deleting = null }, onDismiss = { deleting = null })
     }
 }
 
@@ -170,73 +145,53 @@ private fun LutDetails(vm: AppViewModel, l: LutInfo, frameState: State<MonitorFr
         before = Bitmap.createBitmap(basePx, pw, ph, Bitmap.Config.ARGB_8888)
         after = vm.graph.luts.preview(l.fileName, basePx, pw, ph)?.let { Bitmap.createBitmap(it, pw, ph, Bitmap.Config.ARGB_8888) }
     }
-    Column(Modifier.fillMaxWidth().padding(start = 32.dp, bottom = 8.dp)) {
-        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+    Column(Modifier.fillMaxWidth().padding(start = 4.dp, end = 4.dp, top = 4.dp, bottom = 10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             listOf(t("Before") to before, t("After") to after).forEach { (label, b) ->
-                Column(Modifier.weight(1f)) {
-                    Box(Modifier.fillMaxWidth().aspectRatio(16f / 9f).clip(RoundedCornerShape(8.dp)).background(Color.Black)) {
-                        b?.let { Image(it.asImageBitmap(), label, Modifier.fillMaxSize(), contentScale = androidx.compose.ui.layout.ContentScale.Fit) }
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                    Box(Modifier.fillMaxWidth().aspectRatio(16f / 9f).clip(RoundedCornerShape(12.dp)).background(Color.Black)) {
+                        b?.let { Image(it.asImageBitmap(), label, Modifier.fillMaxSize(), contentScale = ContentScale.Fit) }
                     }
-                    Text(label, style = ScaiType.caption, color = ScaiColors.TextTertiary)
+                    Text(label, style = ScaiType.caption, color = ScaiColors.TextSecondary)
                 }
             }
         }
-        Text(t(if (fromLive) "Preview on the current live view frame" else "Preview on SCAI's reference chart (no live view frame)"), style = ScaiType.caption, color = ScaiColors.TextTertiary)
-        Spacer(Modifier.height(4.dp))
+        Text(t(if (fromLive) "Shown on the picture from the camera." else "Shown on SCAI's test chart because there is no picture from the camera."), style = ScaiType.caption, color = ScaiColors.TextTertiary)
         val domain = if (l.domainLow.all { it == 0f } && l.domainHigh.all { it == 1f }) "0–1"
             else l.domainLow.zip(l.domainHigh).joinToString(", ") { (a, b) -> String.format(Locale.US, "%.3g–%.3g", a, b) }
         listOf(
             t("Type") to "${l.kind} · ${l.size}" + if (l.kind == "3D") " (${l.size}³)" else "",
             t("Input range") to domain,
-            t("Title in file") to l.fileTitle.ifBlank { "–" },
-            t("Stored file") to "${l.fileName} · " + if (l.bytes < 1024) "${l.bytes} B" else "${l.bytes / 1024} KB",
-            t("Imported") to if (l.importedAtMillis > 0) DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT).format(Date(l.importedAtMillis)) else "–",
+            t("Title in the file") to l.fileTitle.ifBlank { "–" },
+            t("Stored as") to "${l.fileName} · ${fileSize(l.bytes)}",
+            t("Imported") to if (l.importedAtMillis > 0) dateTime(l.importedAtMillis) else "–",
         ).forEach { (k, v) ->
-            Row { Text("$k: ", style = ScaiType.caption, color = ScaiColors.TextTertiary); Text(v, style = ScaiType.caption, color = ScaiColors.TextSecondary) }
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text(k, style = ScaiType.caption, color = ScaiColors.TextTertiary, modifier = Modifier.width(110.dp))
+                Text(v, style = ScaiType.caption, color = ScaiColors.TextPrimary, modifier = Modifier.weight(1f))
+            }
         }
-        Text(t("A .cube file does not record which camera colour space or gamma it expects. Choose LUTs made for the picture profile the camera is set to."),
-            style = ScaiType.caption, color = ScaiColors.TextTertiary, modifier = Modifier.padding(top = 4.dp))
+        Text(t("A .cube file does not say which picture profile it is made for. Pick a LUT made for the profile set on your camera."), style = ScaiType.caption, color = ScaiColors.TextTertiary)
     }
 }
 
 @Composable
-private fun EditLutDialog(l: LutInfo, categories: List<String>, onSave: (String, String) -> Unit, onDismiss: () -> Unit) {
+private fun EditLutDialog(l: LutInfo, categories: List<String>, onSave: (String, String) -> Unit, onDismiss: () -> Unit) = GlassDialog(onDismiss, maxWidth = 420.dp) {
     var name by remember { mutableStateOf(l.title) }
     var cat by remember { mutableStateOf(l.category) }
-    androidx.compose.ui.window.Dialog(onDismissRequest = onDismiss) {
-        GlassSurface(Modifier.widthIn(max = 400.dp).fillMaxWidth(), shape = RoundedCornerShape(26.dp), tone = GlassTone.Thick) {
-            Column(Modifier.padding(16.dp)) {
-                Text(t("Rename and organise"), style = ScaiType.title, color = ScaiColors.TextPrimary)
-                Spacer(Modifier.height(10.dp))
-                Text(t("Name"), style = ScaiType.label, color = ScaiColors.TextTertiary)
-                TextInput(name, { name = it.take(LutStore.MAX_NAME) }, l.fileTitle.ifBlank { l.fileName })
-                Spacer(Modifier.height(8.dp))
-                Text(t("Category"), style = ScaiType.label, color = ScaiColors.TextTertiary)
-                TextInput(cat, { cat = it.take(LutStore.MAX_NAME) }, t("e.g. S-Log3, Creative"))
-                if (categories.isNotEmpty()) FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.padding(top = 6.dp)) {
-                    categories.forEach { c -> GlassChip(c, cat == c, { cat = c }) }
-                }
-                Text(t("Only the name shown in SCAI changes; the file itself is not modified."), style = ScaiType.caption, color = ScaiColors.TextTertiary, modifier = Modifier.padding(top = 8.dp))
-                Spacer(Modifier.height(12.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    GlassButton(t("Cancel"), onDismiss, modifier = Modifier.weight(1f))
-                    GlassButton(t("Save"), { onSave(name, cat) }, modifier = Modifier.weight(1f), prominent = true)
-                }
-            }
-        }
+    DialogTitle(t("Name and category"))
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Text(t("Name"), style = ScaiType.caption, color = ScaiColors.TextSecondary)
+        GlassTextField(name, { name = it.take(LutStore.MAX_NAME) }, l.fileTitle.ifBlank { l.fileName })
     }
-}
-
-@Composable
-internal fun TextInput(value: String, onChange: (String) -> Unit, hint: String, icon: androidx.compose.ui.graphics.vector.ImageVector? = null) {
-    GlassSurface(Modifier.fillMaxWidth().height(44.dp), shape = RoundedCornerShape(22.dp), tone = GlassTone.Regular, elevation = 4.dp) {
-        Row(Modifier.padding(horizontal = 14.dp).height(44.dp), verticalAlignment = Alignment.CenterVertically) {
-            icon?.let { Icon(it, null, Modifier.size(18.dp), tint = ScaiColors.TextTertiary); Spacer(Modifier.width(8.dp)) }
-            Box(Modifier.weight(1f)) {
-                if (value.isEmpty()) Text(hint, style = ScaiType.body, color = ScaiColors.TextTertiary, maxLines = 1)
-                BasicTextField(value, onChange, singleLine = true, textStyle = ScaiType.body.copy(color = ScaiColors.TextPrimary), cursorBrush = SolidColor(Color.White), modifier = Modifier.fillMaxWidth())
-            }
-            if (value.isNotEmpty()) Icon(Icons.Rounded.Close, t("Clear"), Modifier.size(18.dp).clickable { onChange("") }, tint = ScaiColors.TextSecondary)
-        }
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Text(t("Category"), style = ScaiType.caption, color = ScaiColors.TextSecondary)
+        GlassTextField(cat, { cat = it.take(LutStore.MAX_NAME) }, t("For example S-Log3 or Creative"))
+        if (categories.isNotEmpty()) FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(top = 4.dp)) { categories.forEach { c -> GlassChip(c, cat == c, { cat = c }) } }
+    }
+    Text(t("This changes only the name shown in SCAI."), style = ScaiType.caption, color = ScaiColors.TextTertiary)
+    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        GlassButton(t("Save"), { onSave(name, cat) }, Modifier.fillMaxWidth(), kind = ButtonKind.Primary)
+        GlassButton(t("Cancel"), onDismiss, Modifier.fillMaxWidth(), kind = ButtonKind.Plain)
     }
 }

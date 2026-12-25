@@ -5,6 +5,7 @@ import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.app.Service
+import android.content.Context
 import android.content.Intent
 import android.content.pm.ServiceInfo
 import android.os.Build
@@ -16,6 +17,7 @@ import app.scai.MainActivity
 import app.scai.R
 import app.scai.ScaiApplication
 import app.scai.core.connection.LinkState
+import app.scai.settings.SettingsRepository
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -38,12 +40,14 @@ class CameraSessionService : Service() {
 
     override fun onBind(intent: Intent?): IBinder? = null
 
+    override fun attachBaseContext(newBase: Context) = super.attachBaseContext(SettingsRepository.localized(newBase))
+
     override fun onCreate() {
         super.onCreate()
         val nm = getSystemService(NotificationManager::class.java)
         nm.createNotificationChannel(NotificationChannel(CHANNEL, getString(R.string.notif_channel), NotificationManager.IMPORTANCE_LOW))
         val type = if (Build.VERSION.SDK_INT >= 29) ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE else 0
-        ServiceCompat.startForeground(this, ID, build(getString(R.string.notif_connected_generic), null, -1f), type)
+        ServiceCompat.startForeground(this, ID, build(getString(R.string.notif_connecting), null, -1f), type)
         wakeLock = getSystemService(PowerManager::class.java).newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "scai:session").apply {
             setReferenceCounted(false); acquire(4 * 60 * 60 * 1000L)
         }
@@ -59,7 +63,8 @@ class CameraSessionService : Service() {
                 val title = when (state) {
                     is LinkState.Connected -> getString(R.string.notif_connected, state.session.identity.displayName)
                     is LinkState.Reconnecting -> getString(R.string.notif_reconnecting)
-                    else -> getString(R.string.notif_connected_generic)
+                    is LinkState.Connecting -> getString(R.string.notif_connecting)
+                    else -> getString(R.string.notif_saving)
                 }
                 val text = if (busy) getString(R.string.notif_transfers, sum.active + sum.queued, sum.savedThisSession)
                 else getString(R.string.notif_saved, sum.savedThisSession)
