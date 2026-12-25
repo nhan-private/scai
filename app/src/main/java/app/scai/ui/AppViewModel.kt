@@ -146,7 +146,9 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         toast(parts.joinToString(". ").ifEmpty { "Nothing to save" }, if (r.failed.isNotEmpty()) ToastKind.PROBLEM else if (r.saved > 0) ToastKind.DONE else ToastKind.INFO)
         onDone()
     }
-    fun deleteMedia(items: Collection<LocalMedia>, onConfirmNeeded: (android.app.PendingIntent) -> Unit) = media.deleteMedia(items, onConfirmNeeded)
+    fun deleteMedia(items: Collection<LocalMedia>, onQuestion: (android.app.PendingIntent) -> Unit) = media.deleteMedia(items, ::notDeleted, onQuestion)
+    fun deleteAnswered(allowed: Boolean, onQuestion: (android.app.PendingIntent) -> Unit) = media.deleteAnswered(allowed, ::notDeleted, onQuestion)
+    private fun notDeleted(n: Int) = toast("Could not delete ${files(n)}. Still on this phone.", ToastKind.PROBLEM)
     fun renameMedia(m: LocalMedia, newBase: String, onResult: (app.scai.core.media.RenameResult) -> Unit) = media.rename(m, newBase, onResult)
     fun storageReport() = media.storageReport()
     fun clearCaches(onDone: () -> Unit = {}) = media.clearCaches { freed ->

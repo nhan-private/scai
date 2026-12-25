@@ -148,7 +148,7 @@ class LibraryRepositoryTest {
         repo.refresh(false)
         val a = repo.items.value.first { it.name == "A.JPG" }
         repo.setFavorite(listOf(a), true)
-        assertNull(repo.delete(listOf(a)))
+        repo.delete(listOf(a)).let { assertEquals(0, it.failed); assertNull(it.question) }
         assertFalse(File(dir, "A.JPG").exists()); assertTrue(File(dir, "B.JPG").exists())
         assertFalse(a.key in db.favorites())
         assertEquals(listOf("B.JPG"), repo.items.value.map { it.name })

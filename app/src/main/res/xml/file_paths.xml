@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Only SCAI's private library (filesDir/Library) is ever shared; the root stays "." so URIs stored by earlier versions keep resolving. -->
+<!-- Shared from here: SCAI's private library (filesDir/Library; the root stays "." so URIs stored by earlier versions keep resolving) and the diagnostic report. -->
 <paths>
     <files-path name="files" path="." />
+    <cache-path name="reports" path="reports/" />
 </paths>

@@ -2,6 +2,7 @@ package app.scai.ui.screens
 
 import android.Manifest
 import android.app.Activity
+import android.app.PendingIntent
 import android.content.ClipData
 import android.content.Context
 import android.content.Intent
@@ -291,7 +292,16 @@ private fun PhoneLibrary(vm: AppViewModel, view: LibraryView, onView: (LibraryVi
         val perms = if (Build.VERSION.SDK_INT >= 33) arrayOf(Manifest.permission.READ_MEDIA_IMAGES, Manifest.permission.READ_MEDIA_VIDEO) else arrayOf(Manifest.permission.READ_EXTERNAL_STORAGE)
         if (!on || perms.all { ContextCompat.checkSelfPermission(context, it) == PackageManager.PERMISSION_GRANTED }) onView(view.copy(all = on)) else permLauncher.launch(perms)
     }
-    val deleteLauncher = rememberLauncherForActivityResult(ActivityResultContracts.StartIntentSenderForResult()) { vm.refreshLibrary(view.all) }
+    var deleteQuestion by remember { mutableStateOf<PendingIntent?>(null) }
+    val deleteLauncher = rememberLauncherForActivityResult(ActivityResultContracts.StartIntentSenderForResult()) { res ->
+        vm.deleteAnswered(res.resultCode == Activity.RESULT_OK) { deleteQuestion = it }
+        vm.refreshLibrary(view.all)
+    }
+    LaunchedEffect(deleteQuestion) {
+        val q = deleteQuestion ?: return@LaunchedEffect
+        deleteQuestion = null
+        deleteLauncher.launch(IntentSenderRequest.Builder(q.intentSender).build())
+    }
     fun handleRename(r: RenameResult, retry: (() -> Unit)?) = when (r) {
         is RenameResult.Done -> { pendingRename = null; vm.toast("Renamed to ${r.media.name}", ToastKind.DONE) }
         is RenameResult.Invalid -> { pendingRename = null; vm.toast(r.reason, ToastKind.PROBLEM) }
@@ -393,7 +403,7 @@ private fun PhoneLibrary(vm: AppViewModel, view: LibraryView, onView: (LibraryVi
         val chosen = items.filter { it.key in selected }
         SelectionBar(selecting, selected.size, bottom, onCancel = { selected.clear() }, onDelete = { confirmDelete = chosen }, deleteName = t("Delete")) {
             GlassIconButton(Glyph.SelectAll, t("Select all"), { selected.clear(); selected.addAll(ordered.map { it.key }) })
-            GlassIconButton(Glyph.Share, t("Share"), { share(context, chosen) })
+            GlassIconButton(Glyph.Share, t("Share"), { if (!share(context, chosen)) vm.toast("Too many files to share at once. Choose fewer.", ToastKind.PROBLEM) })
             GlassIconButton(Glyph.Heart, t("Favourite"), { vm.graph.media.setFavorite(chosen, !chosen.all { it.key in favorites }) })
             GlassIconButton(Glyph.FolderAdd, t("Add to album"), { albumPicker = true })
             if (chosen.any { it.location != MediaLocation.GALLERY }) GlassIconButton(Glyph.ImageAdd, t("Save to Gallery"), { vm.saveToGallery(chosen) { vm.refreshLibrary(view.all) }; selected.clear() })
@@ -426,7 +436,7 @@ private fun PhoneLibrary(vm: AppViewModel, view: LibraryView, onView: (LibraryVi
         ConfirmDialog(Glyph.Trash, if (list.size == 1) t("Delete %s from this phone?", list.first().name) else t("Delete %d files from this phone?", list.size), body + " " + t("Frees %s.", fileSize(list.sumOf { it.size })),
             if (list.size == 1) t("Delete file") else t("Delete %d files", list.size), onDismiss = { confirmDelete = null }, onConfirm = {
                 confirmDelete = null; selected.clear()
-                vm.deleteMedia(list) { pi -> deleteLauncher.launch(IntentSenderRequest.Builder(pi.intentSender).build()) }
+                vm.deleteMedia(list) { deleteQuestion = it }
             })
     }
     viewerIndex?.let { start -> Viewer(vm, ordered, start, favorites, onClose = { viewerIndex = null }, onDelete = { m -> confirmDelete = listOf(m) }, onSaved = { vm.refreshLibrary(view.all) }) }
@@ -638,15 +648,16 @@ private fun ListRow(vm: AppViewModel, m: LocalMedia, fav: Boolean, sel: Boolean,
     }
 }
 
-internal fun share(context: Context, items: List<LocalMedia>) {
-    if (items.isEmpty()) return
+/** Opens Android's share sheet. Returns false when Android refuses, which happens with several thousand files at once. */
+internal fun share(context: Context, items: List<LocalMedia>): Boolean {
+    if (items.isEmpty()) return true
     val uris = ArrayList(items.map { it.uri })
     val intent = if (uris.size == 1) Intent(Intent.ACTION_SEND).putExtra(Intent.EXTRA_STREAM, uris[0])
     else Intent(Intent.ACTION_SEND_MULTIPLE).putParcelableArrayListExtra(Intent.EXTRA_STREAM, uris)
     intent.type = if (items.all { it.kind == MediaKind.VIDEO }) "video/*" else if (items.none { it.kind == MediaKind.VIDEO }) "image/*" else "*/*"
     intent.clipData = ClipData.newRawUri("", uris[0]).apply { uris.drop(1).forEach { addItem(ClipData.Item(it)) } }
     intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-    context.startActivity(Intent.createChooser(intent, null))
+    return runCatching { context.startActivity(Intent.createChooser(intent, null)) }.isSuccess
 }
 
 /** Copies originals byte-for-byte to a user-chosen folder, verifying the copied length. */

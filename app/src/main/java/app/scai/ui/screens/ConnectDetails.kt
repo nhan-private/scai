@@ -5,6 +5,8 @@ import android.content.ClipboardManager
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -23,6 +25,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -40,6 +43,7 @@ import app.scai.core.compat.CameraModel
 import app.scai.core.compat.CompatibilityRegistry
 import app.scai.core.compat.Conn
 import app.scai.core.compat.Support
+import app.scai.core.log.ReportFile
 import app.scai.ui.AppViewModel
 import app.scai.ui.ToastKind
 import app.scai.ui.components.Chevron
@@ -62,6 +66,9 @@ import app.scai.ui.theme.ScaiColors
 import app.scai.ui.theme.ScaiType
 import app.scai.ui.theme.Tokens
 import app.scai.ui.theme.Tone
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.util.Locale
 
 // ------------------------------------------------------------------------------------------------ setup guide
@@ -138,13 +145,27 @@ internal fun DetailsSection(vm: AppViewModel) {
             }
         }
     }
+    val scope = rememberCoroutineScope()
+    val notSaved = { vm.toast("The report could not be saved. Try sharing it instead.", ToastKind.PROBLEM) }
+    val save = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("text/plain")) { uri ->
+        if (uri != null) scope.launch {
+            val ok = withContext(Dispatchers.IO) { runCatching { context.contentResolver.openOutputStream(uri, "wt")!!.use { it.write(report().toByteArray()) } }.isSuccess }
+            if (ok) vm.toast("Report saved", ToastKind.DONE) else notSaved()
+        }
+    }
     SectionHeader(t("Diagnostic report")) {
         GlassIconButton(Glyph.Copy, t("Copy report"), {
-            context.getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("SCAI diagnostics", report()))
-            vm.toast("Report copied", ToastKind.DONE)
+            val text = report()
+            context.getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("SCAI diagnostics", text.take(ReportFile.MAX_COPIED)))
+            if (text.length <= ReportFile.MAX_COPIED) vm.toast("Report copied", ToastKind.DONE)
+            else vm.toast("The report is long, so only its first part was copied. Save or share it to send everything.", ToastKind.INFO)
         }, size = 36.dp)
+        GlassIconButton(Glyph.Download, t("Save report"), { runCatching { save.launch(ReportFile.name()) }.onFailure { notSaved() } }, size = 36.dp)
         GlassIconButton(Glyph.Share, t("Share report"), {
-            context.startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, report()), null))
+            scope.launch {
+                val send = withContext(Dispatchers.IO) { runCatching { ReportFile.shareIntent(context, report()) } }
+                send.mapCatching { context.startActivity(Intent.createChooser(it, null)) }.onFailure { vm.toast("The report could not be sent. Try saving it to this phone.", ToastKind.PROBLEM) }
+            }
         }, size = 36.dp)
     }
     GlassCard(padding = PaddingValues(14.dp), gap = 6.dp) {

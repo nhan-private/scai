@@ -7,6 +7,7 @@ import app.scai.core.camera.TransferOrigin
 import app.scai.core.error.ErrorMapper
 import app.scai.core.error.ErrorReporter
 import app.scai.core.log.ScaiLog
+import app.scai.core.media.DeleteResult
 import app.scai.core.media.LocalMedia
 import app.scai.core.media.LocalMediaRepository
 import app.scai.core.media.RenameResult
@@ -120,7 +121,24 @@ class MediaController(
         onResult(freed)
     }
 
-    fun deleteMedia(items: Collection<LocalMedia>, onConfirmNeeded: (PendingIntent) -> Unit): Job = scope.launch {
-        errors.guard("Delete") { library.delete(items)?.let(onConfirmNeeded) }
+    /** Files that wait for the user's answer to Android's own question. */
+    private var deleting: DeleteResult? = null
+
+    fun deleteMedia(items: Collection<LocalMedia>, onFailed: (Int) -> Unit, onQuestion: (PendingIntent) -> Unit): Job = scope.launch {
+        errors.guard("Delete") {
+            val r = library.delete(items)
+            deleting = r.takeIf { it.question != null }
+            if (r.failed > 0) onFailed(r.failed)
+            r.question?.let(onQuestion)
+        }
+    }
+
+    /** The user answered the question of [deleteMedia]. After a no, everything stays as it was. */
+    fun deleteAnswered(allowed: Boolean, onFailed: (Int) -> Unit, onQuestion: (PendingIntent) -> Unit): Job = scope.launch {
+        val r = deleting ?: return@launch
+        deleting = null
+        if (!allowed) return@launch
+        errors.guard("Delete") { library.forgetDeleted(r.asked) }
+        if (r.next.isNotEmpty()) deleteMedia(r.next, onFailed, onQuestion).join()
     }
 }

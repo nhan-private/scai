@@ -1,6 +1,7 @@
 package app.scai.core.media
 
 import android.app.PendingIntent
+import android.app.RecoverableSecurityException
 import android.content.ContentUris
 import android.content.Context
 import android.graphics.Bitmap
@@ -68,6 +69,12 @@ sealed interface RenameResult {
     data class NeedsPermission(val intent: PendingIntent) : RenameResult
     data class Failed(val reason: String) : RenameResult
 }
+
+/**
+ * Outcome of a delete. [failed] files could not be deleted. When [question] is set, Android wants to ask the user first:
+ * a yes deletes [asked]; [next] have to be deleted again after a yes.
+ */
+class DeleteResult(val failed: Int, val question: PendingIntent?, val asked: List<LocalMedia>, val next: List<LocalMedia>)
 
 /** Phase 12 storage overview. Sizes are what Android reports; nothing is estimated. */
 data class StorageReport(
@@ -486,27 +493,49 @@ class LocalMediaRepository(
     fun deleteAlbum(id: Long) { db.deleteAlbum(id); _albums.value = db.albums() }
 
     /**
-     * Deletes items. Gallery items not created by SCAI need user confirmation on Android 11+;
-     * in that case a PendingIntent is returned for the UI to launch.
+     * Deletes items. Android protects gallery files that another app saved: it wants to ask the user itself, once for
+     * many files on Android 11+, file by file on Android 10. Until the user has answered, those files keep their place in
+     * the library, their favourite mark and their albums.
      */
-    suspend fun delete(items: Collection<LocalMedia>): PendingIntent? = withContext(Dispatchers.IO) {
-        val gallery = items.filter { it.location == MediaLocation.GALLERY }
-        items.filter { it.location != MediaLocation.GALLERY }.forEach { m ->
-            when (m.location) {
-                MediaLocation.PRIVATE -> File(app.scai.core.transfer.MediaWriter.privateDir(context), m.name).delete()
-                MediaLocation.FOLDER -> runCatching { DocumentFile.fromSingleUri(context, m.uri)?.delete() }
-                else -> {}
+    suspend fun delete(items: Collection<LocalMedia>): DeleteResult = withContext(Dispatchers.IO) {
+        val gone = ArrayList<LocalMedia>(); val protected = ArrayList<LocalMedia>()
+        var failed = 0
+        var ask: PendingIntent? = null
+        for (m in items) try {
+            val ok = when (m.location) {
+                MediaLocation.PRIVATE -> File(app.scai.core.transfer.MediaWriter.privateDir(context), m.name).let { it.delete() || !it.exists() }
+                MediaLocation.FOLDER -> DocumentFile.fromSingleUri(context, m.uri)?.let { it.delete() || !it.exists() } ?: false
+                MediaLocation.GALLERY -> resolver.delete(m.uri, null, null) > 0 || !inGallery(m.uri)
             }
+            if (ok) gone += m else failed++
+        } catch (e: SecurityException) {
+            val question = (e as? RecoverableSecurityException)?.userAction?.actionIntent
+            if (m.location == MediaLocation.GALLERY && (Build.VERSION.SDK_INT >= 30 || question != null)) { protected += m; ask = ask ?: question } else failed++
+        } catch (e: Exception) {
+            ScaiLog.w("Library", "Delete ${m.name}", e); failed++
         }
-        var pending: PendingIntent? = null
-        if (gallery.isNotEmpty()) {
-            val failed = gallery.filter { m -> runCatching { resolver.delete(m.uri, null, null) > 0 }.getOrDefault(false).not() }
-            if (failed.isNotEmpty() && Build.VERSION.SDK_INT >= 30) pending = MediaStore.createDeleteRequest(resolver, failed.map { it.uri })
+        forgetDeleted(gone)
+        when {
+            protected.isEmpty() -> DeleteResult(failed, null, emptyList(), emptyList())
+            Build.VERSION.SDK_INT >= 30 -> {
+                val asked = protected.take(MAX_DELETE_REQUEST)
+                DeleteResult(failed, MediaStore.createDeleteRequest(resolver, asked.map { it.uri }), asked, protected.drop(MAX_DELETE_REQUEST))
+            }
+            // The answer only allows SCAI to delete that one file, so it is deleted (again) afterwards.
+            else -> DeleteResult(failed, ask, emptyList(), protected)
         }
-        db.forgetUris(items.map { it.key })
-        _items.value = _items.value.filterNot { i -> items.any { it.key == i.key } }
-        pending
     }
+
+    /** Takes files that no longer exist out of the library, the favourites and the albums. */
+    suspend fun forgetDeleted(items: Collection<LocalMedia>) = withContext(Dispatchers.IO) {
+        if (items.isEmpty()) return@withContext
+        val keys = items.mapTo(HashSet()) { it.key }
+        db.forgetUris(keys)
+        _items.value = _items.value.filterNot { it.key in keys }
+        _favorites.value = db.favorites(); _albums.value = db.albums()
+    }
+
+    private fun inGallery(uri: Uri): Boolean = resolver.query(uri, arrayOf(MediaStore.MediaColumns._ID), null, null, null)?.use { it.count > 0 } ?: false
 
     fun storageStats(): StorageStats {
         val stat = StatFs(context.getExternalFilesDir(null)?.path ?: context.filesDir.path)
@@ -515,6 +544,9 @@ class LocalMediaRepository(
     }
 
     companion object {
+        /** Android 16 accepts at most this many files in one delete request (MediaStore.createDeleteRequest). */
+        const val MAX_DELETE_REQUEST = 2000
+
         /**
          * The embedded JPEG preview of a RAW file, turned upright with the file's EXIF orientation
          * (Phase 13, P12-K6). The orientation tag describes the main image; the preview is assumed
