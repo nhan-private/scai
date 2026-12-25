@@ -51,7 +51,7 @@ const hero = (k, kicker, tone, a, b, body, ...kids) => k.card('Thẻ mở đầu
 const connectIdle = (k) => k.phone('Kết nối · chưa nối', [k.status(), k.body([k.topBar('Dành cho máy ảnh Sony'),
   hero(k, 'Chưa kết nối máy ảnh', 'ink3', 'Nối máy ảnh Sony,', 'xem hình ngay.', 'Dùng cáp USB-C là ổn định nhất khi điều khiển máy ảnh và lưu tệp gốc. Không có cáp thì dùng Wi-Fi.', k.primary('search', 'Tìm máy ảnh'), k.plain('book', 'Xem cách bật trên máy ảnh')),
   k.segment(['USB-C', 'Wi-Fi', 'Bluetooth', 'Chi tiết'], 0), k.section('Máy ảnh qua USB-C', k.roundBtn('refresh', {}, 34)),
-  k.card('Danh sách', { padding: '5px 16px 5px 16px', gap: '0px' }, k.row('usb', 'blue', 'Chưa thấy máy ảnh nào', 'Cắm cáp USB-C truyền được dữ liệu rồi bật máy ảnh.', null, true), k.row('info', 'teal', 'Chọn chế độ USB trên máy ảnh', 'Để điều khiển, chép tệp hoặc truyền hình'))]), k.tabBar(4)])
+  k.card('Danh sách', { padding: '5px 16px 5px 16px', gap: '0px' }, k.row('usb', 'blue', 'Chưa thấy máy ảnh nào', 'Cắm cáp USB-C truyền được dữ liệu rồi bật máy ảnh.', null, true), k.row('sliders', 'teal', 'Chọn chế độ USB trên máy ảnh', 'Để điều khiển, chép tệp hoặc truyền hình'))]), k.tabBar(4)])
 const connectOn = (k) => k.phone('Kết nối · đã nối', [k.status(), k.body([k.topBar('Dành cho máy ảnh Sony'),
   hero(k, 'Đã kết nối qua USB-C', 'good', 'ILME-FX30', 'đã sẵn sàng.', 'Qua kết nối này, bạn có thể: xem Live View, chỉnh thông số, chụp ảnh, quay video, chép tệp.', k.primary('monitor', 'Mở Live View'), k.plain('link-off', 'Ngắt kết nối')),
   H('Số liệu 1', { gap: '12px', stackAlignment: 'start' }, k.stat('battery', 'green', '82%', 'Pin máy ảnh'), k.stat('transfer', 'blue', '38 MB/s', 'Tốc độ truyền')),

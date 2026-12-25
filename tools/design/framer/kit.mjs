@@ -47,7 +47,7 @@ export function kit(theme) {
   k.body = (kids, p = {}) => V('Nội dung', { ...abs(16, 48, 358, 780), height: 'auto', gap: '14px', ...p }, kids)
 
   k.roundBtn = (g, o = {}, size = 40) => I(g, { theme, shape: 'round', tone: 'neutral', size, ...o })
-  k.topBar = (sub, right = ['theme', 'info']) => H('Đầu trang', { gap: '11px' }, icon('logo', { shape: 'vivid', size: 42 }),
+  k.topBar = (sub, right = ['theme', 'book']) => H('Đầu trang', { gap: '11px' }, icon('logo', { shape: 'vivid', size: 42 }),
     V('Tên app', { gap: '0px' }, T('SCAI', 'title', c('ink')), T(sub, 'caption', c('ink3'), { fontSize: '12.5px', lineHeight: '16px' })), H('Nút phải', { width: 'auto', gap: '8px' }, right.map((g) => k.roundBtn(g))))
   k.title = (text, right = []) => H('Đầu trang', { stackDistribution: 'space-between', padding: '2px 0px 0px 2px' }, T(text, 'display', c('ink')), right.length > 0 && H('Nút phải', { width: 'auto', gap: '8px' }, right.map((g) => k.roundBtn(g))))
   k.section = (text, right) => H('Tiêu đề nhóm', { stackDistribution: 'space-between', padding: '6px 2px 0px 4px', height: right ? '38px' : 'auto' }, T(text, 'headline', c('ink')), right)
