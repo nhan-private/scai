@@ -17,6 +17,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -116,7 +117,7 @@ class GlassBackdrop {
     var layer: GraphicsLayer? = null
     var origin by mutableStateOf(Offset.Zero)
     /** Mean luminance (0..1) of the backdrop, used to make glass denser over bright footage. */
-    var luminance by mutableStateOf(0.25f)
+    var luminance by mutableFloatStateOf(0.25f)
 }
 
 val LocalGlassBackdrop = staticCompositionLocalOf<GlassBackdrop?> { null }

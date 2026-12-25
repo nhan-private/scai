@@ -58,9 +58,9 @@ class LocalAddressTest {
         assertFalse("user CAs must not be trusted", nsc.contains("src=\"user\""))
     }
 
-    @Test fun fileProviderSharesOnlyFilesRoot() {
-        val paths = File("src/main/res/xml/file_paths.xml").readText()
-        assertFalse(paths.contains("cache-path")); assertFalse(paths.contains("external-files-path"))
-        assertTrue(paths.contains("<files-path name=\"files\" path=\".\""))
+    /** SCAI's private library and the folder with diagnostic reports; nothing else of the cache or the phone's storage. */
+    @Test fun fileProviderSharesOnlyTheLibraryAndReports() {
+        val paths = Regex("<([a-z-]+-path) name=\"[a-z]+\" path=\"([^\"]+)\"").findAll(File("src/main/res/xml/file_paths.xml").readText()).map { it.groupValues[1] to it.groupValues[2] }.toList()
+        assertEquals(listOf("files-path" to ".", "cache-path" to "reports/"), paths)
     }
 }
