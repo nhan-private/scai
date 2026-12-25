@@ -7,7 +7,12 @@ every launch. So a version is released only after these steps, in this order:
 2. `apksigner verify` and `zipalign -c -P 16` on the signed APK; the certificate must be the one below.
 3. **Install the signed release APK (not the debug build) on an emulator, once fresh and once over the previous
    version, open it, open every tab, and read logcat.** Any `FATAL EXCEPTION` stops the release. The emulator also
-   works without KVM (`-accel off`), only slowly.
+   works without KVM (`-accel off`), only slowly. Then:
+   * nothing else may run on the computer meanwhile. The emulator draws in software; on a busy computer Android reports
+     "not responding" for apps that are fine;
+   * include the oldest supported Android. Open each tab several times and enlarge the pictures, in both appearances:
+     Android 10 showed two faults of the drawing that no other version and no unit test showed (0.7.0);
+   * run the conditions listed in `docs/design/TEST_REPORT.md`, section 3.
 4. Store the R8 mapping file in `docs/release-mapping/`, so a crash report from this version can be read.
 
 # SCAI 0.5.0-beta — final build & test report (STEP 10)

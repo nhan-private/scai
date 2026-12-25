@@ -10,12 +10,12 @@
 
 | Area | Result |
 |---|---|
-| Unit, integration and UI tests | @TESTS@ |
-| Android lint | @LINT@ |
+| Unit, integration and UI tests | 623 run: 620 pass, 3 skipped on purpose (a tool, a timing helper and one test that cannot end on this computer), 0 fail |
+| Android lint | 0 errors, 44 warnings |
 | Release file | signed with the same key as 0.6.x, `apksigner` and `zipalign` pass |
 | Opens on Android 10, 12, 13, 14, 15, 16 (emulators) | @LAUNCH@ |
 | Different usage conditions (section 3) | @COND@ |
-| Live view speed after the redesign (section 4) | @BENCH@ |
+| Live view speed after the redesign (section 4) | 30.0 frames per second in all 8 combinations of tools, on a computer |
 | Text contrast, both appearances | at least 4.56 : 1 on every surface (required: 4.5 : 1) |
 | Touch area of every control | at least 44 × 44 dp |
 
@@ -32,7 +32,25 @@ the background while Android asks for memory, killed by Android and opened again
 
 ## 4. Live view speed
 
-@SPEED@
+Measured with this version's code on a computer (4 cores, no graphics chip), not on a phone and not with a camera.
+
+**Pictures arriving 30 times a second, with the tools working on every one** (1024 × 680, `MonitoringToolsBenchmark`):
+
+| Tools switched on | Shown per second | Time per picture (middle / slowest 5 %) | Most it could show per second |
+|---|---|---|---|
+| none | 30.0 | 2.6 / 3.1 ms | 473 |
+| focus peaking | 30.0 | 7.2 / 8.2 ms | 170 |
+| sharpening | 30.0 | 7.6 / 9.2 ms | 146 |
+| S-Log3 view and sharpening | 30.0 | 10.5 / 12.4 ms | 110 |
+| LUT and sharpening | 30.0 | 14.8 / 17.7 ms | 70 |
+| peaking, zebra and sharpening | 30.0 | 10.4 / 11.6 ms | 103 |
+| all tools and scopes | 30.0 | 14.5 / 15.6 ms | 67 |
+| all tools, scopes and a LUT | 30.0 | 19.0 / 20.6 ms | 53 |
+
+**Against the simulated camera** (`LiveViewEngineBenchmark`): a camera with a new picture every 33 ms gives 28.8 to 29.6
+pictures a second on the screen, no picture is dropped, and a picture is shown about 3 ms after it has arrived. A camera with a
+new picture every 66 ms gives 14.8. 25 connections in a row leave memory, threads and open files where they were
+(`LongSessionSoakTest`).
 
 ## 5. Problems found by these checks, and fixed
 
