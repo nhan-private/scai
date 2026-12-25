@@ -2,7 +2,6 @@ package app.scai.domain
 
 import app.scai.core.camera.Capability
 import app.scai.core.camera.CameraStatus
-import app.scai.core.connection.LinkState
 import app.scai.core.error.ErrorReporter
 import app.scai.core.log.ScaiLog
 import kotlinx.coroutines.CoroutineScope
