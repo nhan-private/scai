@@ -40,6 +40,7 @@ class CameraSessionService : Service() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
     private var job: Job? = null
     private var wakeLock: PowerManager.WakeLock? = null
+    private var lastStart = 0
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -63,8 +64,8 @@ class CameraSessionService : Service() {
             // conflate: the newest state is always shown, however fast they come; states in between may be skipped.
             combine(graph.connection.state, graph.transfers.summary, shown) { s, t, _ -> s to t }.conflate().collect { (state, sum) ->
                 if (idle(state, sum)) {
-                    delay(3000)
-                    if (idle(graph.connection.state.value, graph.transfers.summary.value)) stopSelf()
+                    // Only the start seen last is ended: a camera connected at this very moment has asked for the service again.
+                    do delay(3000) while (idle(graph.connection.state.value, graph.transfers.summary.value) && !stopSelfResult(lastStart))
                     return@collect
                 }
                 val busy = sum.active + sum.queued > 0
@@ -100,7 +101,7 @@ class CameraSessionService : Service() {
             .build()
     }
 
-    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int = START_NOT_STICKY
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int { lastStart = startId; return START_NOT_STICKY }
 
     override fun onDestroy() {
         job?.cancel()
