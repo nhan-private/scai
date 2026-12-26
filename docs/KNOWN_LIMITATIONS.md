@@ -1,4 +1,4 @@
-# Known limits of SCAI 0.7.1-beta
+# Known limits of SCAI 0.7.2-beta
 
 What SCAI cannot do, or may not do well, and what to use instead. The [test report](design/TEST_REPORT.md) says what was
 checked; the tables of [phase 17.5](phase17_5/PHASE_17_5_KNOWN_LIMITATIONS.md) give the evidence behind each protocol limit.
@@ -52,5 +52,5 @@ checked; the tables of [phase 17.5](phase17_5/PHASE_17_5_KNOWN_LIMITATIONS.md) g
 
 ## Updates
 
-* 0.7.1-beta installs over 0.5.0 and later. Versions before that were signed with other keys and have to be removed first.
+* 0.7.2-beta installs over 0.5.0 and later. Versions before that were signed with other keys and have to be removed first.
 * The signing key is not in the repository. Without it no later version can be installed over this one.

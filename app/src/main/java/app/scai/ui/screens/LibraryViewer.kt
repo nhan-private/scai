@@ -78,6 +78,7 @@ import app.scai.core.media.MediaDetails
 import app.scai.core.media.MediaLocation
 import app.scai.core.media.MetaSource
 import app.scai.ui.AppViewModel
+import app.scai.ui.FrozenWindowGuard
 import app.scai.ui.I18n
 import app.scai.ui.LocalLanguage
 import app.scai.ui.ToastHost
@@ -126,6 +127,7 @@ internal fun Viewer(vm: AppViewModel, items: List<LocalMedia>, start: Int, favor
     Dialog(onDismissRequest = onClose, properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
         val view = LocalView.current
         SideEffect { (view.parent as? DialogWindowProvider)?.window?.let { w -> WindowCompat.getInsetsController(w, view).run { isAppearanceLightStatusBars = false; isAppearanceLightNavigationBars = false } } }
+        FrozenWindowGuard.InstallInDialog()
         Appearance(DarkPalette) {
             Box(Modifier.fillMaxSize().background(Color.Black)) {
                 HorizontalPager(pager, Modifier.fillMaxSize(), key = { items[it].key }, beyondViewportPageCount = 1) { page ->

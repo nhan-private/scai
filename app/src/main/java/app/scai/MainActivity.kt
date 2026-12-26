@@ -17,6 +17,7 @@ import androidx.activity.enableEdgeToEdge
 import androidx.lifecycle.lifecycleScope
 import app.scai.settings.SettingsRepository
 import app.scai.settings.ThemeMode
+import app.scai.ui.FrozenWindowGuard
 import app.scai.ui.ScaiRoot
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
@@ -59,6 +60,7 @@ class MainActivity : ComponentActivity() {
         val dark = when (graph.settings.settings.value.ui.theme) { ThemeMode.DARK -> true; ThemeMode.LIGHT -> false; ThemeMode.SYSTEM -> night }
         window.setBackgroundDrawableResource(if (dark) R.color.window_dark else R.color.window_light)
         setContent { ScaiRoot(graph, onLanguageChanged = { recreate() }) }
+        FrozenWindowGuard.install(window)
         if (!handleUsbIntent(intent)) graph.connection.onOpened()
         lifecycleScope.launch {
             graph.settings.settings.collectLatest { s ->

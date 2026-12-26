@@ -33,6 +33,13 @@ LiveViewController: demand (acquire/release per screen), restart on session/capa
   picture it has drawn (`MonitorPipeline.Viewer`, since 0.7.1). Before that the bitmaps were used in turn, and on a busy phone
   a picture could be overwritten while Android was still drawing it. The pools are released when no screen needs live view. Test result: **12 allocations in total for 40 frames with every
   tool enabled**, and 3 for 400 frames on the decode-only path.
+* **A window that Android no longer draws.** Android 10 waits half a second for a free buffer (`CanvasContext`,
+  `setDequeueTimeout(500_ms)`). Is the screen composer held up for longer, the window's surface counts as dead and is let go
+  (`ThreadedRenderer.draw`), and nothing fetches another one until the window's size or place changes: the picture stands still while
+  SCAI goes on. Android 11 waits four seconds and then asks for a new surface itself ("Surface lost, forcing relayout").
+  `FrozenWindowGuard` (since 0.7.2, Android 10 only) notices a drawing that was announced and left out, and does the same. Read in
+  Android's source (`android-10.0.0_r47`, `android-11.0.0_r1`) and checked on an emulated Android 10 whose display driver was
+  stopped on purpose.
 * **Threading.** Decoding and analysis never run on the main thread (counter
   `mainThreadFrames`, asserted 0 in tests).
 

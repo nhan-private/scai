@@ -56,7 +56,12 @@ that Android asked for. While the live view runs, that must stay at 32768 bytes 
 
 For the memory card, start the camera with `SCAI_SIM_CARD=<folder>` and the cable with `java -Dmtp=1 …`.
 
-## 4. What to check
+## 4. A phone that cannot keep up
+
+`tools/emulator/holdup.sh <serial>` stops the display driver for 2.5 seconds while the live view runs. On Android 10 the window then
+loses its surface. SCAI has to ask for a new one and go on: the second number must not be 0 (0 with 0.7.1 and earlier).
+
+## 5. What to check
 
 `docs/design/TEST_REPORT.md` lists the conditions and the last results; `docs/RELEASE.md` says which of them a release needs. Read
 `adb logcat` after every step: any `FATAL EXCEPTION` or `ANR in app.scai` counts, whatever the screen shows.

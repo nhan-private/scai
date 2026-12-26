@@ -1,3 +1,13 @@
+# SCAI 0.7.2-beta (versionCode 18) — 2026-12-26
+
+One fault that only Android 10 has, found while an emulated phone was overloaded on purpose. Updates in place over any 0.6.x and
+0.7.x (same signing key). On Android 11 and later nothing changes. **Not yet tested on a real phone or with a real camera.**
+
+**Live View stood still on Android 10.** When a phone is so busy that Android itself cannot put the screen together for more than half
+a second, Android 10 can take SCAI's window for dead and never draw it again. Pictures went on arriving and SCAI still answered
+touches, but the screen showed the last picture until the phone was turned. SCAI now notices within half a second that it is no
+longer drawn, asks Android for a new surface, and goes on.
+
 # SCAI 0.7.1-beta (versionCode 17) — 2026-12-26
 
 Faults found by plugging a simulated camera into Android's own USB port, in emulators. Updates in place over any 0.6.x and

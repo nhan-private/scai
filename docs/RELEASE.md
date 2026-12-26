@@ -21,6 +21,8 @@ every launch. So a version is released only after these steps, in this order:
    * plug the simulated camera into the emulator's **USB port** (`tools/emulator/README.md`): with SCAI closed, with SCAI open, and on
      a complete phone image once without *always open SCAI*. The start of the background service, the size of every read and
      Android's own questions only show there (0.7.1);
+   * on Android 10, hold up the display driver while the live view runs (`tools/emulator/holdup.sh`): the picture must go on by
+     itself (0.7.2);
    * run the conditions listed in `docs/design/TEST_REPORT.md`, section 3.
 4. Store the R8 mapping file in `docs/release-mapping/`, so a crash report from this version can be read.
 5. **`targetSdk` stays at 36 until SCAI asks for `ACCESS_LOCAL_NETWORK`.** An app that targets 37 is shut out of the local

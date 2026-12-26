@@ -1,7 +1,7 @@
 # SCAI — Sony camera companion for Android
 
 SCAI is a personal Android app (Kotlin and Jetpack Compose) for watching, controlling and shooting with Sony cameras, and
-for bringing photos and videos to the phone. Current version: **0.7.1-beta**. Interface in Vietnamese and English.
+for bringing photos and videos to the phone. Current version: **0.7.2-beta**. Interface in Vietnamese and English.
 
 ![Six screens of the app](docs/design/screens-dark.webp)
 
@@ -10,7 +10,7 @@ for bringing photos and videos to the phone. Current version: **0.7.1-beta**. In
 > **Status: beta. Not yet tested with a physical Sony camera.** The app is checked with unit, integration and interface
 > tests, a simulated Sony camera, and Android emulators that run the signed release file:
 > [what was checked, and what is still unknown](docs/design/TEST_REPORT.md).
-> Versions 0.6.0 to 0.6.6 close on opening on every phone. Use 0.7.1-beta.
+> Versions 0.6.0 to 0.6.6 close on opening on every phone. Use 0.7.2-beta.
 
 ## What it does
 
@@ -51,7 +51,7 @@ Without signing material, `assembleRelease` produces an unsigned APK.
 ## Install & update
 
 * Needs Android 10 or later. Allow your file manager or browser to install apps, then open the APK.
-* 0.7.1-beta installs over any 0.6.x version and over 0.7.0, and keeps settings, history and files: same signing key.
+* 0.7.2-beta installs over any 0.6.x and 0.7.x version, and keeps settings, history and files: same signing key.
 * Versions before 0.5.0 were signed with other keys. Uninstall them first; this deletes SCAI's settings, history, LUTs and
   *private library*. Photos in the gallery stay.
 * Keep the signing key: later versions must be signed with it to install over this one.

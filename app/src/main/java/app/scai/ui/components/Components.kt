@@ -127,6 +127,7 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.window.DialogWindowProvider
+import app.scai.ui.FrozenWindowGuard
 import app.scai.ui.glass.GlassKind
 import app.scai.ui.glass.GlassSurface
 import app.scai.ui.glass.SoftShadow
@@ -670,6 +671,7 @@ fun DialogFrame(onDismiss: () -> Unit, content: @Composable () -> Unit) =
         val scrim = LocalScaiPalette.current.scrim
         val window = (LocalView.current.parent as? DialogWindowProvider)?.window
         LaunchedEffect(window, scrim) { window?.setDimAmount(scrim.alpha) }
+        FrozenWindowGuard.InstallInDialog()
         val shown = remember { MutableTransitionState(false).apply { targetState = true } }
         Box(
             // Not a stop for the keyboard: Back and the close button do the same there.
