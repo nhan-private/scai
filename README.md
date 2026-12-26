@@ -96,5 +96,5 @@ tools/design/        Sources of icons, tokens and the Framer boards
 
 ## Copyright
 
-© 2026 Trần Đắc Nhân (tdnhan). All rights reserved: see [LICENSE](LICENSE). The typeface and the libraries keep their own
+© 2026 Trần Đắc Nhân. All rights reserved: see [LICENSE](LICENSE). The typeface and the libraries keep their own
 licences. Sony and the names of its cameras and lenses are trademarks of Sony; SCAI is an independent app.

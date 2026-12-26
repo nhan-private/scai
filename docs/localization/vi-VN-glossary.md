@@ -117,7 +117,7 @@ Bảng này cũng là danh sách các từ tiếng Anh được phép có mặt 
 | OK | nút của Android | Tên nút trong hộp thoại của Android; Android tiếng Việt cũng viết “OK” | A1 |
 | OTG | cài đặt của điện thoại | Công tắc để điện thoại nhận thiết bị cắm cáp. Trang hỗ trợ của vivo, realme và Xiaomi đều gọi như vậy; mới thấy qua kết quả tìm kiếm ngày 2026-12-26, chưa mở được trang | SP |
 | Inter; SIL Open Font License; Apache License; AndroidX; Jetpack Compose; Kotlin; kotlinx.coroutines | giấy phép | Tên giấy phép và thư viện | SP |
-| Trần Đắc Nhân; tdnhan | giấy phép | Tác giả và chủ sở hữu SCAI | SP |
+| Trần Đắc Nhân | giấy phép | Tác giả và chủ sở hữu SCAI | SP |
 
 ## Mã nguồn
 

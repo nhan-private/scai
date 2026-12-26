@@ -253,7 +253,7 @@ private fun Licences(onDismiss: () -> Unit) = GlassDialog(onDismiss, maxWidth = 
         lines.forEach { Text(it, style = ScaiType.body, color = ScaiColors.TextSecondary) }
     }
     SheetHeader(t("Copyright and licences"), onDismiss)
-    Part("SCAI", stringResource(R.string.copyright) + ". " + t("All rights reserved."), t("Trần Đắc Nhân (tdnhan) is the author and owner of the app, its interface and its icons."))
+    Part("SCAI", stringResource(R.string.copyright) + ". " + t("All rights reserved."), t("Trần Đắc Nhân is the author and owner of the app, its interface and its icons."))
     Part(t("Trademarks"), t("Sony and the names of its cameras and lenses are trademarks of Sony. SCAI is an independent app, not made or endorsed by Sony."))
     Part(t("Open-source parts"), t("AndroidX and Jetpack Compose, Kotlin and kotlinx.coroutines: Apache License 2.0."), t("Inter typeface: SIL Open Font License 1.1."))
     Text(inter, style = ScaiType.caption, color = ScaiColors.TextTertiary)

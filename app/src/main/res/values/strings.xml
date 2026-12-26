@@ -2,7 +2,7 @@
 <resources>
     <string name="app_name" translatable="false">SCAI</string>
     <!-- The owner of SCAI: on the About page, in the package itself and in reports. -->
-    <string name="copyright" translatable="false">© 2026 Trần Đắc Nhân (tdnhan)</string>
+    <string name="copyright" translatable="false">© 2026 Trần Đắc Nhân</string>
 
     <!-- Notification shown while a camera is connected or files are being saved -->
     <string name="notif_channel">Camera connection and file transfer</string>

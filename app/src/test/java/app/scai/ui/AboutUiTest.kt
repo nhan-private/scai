@@ -14,7 +14,6 @@ import app.scai.ScaiApplication
 import app.scai.settings.ThemeMode
 import com.github.takahirom.roborazzi.captureRoboImage
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -41,7 +40,7 @@ class AboutUiTest {
         compose.onRoot().captureRoboImage("build/screenshots/about_$name.png")
         compose.onNodeWithText(tr(lang, "Copyright and licences")).performClick()
         compose.mainClock.advanceTimeBy(1500)
-        compose.onNodeWithText(tr(lang, "Trần Đắc Nhân (tdnhan) is the author and owner of the app, its interface and its icons.")).assertExists()
+        compose.onNodeWithText(tr(lang, "Trần Đắc Nhân is the author and owner of the app, its interface and its icons.")).assertExists()
         compose.onAllNodes(hasText("SIL OPEN FONT LICENSE", substring = true)).onLast().assertExists()
         compose.onAllNodes(isDialog()).onLast().captureRoboImage("build/screenshots/about_${name}_licences.png")
     }
@@ -53,6 +52,6 @@ class AboutUiTest {
     @Test fun ownerInThePackage() {
         val app = compose.activity.packageManager.getApplicationInfo(compose.activity.packageName, PackageManager.GET_META_DATA)
         assertEquals(owner, app.metaData.getString("app.scai.copyright"))
-        assertTrue(owner, "Trần Đắc Nhân" in owner && "tdnhan" in owner)
+        assertEquals("© 2026 Trần Đắc Nhân", owner)
     }
 }

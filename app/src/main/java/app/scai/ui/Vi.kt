@@ -890,8 +890,8 @@ internal object Vi {
         "Copyright and licences" to "Bản quyền và giấy phép",
         "SCAI, trademarks, typeface and libraries" to "SCAI, nhãn hiệu, phông chữ và thư viện",
         "All rights reserved." to "Bảo lưu mọi quyền.",
-        "Trần Đắc Nhân (tdnhan) is the author and owner of the app, its interface and its icons." to
-            "Trần Đắc Nhân (tdnhan) là tác giả và chủ sở hữu của ứng dụng, giao diện và bộ biểu tượng.",
+        "Trần Đắc Nhân is the author and owner of the app, its interface and its icons." to
+            "Trần Đắc Nhân là tác giả và chủ sở hữu của ứng dụng, giao diện và bộ biểu tượng.",
         "Trademarks" to "Nhãn hiệu",
         "Sony and the names of its cameras and lenses are trademarks of Sony. SCAI is an independent app, not made or endorsed by Sony." to
             "Sony và tên các máy ảnh, ống kính của Sony là nhãn hiệu của Sony. SCAI là ứng dụng độc lập, không do Sony làm hay bảo trợ.",
