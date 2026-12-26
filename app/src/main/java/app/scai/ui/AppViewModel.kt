@@ -51,6 +51,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     val caps: StateFlow<Set<Capability>> = camera.capabilities
 
     val frames = liveView.frames
+    fun liveViewer() = liveView.viewer()
     val transfers = graph.transfers.items
     val transferSummary = graph.transfers.summary
 

@@ -121,6 +121,9 @@ class LiveViewController(
     private val _source = MutableStateFlow(MonitorSourceKind.CAMERA)
     val source: StateFlow<MonitorSourceKind> = _source
     val frames = pipeline.frames
+
+    /** For a page that draws the pictures. It has to be closed when the page is gone. */
+    fun viewer() = pipeline.Viewer()
     private val _status = MutableStateFlow(LiveViewStatus())
     val status: StateFlow<LiveViewStatus> = _status
 

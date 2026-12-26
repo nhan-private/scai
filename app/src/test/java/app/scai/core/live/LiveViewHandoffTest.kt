@@ -118,6 +118,53 @@ class LiveViewHandoffTest {
         assertNull(p.frames.value!!.scopes)
     }
 
+    /** Feeds pictures of one shade until [count] of them have been published, the last one included. */
+    private fun MonitorPipeline.show(shade: Int, count: Int = 12) {
+        val bytes = jpeg(shade = shade); val until = counters().displayed + count
+        runBlocking { withTimeout(20_000) { runJpeg(flow { while (counters().displayed < until) { emit(LiveFrame(bytes, 0, bytes.size, System.nanoTime())); delay(1) } }) } }
+    }
+
+    /** What the four layers of a picture look like in the middle: the picture, the camera's own one, the drawn layer and the false colours. */
+    private fun MonitorFrame.look() = listOf(image, original, overlay, falseColor).map { b -> b?.let { it.getPixel(it.width / 2, it.height / 2) to it.getPixel(it.width / 2, it.height - 2) } }
+
+    @Test fun aPictureThatIsStillOnTheScreenIsNotWrittenAgain() {
+        // A busy phone: the page draws one picture and comes to the next one only many pictures later.
+        val settings = SettingsRepository(ctx).apply { updateMonitor { it.copy(tools = 7, scopes = 0, profile = app.scai.settings.InputProfile.SLog3) } }
+        val p = MonitorPipeline(settings) { null }
+        val page = p.Viewer()
+        p.show(40)
+        val first = page.take()!!; page.drew(first); val firstLook = first.look()
+        assertTrue("the test covers every layer", firstLook.all { it != null })
+        p.show(120)
+        assertEquals("on the screen", firstLook, first.look())
+        val second = page.take()!!; val secondLook = second.look()
+        assertTrue("a different picture", secondLook[1] != firstLook[1])
+        p.show(200)
+        assertEquals("still on the screen", firstLook, first.look()); assertEquals("next in line", secondLook, second.look())
+        page.drew(second) // Android may be drawing it right now and still show the first one
+        p.show(80)
+        assertEquals("the drawing may not be over", firstLook, first.look()); assertEquals("on the screen now", secondLook, second.look())
+
+        // A page that keeps up needs no new memory; one that has gone keeps nothing.
+        repeat(10) { page.drew(page.take()); p.show(60 + it, 2) }
+        val warm = p.counters().bitmapAllocations
+        repeat(30) { page.drew(page.take()); p.show(100 + it, 2) }
+        assertEquals("bitmaps are used again", warm, p.counters().bitmapAllocations)
+        page.close(); p.show(150, 20)
+        assertEquals(warm, p.counters().bitmapAllocations)
+    }
+
+    @Test fun moreThanTheUsualBitmapsAreOnlyMadeForAPageThatFallsBehind() {
+        val settings = SettingsRepository(ctx).apply { updateMonitor { it.copy(tools = 0, scopes = 0) } }
+        val p = MonitorPipeline(settings) { null }
+        p.show(40, 30)
+        assertEquals("nobody looks", 3L, p.counters().bitmapAllocations)
+        // Pages that take a picture each and never draw: their pictures stay whole, whatever that costs.
+        val taken = (1..6).map { n -> p.show(40 + 20 * n, 3); p.Viewer().take()!!.let { it to it.look() } }
+        p.show(250, 10)
+        taken.forEach { (frame, look) -> assertEquals(look, frame.look()) }
+    }
+
     @Test fun frameSizeChangesMidStream() {
         // T-LV-7: the camera switches live-view size; buffers follow without corrupt frames.
         val settings = SettingsRepository(ctx).apply { updateMonitor { it.copy(tools = 0, scopes = 0) } }

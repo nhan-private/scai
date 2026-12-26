@@ -133,10 +133,12 @@ import app.scai.ui.components.EmptyState
 import app.scai.ui.components.ExposureStrip
 import app.scai.ui.components.GlassButton
 import app.scai.ui.components.GlassIconButton
+import app.scai.ui.components.LivePicture
 import app.scai.ui.components.RecTally
 import app.scai.ui.components.StatusPill
 import app.scai.ui.components.fadeEnds
 import app.scai.ui.components.keyAccess
+import app.scai.ui.components.rememberLivePicture
 import app.scai.ui.components.stripLayoutOf
 import app.scai.ui.glass.GlassBackdropHost
 import app.scai.ui.glass.GlassKind
@@ -170,7 +172,7 @@ private fun Monitor(vm: AppViewModel, window: IntSize, immersive: Boolean, onImm
     HoldLiveView(vm)
     // Frames are read only where they are drawn (draw phase / scopes), so a new frame does not
     // recompose the whole screen.
-    val frameState = vm.frames.collectAsState()
+    val frameState = rememberLivePicture(vm)
     val settings by vm.settings.collectAsState()
     val m = settings.monitor
     val session by vm.session.collectAsState()
@@ -433,7 +435,7 @@ private fun LiveViewBanner(live: LiveViewStatus, modifier: Modifier, onRetry: ()
 
 @Composable
 private fun LiveViewLayer(
-    vm: AppViewModel, frameState: State<MonitorFrame?>, m: MonitorSettings, source: MonitorSourceKind, zoom: Float, pan: Offset,
+    vm: AppViewModel, frameState: LivePicture, m: MonitorSettings, source: MonitorSourceKind, zoom: Float, pan: Offset,
     afTarget: Pair<Float, Float>?, focus: FocusState, stale: Boolean,
     onTap: (Float, Float) -> Unit, onDoubleTap: () -> Unit, onZoomPan: (Float, Offset) -> Unit,
     /** Area left free by the controls (portrait: between info bar and bottom controls). */
@@ -491,7 +493,7 @@ private fun LiveViewLayer(
         val hasPicture by remember { derivedStateOf { frameState.value?.image != null } }
         val pictureAlpha by animateFloatAsState(if (hasPicture) 1f else 0f, Motion.fade(), label = "lvIn")
         Canvas(Modifier.fillMaxSize().then(gestures)) {
-            val frame = frameState.value // draw-phase read: a new frame only redraws this canvas
+            val frame = frameState.draw() // draw-phase read: a new frame only redraws this canvas
             withTransform({
                 translate(pan.x, pan.y)
                 scale(zoom * (if (m.mirror) -1f else 1f), zoom, center)

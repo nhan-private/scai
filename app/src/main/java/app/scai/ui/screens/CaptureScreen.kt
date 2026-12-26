@@ -188,7 +188,7 @@ private fun Preview(vm: AppViewModel, modifier: Modifier, flash: () -> Float) {
     val countdown by vm.countdown.collectAsState()
     Box(modifier.clip(RoundedCornerShape(26.dp))) {
         Appearance(DarkPalette) {
-            CameraPicture(vm.frames, Modifier.fillMaxSize(), if (Capability.TOUCH_AF in caps) ({ u, v -> vm.touchFocus(u, v) }) else null) {
+            CameraPicture(vm, Modifier.fillMaxSize(), if (Capability.TOUCH_AF in caps) ({ u, v -> vm.touchFocus(u, v) }) else null) {
                 Text(t("The live picture appears here"), style = ScaiType.caption, color = ScaiColors.TextSecondary, textAlign = TextAlign.Center, modifier = Modifier.align(Alignment.Center).padding(24.dp))
             }
             if (rec.recording) GlassSurface(Modifier.align(Alignment.TopCenter).padding(10.dp), radius = 17.dp, kind = GlassKind.Overlay) { RecTally(rec, Modifier.padding(horizontal = 13.dp, vertical = 7.dp)) }

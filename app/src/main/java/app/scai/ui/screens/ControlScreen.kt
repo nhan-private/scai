@@ -197,7 +197,7 @@ private fun ControlHeader(vm: AppViewModel, caps: Set<Capability>) {
     GlassSurface(Modifier.fillMaxWidth()) {
         Row(Modifier.padding(10.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
             Appearance(DarkPalette) {
-                CameraPicture(vm.frames, Modifier.size(140.dp, 94.dp).clip(RoundedCornerShape(16.dp)), if (touch) ({ u, v -> vm.touchFocus(u, v) }) else null) {
+                CameraPicture(vm, Modifier.size(140.dp, 94.dp).clip(RoundedCornerShape(16.dp)), if (touch) ({ u, v -> vm.touchFocus(u, v) }) else null) {
                     ScaiIcon(Glyph.Video, null, Modifier.align(Alignment.Center), tint = ScaiColors.TextTertiary)
                 }
             }

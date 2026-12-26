@@ -103,7 +103,12 @@ class MonitorPipeline(
     private val lutProvider: () -> Lut?,
 ) {
     private val _frames = MutableStateFlow<MonitorFrame?>(null)
+    /** The newest picture. To draw it, use a [Viewer]: without one, its pixels may change while they are read. */
     val frames: StateFlow<MonitorFrame?> = _frames
+
+    /** Guards which bitmaps may be written: the newest picture and everything the pages still show may not. */
+    private val using = Any()
+    private val viewers = ArrayList<Viewer>(2)
 
     /**
      * Overlay pass; confined to the frame thread, which may hand the bottom half of each frame to one
@@ -117,12 +122,11 @@ class MonitorPipeline(
     /** Scope pass; confined to the scope worker. */
     private val scopeAnalyzer = FrameAnalyzer()
     private val allocations = java.util.concurrent.atomic.AtomicLong()
-    // Three buffers per stage: one on screen, one being written, one spare for a late draw.
-    private val displayPool = BitmapRing(RING, allocations)
-    private val smallPool = BitmapRing(RING, allocations)
-    private val overlayPool = BitmapRing(RING, allocations)
-    private val falsePool = BitmapRing(RING, allocations)
-    private val sharpPool = BitmapRing(RING, allocations)
+    private val displayPool = BitmapPool()
+    private val smallPool = BitmapPool()
+    private val overlayPool = BitmapPool()
+    private val falsePool = BitmapPool()
+    private val sharpPool = BitmapPool()
     private var sharpIn = IntArray(0)
     private var sharpOut = IntArray(0)
     @Volatile private var lastSharpenMillis = 0f
@@ -164,7 +168,7 @@ class MonitorPipeline(
     private val paint = Paint(Paint.FILTER_BITMAP_FLAG)
     private val argbInput = Channel<ArgbFrame>(Channel.CONFLATED)
 
-    fun clear() { _frames.value = null }
+    fun clear() { synchronized(using) { _frames.value = null } }
 
     /** Clears the display and frees the bitmap pools (live view stopped). */
     fun release() {
@@ -407,10 +411,7 @@ class MonitorPipeline(
     val analysisAllocations: Long get() = analyzer.allocations.get()
 
     private fun publish(f: MonitorFrame) {
-        // Start the GPU texture upload now (Android 7+: asynchronous on the RenderThread), instead of
-        // when the next draw finds a changed bitmap. No effect on content; safe to call repeatedly.
-        f.image?.prepareToDraw(); f.overlay?.prepareToDraw(); f.falseColor?.prepareToDraw()
-        _frames.value = f
+        synchronized(using) { _frames.value = f }
         displayed.incrementAndGet()
         lastDisplayedNanos = System.nanoTime()
     }
@@ -419,19 +420,70 @@ class MonitorPipeline(
         if (px.size < n) { px = IntArray(n); overlayPx = IntArray(n); falsePx = IntArray(n) }
     }
 
-    /** Small ring of reusable bitmaps so the UI can draw one while the next is being written. */
-    private class BitmapRing(private val size: Int, private val allocations: java.util.concurrent.atomic.AtomicLong) {
-        private val ring = arrayOfNulls<Bitmap>(size)
-        private var i = 0
-        @Synchronized fun next(w: Int, h: Int): Bitmap {
-            i = (i + 1) % size
-            val b = ring[i]
-            if (b != null && b.width == w && b.height == h) return b
-            allocations.incrementAndGet()
-            return Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888).also { ring[i] = it }
+    /**
+     * One page that draws the pictures. Android reads the pixels of a bitmap only when it draws the window, and on a busy phone
+     * that comes much later than the page asked for the picture. Until then the bitmap must not be written again, or the screen
+     * shows parts of two pictures. All calls come from the main thread.
+     */
+    inner class Viewer {
+        /** Given to the page, which draws it the next time. */
+        private var next: MonitorFrame? = null
+        /** Part of the window since the page was last drawn. */
+        private var shown: MonitorFrame? = null
+        /** Replaced by [shown] in a drawing that may not be over yet. */
+        private val leaving = ArrayList<MonitorFrame>(2)
+        private var closed = false
+
+        init { synchronized(using) { viewers.add(this) } }
+
+        /** The newest picture. Never called while the window is drawn, so the pictures replaced in earlier drawings are free now. */
+        fun take(): MonitorFrame? {
+            val frame: MonitorFrame?
+            synchronized(using) {
+                frame = _frames.value
+                leaving.clear()
+                if (closed || frame === next) return frame
+                next = frame
+            }
+            // Starts the copy to the graphics chip now, on Android's drawing thread, instead of in the middle of the drawing.
+            frame?.run { image?.prepareToDraw(); overlay?.prepareToDraw(); falseColor?.prepareToDraw() }
+            return frame
         }
+
+        /** The page has just put [frame] into the window. */
+        fun drew(frame: MonitorFrame?) = synchronized(using) {
+            if (frame !== shown && !closed) { shown?.let(leaving::add); shown = frame }
+        }
+
+        /** The page is gone. */
+        fun close() = synchronized(using) { closed = true; viewers.remove(this); next = null; shown = null; leaving.clear() }
+
+        internal fun has(b: Bitmap) = next.has(b) || shown.has(b) || leaving.any { it.has(b) }
+    }
+
+    private fun MonitorFrame?.has(b: Bitmap) = this != null && (image === b || original === b || overlay === b || falseColor === b)
+
+    /**
+     * The bitmaps of one stage, used again and again. Three do while the screen keeps up: one on the screen, one that comes next,
+     * one being written. A page that falls behind keeps more of them, so there may be [MOST_BITMAPS]; if even those are all in use,
+     * a picture gets a bitmap of its own.
+     */
+    private inner class BitmapPool {
+        /** The one written longest ago comes first. */
+        private val all = ArrayList<Bitmap>(MOST_BITMAPS)
+
+        fun next(w: Int, h: Int): Bitmap = synchronized(using) {
+            all.removeAll { (it.width != w || it.height != h) && !inUse(it) }
+            val again = if (all.size < USUAL_BITMAPS) null else all.firstOrNull { it.width == w && it.height == h && !inUse(it) }
+            if (again != null) { all.remove(again); all.add(again); return again }
+            allocations.incrementAndGet()
+            Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888).also { if (all.size < MOST_BITMAPS) all.add(it) }
+        }
+
+        private fun inUse(b: Bitmap) = _frames.value.has(b) || viewers.any { it.has(b) }
+
         /** Drops references so the GC can reclaim the buffers (bitmaps may still be on screen, so no recycle()). */
-        @Synchronized fun clear() { ring.fill(null) }
+        fun clear() { synchronized(using) { all.clear() } }
     }
 
     companion object {
@@ -446,6 +498,7 @@ class MonitorPipeline(
         private const val TAG = "MonitorPipeline"
         /** Below this many pixels a LUT pass is not split over two threads. */
         private const val LUT_PARALLEL_PIXELS = 50_000
-        private const val RING = 3
+        private const val USUAL_BITMAPS = 3
+        private const val MOST_BITMAPS = 5
     }
 }
