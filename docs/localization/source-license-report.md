@@ -1,6 +1,6 @@
 # Báo cáo giấy phép
 
-Ngày 2026-12-25. Đây là ghi chú kỹ thuật, không phải tư vấn pháp lý.
+Ngày 2026-12-25, thêm nguồn ngày 2026-12-26. Đây là ghi chú kỹ thuật, không phải tư vấn pháp lý.
 
 ## Đang dùng
 
@@ -13,6 +13,10 @@ Ngày 2026-12-25. Đây là ghi chú kỹ thuật, không phải tư vấn pháp
 | hunspell-vi (N1) | GPL-2.0 | `package.json` của gói | Chạy khi phát triển. Không phân phối, vì GPL sẽ áp lên phần đi kèm | không | không |
 | Underthesea (N2) | Apache-2.0 | Metadata của gói PyPI | Chỉ chạy thử | không | không |
 | pyvi (N3) | MIT | Metadata của gói PyPI | Chỉ chạy thử | không | không |
+| Hướng dẫn viết của Mozilla (M1) | CC BY 4.0 | `LICENSE.md` của kho mã | Đọc quy tắc, so với câu của app, viết lại bằng lời | không | không |
+| Danh sách từ của Hồ Ngọc Đức (W1) | GPL | `LICENSE` của kho mã | Chạy khi phát triển. Không phân phối | không | không |
+| Từ điển UVD (U1) | GPL-3.0 cho kho mã; nguồn lời giải nghĩa không rõ | `LICENSE` của kho mã | Tra từng từ. Không chép lời giải nghĩa | không | không |
+| VnCoreNLP (V1) | GPL-3.0 | `LICENSE.md` của kho mã | Chỉ chạy thử | không | không |
 
 Từ điển, quy tắc, ví dụ và bảng vần trong thư mục này do dự án tự viết. Một từ đơn lẻ hay cách gọi thông dụng không thuộc về ai; đoạn văn, định nghĩa và cả bộ dữ liệu thì có.
 
@@ -20,7 +24,7 @@ Từ điển, quy tắc, ví dụ và bảng vần trong thư mục này do dự
 
 | Nguồn | Giấy phép | Vì sao không dùng |
 |---|---|---|
-| duyet/vietnamese-wordlist | GPL, theo kết quả tìm kiếm (chưa đọc được kho) | Dựa trên danh sách từ GPL của Hồ Ngọc Đức; cùng ràng buộc như hunspell-vi |
+| Bảy nguồn đã mở ngày 2026-12-26 | Ghi từng nguồn ở [phần 1b của danh mục](sources-registry.md#1b-đã-mở-chọn-không-dùng) | Không rõ quyền, cấm dùng thương mại, hoặc không giúp cho câu giao diện |
 
 ## Chưa biết giấy phép
 
@@ -42,6 +46,6 @@ Tất cả nguồn ở [phần 2 của danh mục](sources-registry.md#2-nguồn
 | Kiểm tra giấy phép từng bộ dữ liệu | Bảng ở trên |
 | Ghi nguồn gốc | Cột *sources* trong từ điển |
 | Tách dữ liệu mở và dữ liệu chỉ để tham khảo | Cột “Có trong APK”, “Có trong kho mã” |
-| Không lưu thông tin cá nhân | Không tải ngữ liệu nào |
+| Không lưu thông tin cá nhân | Không tải ngữ liệu nào: các kho có bài báo, phụ đề chỉ đọc phần giới thiệu |
 | Không đưa dữ liệu không rõ nguồn vào sản phẩm | Mã nguồn phải có trong danh mục thì mới ghi được vào từ điển (bài kiểm tra xem) |
 | Loại bỏ được dữ liệu không đạt | Xem [README](README.md#bỏ-một-nguồn) |

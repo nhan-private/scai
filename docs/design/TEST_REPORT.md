@@ -1,4 +1,4 @@
-# SCAI 0.7.1-beta: test report
+# SCAI 0.7.2-beta: test report
 
 2026-12-26. What was checked before this version was handed over, how, and what is still unknown.
 
@@ -132,6 +132,11 @@ picture every 66 ms gives 14.6. 25 connections in a row leave memory, threads an
 
 | Problem | Found by | Fix |
 |---|---|---|
+| 0.7.1 and before, on Android 10: after the phone had been too busy for half a second to put the screen together, the live view stood still until the phone was turned. Pictures went on arriving, and SCAI still answered touches | Android 10 emulator under load, then Android's own source code: its drawing code lets go of the window's surface and never asks for a new one. Provoked on purpose by holding up the part of Android that puts the screen together (`tools/emulator/holdup.sh`): 28 pictures in 6 seconds before, none afterwards | SCAI notices a drawing that Android has announced and then left out, and asks for a new surface (`FrozenWindowGuardTest`). The same check: 28 pictures in 6 seconds before, 22 and 28 afterwards |
+| 0.7.1 and before: Zebra marked overexposed areas with white stripes, and what it marks is close to white itself. With the usual level of 95 % nothing could be seen | Android 16 emulator, a picture taken with the tool switched on | dark, wider stripes. Every tool and guide is now measured on the picture, 21 of them (`MonitorWithCameraTest`); before, the check ended with "switched on" |
+| 0.7.1 and before: the level of Zebra went up to 105 %, but nothing is ever marked above 100 % | reading the code for the point above | the level ends at 100 % |
+| 0.7.1 and before: the grid, the centre mark and the camera's focus frames were only white and disappeared in a bright sky | the same | a dark line on both sides of each; contrast at least 2 : 1 on pure white, and 3 : 1 for the centre mark and the stripes (`MonitorWithCameraTest`) |
+| 0.7.1 and before: when a camera hung up while SCAI was still connecting over Wi-Fi, SCAI said that the Wi-Fi had dropped | Android 16 emulator, camera on the phone's hotspot | "The camera refused the connection", with what to check (`SearchAndJoinTest`) |
 | 0.7.0: a camera plugged in while SCAI was closed opened SCAI, connected, and then Android could close it ("did not then call Service.startForeground()") | Android 17 emulator with the virtual USB port | SCAI starts its background service in the way that has no deadline while SCAI is on the screen (`CameraSessionServiceStarterTest`) |
 | 0.7.0: every read over USB asked the kernel for 512 KB in one piece, also for an answer of a few bytes. A phone whose memory is broken up can refuse that | the same, reading the kernel's code | 32 KB for answers and live pictures; larger reads only for photos and videos, and smaller ones when Android refuses (`UsbPtpTransportTest`). No refusal was seen on an emulator |
 | 0.7.0: a video of 4 GB or more was saved without checking its length, because the standard field for the size ends there | reading the code for the point above | SCAI asks the camera for the exact size, or checks the video's own structure (`VerificationTest`). Whether a Sony camera offers the exact size over USB is not verified |
