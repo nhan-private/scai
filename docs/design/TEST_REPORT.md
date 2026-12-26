@@ -10,7 +10,7 @@
 
 | Area | Result |
 |---|---|
-| Unit, integration and UI tests | 713 run: 709 pass, 3 skipped on purpose (a tool, a timing helper and one test that cannot end on this computer), 1 fail. The one that failed was new and too strict about a number that depends on how busy the computer is. Corrected, it passed 25 times in a row with four other programs keeping the computer busy |
+| Unit, integration and UI tests | 721 run: 718 pass, 3 skipped on purpose (a tool, a timing helper and one test that cannot end on this computer), 0 fail |
 | Android lint | 0 errors, 44 warnings |
 | Release file | signed with the same key as 0.6.x, `apksigner` and `zipalign` pass |
 | Opens on Android 10, 12, 13, 14, 15, 16 (emulators) | 10, 13 and 15: pass. 12 and 14: checked with 0.6.7-beta only so far. 16: the emulator did not finish starting on this computer, not checked |
@@ -113,18 +113,18 @@ Measured with this version's code on a computer (4 cores, no graphics chip), not
 
 | Tools switched on | Shown per second | Time per picture (middle / slowest 5 %) | Most it could show per second |
 |---|---|---|---|
-| none | 30.0 | 2.7 / 3.7 ms | 309 |
-| focus peaking | 30.0 | 9.3 / 10.8 ms | 117 |
-| sharpening | 30.0 | 8.6 / 11.7 ms | 106 |
-| S-Log3 view and sharpening | 30.0 | 10.2 / 11.5 ms | 95 |
-| LUT and sharpening | 30.0 | 16.9 / 22.4 ms | 54 |
-| peaking, zebra and sharpening | 30.0 | 11.1 / 12.3 ms | 86 |
-| all tools and scopes | 30.0 | 15.5 / 16.9 ms | 59 |
-| all tools, scopes and a LUT | 30.0 | 23.9 / 31.1 ms | 41 |
+| none | 30.0 | 2.7 / 3.1 ms | 422 |
+| focus peaking | 30.0 | 7.0 / 8.5 ms | 137 |
+| sharpening | 30.0 | 8.2 / 11.2 ms | 103 |
+| S-Log3 view and sharpening | 30.0 | 10.2 / 11.1 ms | 96 |
+| LUT and sharpening | 30.0 | 16.3 / 17.2 ms | 60 |
+| peaking, zebra and sharpening | 30.0 | 11.3 / 12.0 ms | 79 |
+| all tools and scopes | 30.0 | 20.2 / 26.6 ms | 48 |
+| all tools, scopes and a LUT | 30.0 | 24.4 / 30.2 ms | 42 |
 
 **Against the simulated camera** (`LiveViewEngineBenchmark`): a camera with a new picture every 33 ms gives 28.8 to 29.6
-pictures a second on the screen, no picture is dropped, and a picture is shown about 3 ms after it has arrived. While SCAI also
-reads the camera's settings it is 28.4, and 22.8 when a setting changes on the camera ten times a second. A camera with a new
+pictures a second on the screen, at most 1 in 100 is dropped, and a picture is shown about 4 ms after it has arrived. While SCAI also
+reads the camera's settings it is 28.2, and 23.4 when a setting changes on the camera ten times a second. A camera with a new
 picture every 66 ms gives 14.6. 25 connections in a row leave memory, threads and open files where they were
 (`LongSessionSoakTest`).
 
