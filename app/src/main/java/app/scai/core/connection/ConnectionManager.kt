@@ -15,6 +15,7 @@ import android.net.NetworkRequest
 import android.net.wifi.WifiManager
 import android.net.wifi.WifiNetworkSpecifier
 import android.os.Build
+import android.os.SystemClock
 import androidx.core.content.ContextCompat
 import app.scai.core.ble.SonyBleRemote
 import app.scai.core.camera.CameraSession
@@ -171,8 +172,10 @@ class ConnectionManager(
     private val _reconnects = MutableStateFlow(0)
     /** Automatic reconnections performed in this app session (shown in connection status). */
     val reconnectCount: StateFlow<Int> = _reconnects
-    /** Devices with a USB permission dialog already showing (avoids stacked dialogs). */
-    private val pendingPermission = java.util.Collections.synchronizedSet(HashSet<String>())
+    /** When Android was asked for access to a device, until it answers. */
+    private val askedAt = java.util.concurrent.ConcurrentHashMap<String, Long>()
+    /** SCAI has gone on with a camera on the cable, or has looked for one when it was opened. */
+    private var cableSeen = false
 
     private fun event(level: LogLevel, name: String, msg: String, vararg fields: Pair<String, Any?>) =
         ScaiLog.event(level, TAG, name, msg, mapOf(*fields))
@@ -206,11 +209,13 @@ class ConnectionManager(
                 UsbManager.ACTION_USB_DEVICE_DETACHED -> { refreshUsb(); device?.let { onUsbDetached(it) } }
                 permissionAction -> {
                     val granted = intent.getBooleanExtra(UsbManager.EXTRA_PERMISSION_GRANTED, false)
-                    device?.let { pendingPermission -= it.deviceName }
+                    device?.let { askedAt -= it.deviceName }
                     refreshUsb()
-                    log('I', "USB permission ${if (granted) "granted" else "denied"} for ${device?.productName}")
+                    // Unplugged while Android was asking: the question went away by itself, nobody refused.
+                    val there = device == null || usbDevice(device.deviceName) != null
+                    log('I', "USB permission ${if (granted) "granted" else if (there) "denied" else "no longer needed"} for ${device?.productName}")
                     if (granted && device != null) scope.launch { connectUsb(device) }
-                    else if (!granted) notPossible(ConnectionKind.USB_PTP_REMOTE, "USB access not allowed",
+                    else if (!granted && there) notPossible(ConnectionKind.USB_PTP_REMOTE, "USB access not allowed",
                         "Under “Cameras on USB-C”, choose Allow, then confirm when Android asks.")
                 }
             }
@@ -253,6 +258,7 @@ class ConnectionManager(
     /** Called from MainActivity when launched by USB_DEVICE_ATTACHED (permission is pre-granted). */
     fun onUsbAttached(device: UsbDevice) {
         if (device.vendorId != UsbPtpTransport.SONY_VENDOR_ID) return
+        cableSeen = true
         refreshUsb()
         log('I', "Sony USB device attached: ${device.productName} (%04X)".format(device.productId))
         val cam = _usb.value.firstOrNull { it.deviceName == device.deviceName } ?: return
@@ -260,6 +266,19 @@ class ConnectionManager(
         if (cam.mode == UsbCameraMode.PC_REMOTE_OR_MTP && _session.value == null && _state.value !is LinkState.Connecting) {
             if (usbManager.hasPermission(device)) scope.launch { connectUsb(device) } else requestUsbPermission(device)
         }
+    }
+
+    /**
+     * SCAI was opened by the user. Android tells an app about a camera only at the moment it is plugged in; with SCAI closed
+     * it shows no more than a quiet notification. A camera that is already on the cable is taken as if it had just been
+     * plugged in. Once per run: a connection the user has ended stays ended.
+     */
+    fun onOpened() {
+        if (cableSeen) return
+        cableSeen = true
+        refreshUsb()
+        if (_session.value != null || _state.value != LinkState.Idle) return
+        _usb.value.singleOrNull { it.mode == UsbCameraMode.PC_REMOTE_OR_MTP }?.let { usbDevice(it.deviceName) }?.let(::onUsbAttached)
     }
 
     private fun onUsbDetached(device: UsbDevice) {
@@ -272,8 +291,15 @@ class ConnectionManager(
         }
     }
 
+    /**
+     * Has Android ask the user. Requests that come together (one plug-in can reach SCAI more than once) make one question.
+     * Later ones ask again, so that *Allow* works even if an answer from Android should ever get lost.
+     */
     fun requestUsbPermission(device: UsbDevice) {
-        if (!pendingPermission.add(device.deviceName)) { log('D', "USB permission already requested for ${device.productName}"); return }
+        val now = SystemClock.elapsedRealtime()
+        if (askedAt[device.deviceName]?.let { now - it < ASK_AGAIN_MS } == true) { log('D', "USB permission already requested for ${device.productName}"); return }
+        askedAt[device.deviceName] = now
+        log('I', "Asking for access to ${device.productName}")
         val intent = Intent(permissionAction).setPackage(context.packageName)
         val flags = PendingIntent.FLAG_UPDATE_CURRENT or (if (Build.VERSION.SDK_INT >= 31) PendingIntent.FLAG_MUTABLE else 0)
         usbManager.requestPermission(device, PendingIntent.getBroadcast(context, 1, intent, flags))
@@ -855,7 +881,11 @@ class ConnectionManager(
         append(trace.dump())
     }
 
-    private companion object { const val TAG = "Connection" }
+    private companion object {
+        const val TAG = "Connection"
+        /** Requests for the same device within this time are one question. */
+        const val ASK_AGAIN_MS = 3_000L
+    }
 
     // Declared last: Kotlin runs initialisers in order, and these use the receiver/fields above.
     init {

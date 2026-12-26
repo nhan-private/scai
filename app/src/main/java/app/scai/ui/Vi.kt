@@ -313,8 +313,8 @@ internal object Vi {
             "Điều khiển, chụp và lưu ảnh về điện thoại. Máy đời cũ gọi là PC Remote.",
         "Copy files from the memory card." to "Chép tệp từ thẻ nhớ.",
         "Send the picture to this phone as video." to "Truyền hình sang điện thoại dưới dạng video.",
-        "If Android asks what to use USB for, keep “File transfer”. Then allow SCAI to use the camera." to
-            "Nếu Android hỏi dùng USB để làm gì, giữ “Truyền tệp”. Sau đó cho phép SCAI dùng máy ảnh.",
+        "Open SCAI and plug in the cable. When Android asks whether SCAI may access the camera, tick “Always open SCAI” and choose OK. From then on, plugging in is enough." to
+            "Mở SCAI rồi cắm cáp. Khi Android hỏi quyền dùng máy ảnh, đánh dấu ô “Luôn mở SCAI” rồi nhấn OK. Từ lần sau chỉ cần cắm cáp.",
         "On the camera, open MENU → Network → Cnct./Remote Sht. → Remote Shoot Function and turn on Remote Shooting. Older cameras: choose Ctrl w/ Smartphone." to
             "Trên máy ảnh, mở MENU → Network → Cnct./Remote Sht. → Remote Shoot Function rồi bật Remote Shooting. Máy đời cũ: chọn Ctrl w/ Smartphone.",
         "On the FX30 and other recent cameras, also open MENU → Network → Network Option → Access Authen. Settings, turn Access Authen. off, then pair once (Remote Shoot Function → Pairing)." to

@@ -9,8 +9,12 @@ Faults found by plugging a simulated camera into Android's own USB port, in emul
 * SCAI asked Android for a 512 KB piece of memory for every read, even for an answer of a few bytes. A phone whose memory is
   broken up into small pieces can refuse that, and connecting or live view then fails. Answers and live pictures now use
   32 KB. Photos and videos still use large reads, and go on with smaller ones when Android refuses.
-* The cable page now says what to try when the phone does not see the camera: Sony names *USB Power Supply*, which has to be off
-  with some cables.
+* Opening SCAI with the camera already on the cable now goes on by itself: SCAI connects, or has Android ask for permission. Before,
+  you had to press *Connect* or *Allow*. That is the usual first time: with SCAI closed, Android only shows a quiet notification.
+* Unplugging the cable while Android asks is no longer reported as a refusal. Changing the language no longer connects a camera again
+  that you had disconnected.
+* The cable page says what Android will ask and what to tick, and what to try when the phone does not see the camera: Sony names
+  *USB Power Supply*, which has to be off with some cables.
 
 **Live View while a photo arrives.** A large photo holds up the picture for a few seconds, over Wi-Fi for longer. SCAI then showed two
 messages on top of each other, and one of them offered to start Live View again, in the middle of the photo. Now one line says

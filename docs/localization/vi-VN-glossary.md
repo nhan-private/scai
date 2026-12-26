@@ -113,6 +113,7 @@ Bảng này cũng là danh sách các từ tiếng Anh được phép có mặt 
 | LUT; .cube; Zebra; Focus Peaking; peaking; False Color; Histogram; Waveform; RGB Parade; RGB; Vectorscope; Luma; DOMAIN_MIN; DOMAIN_MAX; LUT_1D_SIZE; LUT_3D_SIZE; 1D; 3D | công cụ hình | Tên công cụ dùng chung trong nghề | SP |
 | RAW; JPEG; HEIF; ARW; cRAW; MXF; AVCHD; XAVC; codec; bitrate; bit; video; album; GPS; SHA; SHA-256; MP; MB; GB; px; mm; GHz; fps; Full HD; HD; 4K; UAC; SD | tệp | Định dạng, đơn vị, từ đã Việt hóa trong dùng hằng ngày | S1 A1 |
 | menu; pin; internet; QR; micrô; firmware; vlog; full-frame; α7 IV | chung | Từ mượn đã quen, ký hiệu dòng máy | A1 SP |
+| OK | nút của Android | Tên nút trong hộp thoại của Android; Android tiếng Việt cũng viết “OK” | A1 |
 | Inter; SIL Open Font License; Apache License; AndroidX; Jetpack Compose; Kotlin; kotlinx.coroutines | giấy phép | Tên giấy phép và thư viện | SP |
 
 ## Mã nguồn

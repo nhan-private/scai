@@ -1,4 +1,4 @@
-# SCAI 0.7.0-beta: test report
+# SCAI 0.7.1-beta: test report
 
 2026-12-26. What was checked before this version was handed over, how, and what is still unknown.
 
@@ -15,7 +15,7 @@
 | Release file | signed with the same key as 0.6.x, `apksigner` and `zipalign` pass |
 | Opens on Android 10, 12, 13, 14, 15, 16 (emulators) | 10, 13 and 15: pass. 12 and 14: checked with 0.6.7-beta only so far. 16: the emulator did not finish starting on this computer, not checked |
 | Different usage conditions (section 3) | every condition that was tried passes; which ones, and with which build, is in section 3 |
-| Live view speed after the redesign (section 4) | 30.0 frames per second in all 8 combinations of tools, on a computer |
+| Live view speed after the redesign (section 5) | 30.0 frames per second in all 8 combinations of tools, on a computer |
 | Text contrast, both appearances | at least 4.56 : 1 on every surface, also over a pure white picture (required: 4.5 : 1) |
 | Touch area of every control | at least 44 × 44 dp |
 
@@ -71,7 +71,25 @@ tried on that Android version.
 | Phone and camera on the same router, the camera does not announce itself | found by its address, connects, live view runs |
 | Camera on the phone's own hotspot (built from virtual network cards) | found, connects, live view runs; when the hotspot goes off, the page says that the phone has no Wi-Fi |
 
-## 4. Live view speed
+## 4. The USB cable, on Android itself
+
+Until 0.7.0 the cable had only been tried with a scripted device in unit tests. For 0.7.1 the simulated camera was plugged into
+**Android's own USB port**: the kernel of the emulated phone has a virtual USB port (`vhci_hcd`), and Android sees a camera on it like
+one on a cable. It reads its descriptors, asks its questions, opens SCAI by itself and hands it the USB functions a real camera would
+get. The camera behind it is a simulation (vendor 054C, "ILME-FX30"), so this checks SCAI and Android, **not a real FX30**.
+
+| Step | Android 17 |
+|---|---|
+| SCAI closed, camera plugged in ("always open SCAI" chosen earlier) | SCAI opens and connects by itself, live view runs. 0.7.0: Android closed the app at this point (section 6) |
+| SCAI open, camera plugged in | connects by itself |
+| Largest single read while the live view runs | 32 KB (0.7.0: 512 KB) |
+| Photo with the app: the shutter is held until the camera has focused | RAW and JPEG arrive and are saved |
+| Photo with the camera's own button | the original arrives, every byte the same (SHA-256) |
+| Cable pulled out while the live view runs | SCAI says that the cable is out; plugged in again, it connects by itself |
+| 45 seconds in the background, 45 seconds with the screen off | the connection stays, the live view goes on |
+| The camera stops answering; refuses a transfer; leaves out the empty packet at the end of a transfer | SCAI recovers by itself each time |
+
+## 5. Live view speed
 
 Measured with this version's code on a computer (4 cores, no graphics chip), not on a phone and not with a camera.
 
@@ -94,10 +112,14 @@ reads the camera's settings it is 28.4, and 23.4 when a setting changes on the c
 picture every 66 ms gives 14.8. 25 connections in a row leave memory, threads and open files where they were
 (`LongSessionSoakTest`).
 
-## 5. Problems found by these checks, and fixed
+## 6. Problems found by these checks, and fixed
 
 | Problem | Found by | Fix |
 |---|---|---|
+| 0.7.0: a camera plugged in while SCAI was closed opened SCAI, connected, and then Android could close it ("did not then call Service.startForeground()") | Android 17 emulator with the virtual USB port | SCAI starts its background service in the way that has no deadline while SCAI is on the screen (`CameraSessionServiceStarterTest`) |
+| 0.7.0: every read over USB asked the kernel for 512 KB in one piece, also for an answer of a few bytes. A phone whose memory is broken up can refuse that | the same, reading the kernel's code | 32 KB for answers and live pictures; larger reads only for photos and videos, and smaller ones when Android refuses (`UsbPtpTransportTest`). No refusal was seen on an emulator |
+| 0.7.0: a video of 4 GB or more was saved without checking its length, because the standard field for the size ends there | reading the code for the point above | SCAI asks the camera for the exact size, or checks the video's own structure (`VerificationTest`). Whether a Sony camera offers the exact size over USB is not verified |
+| 0.7.0: while a large photo arrived, two messages lay on top of each other, and the lower one offered to start the live view again in the middle of the photo | Android 17 emulator with the virtual USB port, pictures of every step | the wait for a photo is a state of its own, and all notes stand below each other (`LiveViewHealthTest`, `LiveViewPipelineTest`, `MonitorWithCameraTest`) |
 | Every version from 0.6.0 to 0.6.6 closed on opening | opening the released file on an emulator | 0.6.7: text pattern corrected; `AndroidRegexTest`; opening on an emulator is a release step |
 | A Wi-Fi search asked for the location permission without needing it | reading the permission list against each Android version | the question is gone; Bluetooth on Android 10 and 11 still needs it, and SCAI now says why first |
 | Answering "no" to Android's delete question still removed the photo's favourite mark and albums | reading the code against Android's rules | marks are removed only after the file is gone (`GalleryDeleteTest`) |
@@ -148,10 +170,10 @@ picture every 66 ms gives 14.8. 25 connections in a row leave memory, threads an
 | The Wi-Fi steps in the app left out *Wi-Fi Connect*, which is off on a new FX30 | the same | the step is there |
 | Android's own per-app language list did not offer SCAI's languages | lint (a file nothing referred to) | `localeConfig` is now named in the manifest |
 
-## 6. Not verified
+## 7. Not verified
 
 - Connection, live view, control, shooting and file transfer with a real FX30 or any other real camera.
-- The frame rate on a real phone. The numbers in section 4 come from a computer.
+- The frame rate on a real phone. The numbers in section 5 come from a computer.
 - Heat, battery use and very long sessions on a phone.
 - Brand-specific Android changes (Samsung, Xiaomi, Oppo and others). The emulators run plain Android.
 - The look and speed of the glass on a real graphics chip. The emulators draw in software.

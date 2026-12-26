@@ -92,7 +92,7 @@ internal fun SetupGuide(initial: Int, onDismiss: () -> Unit) {
                     Hairline(); SettingRow("MTP", t("Copy files from the memory card."), Glyph.Card, Tone.Orange)
                     Hairline(); SettingRow("USB Streaming", t("Send the picture to this phone as video."), Glyph.Video, Tone.Red)
                 }
-                Steps(t("If Android asks what to use USB for, keep “File transfer”. Then allow SCAI to use the camera."), from = 3)
+                Steps(t("Open SCAI and plug in the cable. When Android asks whether SCAI may access the camera, tick “Always open SCAI” and choose OK. From then on, plugging in is enough."), from = 3)
                 UnavailableNote(t("The phone does not see the camera? With some cables you have to open MENU → Setup → USB on the camera and turn off USB Power Supply. This also spares the phone's battery."), icon = Glyph.Usb)
             }
             1 -> {
