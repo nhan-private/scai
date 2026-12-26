@@ -77,6 +77,10 @@
         android:theme="@style/Theme.Scai"
         tools:targetApi="33">
 
+        <meta-data
+            android:name="app.scai.copyright"
+            android:value="@string/copyright" />
+
         <activity
             android:name=".MainActivity"
             android:exported="true"

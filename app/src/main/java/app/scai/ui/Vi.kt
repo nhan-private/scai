@@ -887,8 +887,15 @@ internal object Vi {
         "Version %s" to "Phiên bản %s",
         "App permissions" to "Quyền của ứng dụng",
         "Open Android settings" to "Mở cài đặt Android",
-        "Open-source licences" to "Giấy phép nguồn mở",
-        "Typeface and libraries SCAI uses" to "Phông chữ và thư viện SCAI dùng",
+        "Copyright and licences" to "Bản quyền và giấy phép",
+        "SCAI, trademarks, typeface and libraries" to "SCAI, nhãn hiệu, phông chữ và thư viện",
+        "All rights reserved." to "Bảo lưu mọi quyền.",
+        "Trần Đắc Nhân (tdnhan) is the author and owner of the app, its interface and its icons." to
+            "Trần Đắc Nhân (tdnhan) là tác giả và chủ sở hữu của ứng dụng, giao diện và bộ biểu tượng.",
+        "Trademarks" to "Nhãn hiệu",
+        "Sony and the names of its cameras and lenses are trademarks of Sony. SCAI is an independent app, not made or endorsed by Sony." to
+            "Sony và tên các máy ảnh, ống kính của Sony là nhãn hiệu của Sony. SCAI là ứng dụng độc lập, không do Sony làm hay bảo trợ.",
+        "Open-source parts" to "Thành phần nguồn mở",
         "AndroidX and Jetpack Compose, Kotlin and kotlinx.coroutines: Apache License 2.0." to
             "AndroidX và Jetpack Compose, Kotlin và kotlinx.coroutines: Apache License 2.0.",
         "Inter typeface: SIL Open Font License 1.1." to "Phông chữ Inter: SIL Open Font License 1.1.",
@@ -1468,6 +1475,7 @@ internal object Vi {
             "Máy ảnh còn gửi %d thông số mà SCAI chưa rõ nghĩa. SCAI chỉ hiển thị ở đây và không bao giờ thay đổi.",
         "Show them" to "Hiện các thông số này",
         "Hide them" to "Ẩn các thông số này",
+        "Connection" to "Kết nối",
         "Newest Sony protocol" to "Giao thức Sony mới nhất",
         "Cameras from 2020 on need it to show all their settings. Turn it off only if the camera connects but does not work properly. Applies from the next connection." to
             "Máy ảnh đời 2020 trở đi cần mục này để hiện đủ cài đặt. Chỉ tắt nếu máy ảnh kết nối được nhưng hoạt động không đúng. Có hiệu lực từ lần kết nối sau.",

@@ -93,3 +93,8 @@ tools/design/        Sources of icons, tokens and the Framer boards
   [plan for tests with a real camera](docs/phase17_5/PHASE_17_5_HARDWARE_VALIDATION_PLAN.md)
 * Engineering: [architecture](docs/ARCHITECTURE.md) · [testing](docs/TESTING.md) ·
   [limits](docs/KNOWN_LIMITATIONS.md) · reports of every phase in `docs/phase05` to `docs/phase17_5`
+
+## Copyright
+
+© 2026 Trần Đắc Nhân (tdnhan). All rights reserved: see [LICENSE](LICENSE). The typeface and the libraries keep their own
+licences. Sony and the names of its cameras and lenses are trademarks of Sony; SCAI is an independent app.

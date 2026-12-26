@@ -94,7 +94,8 @@ Thêm hoặc sửa thuật ngữ: xem [README](README.md#them-hoac-sua-mot-thuat
 | version | phiên bản | bản | | giao diện | | Phiên bản 0.7.0 | cao | A1 |
 | report | báo cáo | báo | | giao diện | Danh từ “báo cáo”; động từ (máy ảnh báo) là “báo” | Chia sẻ báo cáo | vừa | A1 SP |
 | default | mặc định | | | giao diện | | Về thứ tự mặc định | cao | A1 |
-| licence | giấy phép | | bản quyền | giao diện | | Giấy phép nguồn mở | cao | SP |
+| licence | giấy phép | | | giao diện | không viết “bản quyền”: đó là copyright | Bản quyền và giấy phép | cao | SP |
+| copyright | bản quyền | | tác quyền | giao diện | quyền của người làm ra SCAI | Bản quyền và giấy phép | cao | SP |
 
 ## Giữ nguyên tiếng Anh
 
@@ -116,6 +117,7 @@ Bảng này cũng là danh sách các từ tiếng Anh được phép có mặt 
 | OK | nút của Android | Tên nút trong hộp thoại của Android; Android tiếng Việt cũng viết “OK” | A1 |
 | OTG | cài đặt của điện thoại | Công tắc để điện thoại nhận thiết bị cắm cáp. Trang hỗ trợ của vivo, realme và Xiaomi đều gọi như vậy; mới thấy qua kết quả tìm kiếm ngày 2026-12-26, chưa mở được trang | SP |
 | Inter; SIL Open Font License; Apache License; AndroidX; Jetpack Compose; Kotlin; kotlinx.coroutines | giấy phép | Tên giấy phép và thư viện | SP |
+| Trần Đắc Nhân; tdnhan | giấy phép | Tác giả và chủ sở hữu SCAI | SP |
 
 ## Mã nguồn
 

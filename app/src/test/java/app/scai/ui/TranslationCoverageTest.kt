@@ -51,6 +51,15 @@ class TranslationCoverageTest {
         assertTrue("No Vietnamese for ${missing.size} texts:\n" + missing.joinToString("\n"), missing.isEmpty())
     }
 
+    /** A word such as "Connection" is also a name in the log. What goes through t(…) is shown to people, so nothing excuses it. */
+    @Test fun everyTextGivenToTheTranslatorHasVietnamese() {
+        val call = Regex("""\bt\("((?:[^"\\]|\\.)*)"""")
+        val texts = source.walkTopDown().filter { it.extension == "kt" }
+            .flatMap { f -> call.findAll(f.readText()).map { it.groupValues[1].replace("\\\"", "\"").replace("\\n", "\n").replace("\\$", "$") } }.toSet()
+        assertTrue("texts found: ${texts.size}", texts.size > 400)
+        report(texts.filter { READS_LIKE_TEXT.containsMatchIn(it) && !same.matches(it) })
+    }
+
     @Test fun everyCameraModelAndFunctionHasVietnamese() {
         val texts = Family.entries.map { it.label } + Generation.entries.map { it.description } + Support.entries.map { it.label } +
             CameraDatabase.models.flatMap { it.notes } +
