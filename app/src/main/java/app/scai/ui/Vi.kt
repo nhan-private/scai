@@ -269,6 +269,8 @@ internal object Vi {
         "Connect by IP address" to "Kết nối bằng địa chỉ IP",
         "No camera answered at %s. Check the address and turn on remote shooting on the camera." to
             "Không có máy ảnh nào trả lời ở %s. Kiểm tra lại địa chỉ và bật chụp từ xa trên máy ảnh.",
+        "No camera answered at %s. The phone is using a VPN, which can block the way. Turn it off, then try again." to
+            "Không có máy ảnh nào trả lời ở %s. Điện thoại đang dùng VPN, có thể VPN đã chặn kết nối. Tắt VPN rồi thử lại.",
         "No camera answered at %s. The phone is not on Wi-Fi." to "Không có máy ảnh nào trả lời ở %s. Điện thoại chưa vào Wi-Fi.",
         "Join the camera's own Wi-Fi" to "Vào Wi-Fi do máy ảnh phát",
         "Network name, starts with DIRECT-" to "Tên mạng, bắt đầu bằng DIRECT-",
@@ -1102,6 +1104,9 @@ internal object Vi {
         "This phone is not on Wi-Fi" to "Điện thoại chưa vào Wi-Fi",
         "Join the camera's own Wi-Fi (its name starts with DIRECT-), or put the phone and the camera on the same network." to
             "Vào Wi-Fi do máy ảnh phát (tên bắt đầu bằng DIRECT-), hoặc cho điện thoại và máy ảnh vào cùng một mạng.",
+        "The phone is using a VPN" to "Điện thoại đang dùng VPN",
+        "A VPN can keep SCAI from reaching the camera over Wi-Fi. Turn it off, then try again." to
+            "VPN có thể chặn SCAI nối tới máy ảnh qua Wi-Fi. Tắt VPN rồi thử lại.",
         "Pairing. Confirm on the camera if it asks." to "Đang ghép nối. Xác nhận trên máy ảnh nếu máy hỏi.",
         "Lost contact with the camera" to "Mất liên lạc với máy ảnh",
         "Check the camera and connect again." to "Kiểm tra máy ảnh rồi kết nối lại.",

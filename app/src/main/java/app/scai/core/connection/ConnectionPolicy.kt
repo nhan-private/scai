@@ -83,6 +83,19 @@ object ConnectionPolicy {
     val NO_WIFI = Diagnosis("This phone is not on Wi-Fi",
         "Join the camera's own Wi-Fi (its name starts with DIRECT-), or put the phone and the camera on the same network.")
 
+    /** By default a VPN takes every connection of every app (Android: VpnService.Builder.allowBypass), so also those meant for the camera. */
+    val VPN = Diagnosis("The phone is using a VPN", "A VPN can keep SCAI from reaching the camera over Wi-Fi. Turn it off, then try again.")
+
+    /** The phone is on the camera's own network, but no camera answers there. */
+    val NO_ANSWER = Diagnosis("The camera did not answer", WIFI_PTPIP_HINT)
+
+    /**
+     * A failed connection over Wi-Fi: the phone's side first. [vpn]: the connection had to go through a VPN, so that even
+     * "refused" can come from there. Anything but an [IOException] means that a camera answered: then it is the camera's setting.
+     */
+    fun diagnoseWifi(kind: ConnectionKind, t: Throwable, onWifi: Boolean, vpn: Boolean): Diagnosis =
+        if (t !is IOException) diagnose(kind, t) else if (!onWifi) NO_WIFI else if (vpn) VPN else diagnose(kind, t)
+
     /** Turns a connection failure into a user-facing explanation with the camera setting to change. */
     fun diagnose(kind: ConnectionKind, t: Throwable): Diagnosis {
         val m = t.message.orEmpty()

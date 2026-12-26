@@ -64,6 +64,7 @@ import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import java.net.Inet4Address
 import java.net.InetSocketAddress
+import java.net.NetworkInterface
 import java.net.Socket
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -180,6 +181,14 @@ class ConnectionManager(
         ScaiLog.log(when (level) { 'E' -> LogLevel.ERROR; 'W' -> LogLevel.WARN; 'D' -> LogLevel.DEBUG; else -> LogLevel.INFO }, TAG, msg)
     }
 
+    /**
+     * Something the user asked for did not work. A camera that is connected all the while stays on the screen, with its live
+     * view and controls: then it is only a message.
+     */
+    private fun notPossible(kind: ConnectionKind, title: String, message: String) {
+        if (_session.value == null) _state.value = LinkState.Failed(kind, title, message) else _messages.tryEmit(title)
+    }
+
     /** USB devices that were unplugged; the session for them must not try to reconnect. */
     private val detachedUsb = java.util.Collections.synchronizedSet(HashSet<String>())
     private val unplugged = LinkState.Failed(ConnectionKind.USB_PTP_REMOTE, "Camera disconnected", "The USB cable was unplugged. Plug it back in to continue.")
@@ -201,7 +210,7 @@ class ConnectionManager(
                     refreshUsb()
                     log('I', "USB permission ${if (granted) "granted" else "denied"} for ${device?.productName}")
                     if (granted && device != null) scope.launch { connectUsb(device) }
-                    else if (!granted) _state.value = LinkState.Failed(ConnectionKind.USB_PTP_REMOTE, "USB access not allowed",
+                    else if (!granted) notPossible(ConnectionKind.USB_PTP_REMOTE, "USB access not allowed",
                         "Under “Cameras on USB-C”, choose Allow, then confirm when Android asks.")
                 }
             }
@@ -270,10 +279,14 @@ class ConnectionManager(
         usbManager.requestPermission(device, PendingIntent.getBroadcast(context, 1, intent, flags))
     }
 
+    /** Joining a camera's Wi-Fi is a step before a connection, not an attempt that is already running. */
+    private fun decide(target: ConnectionTarget) =
+        ConnectionPolicy.onConnectRequest(_state.value.takeIf { it !== joining } ?: LinkState.Idle, lastTarget, target)
+
     suspend fun connectUsb(device: UsbDevice, reconnectEpoch: Int? = null) = connectMutex.withLock {
         if (!ownsAttempt(reconnectEpoch)) return@withLock
         val target = ConnectionTarget.Usb(device.deviceName)
-        when (ConnectionPolicy.onConnectRequest(_state.value, lastTarget, target)) {
+        when (decide(target)) {
             ConnectionPolicy.Decision.ALREADY_CONNECTED -> { log('I', "Already connected to ${device.productName}"); return@withLock }
             ConnectionPolicy.Decision.ALREADY_CONNECTING -> { log('I', "Already connecting to ${device.productName}"); return@withLock }
             ConnectionPolicy.Decision.CONNECT -> {}
@@ -379,50 +392,78 @@ class ConnectionManager(
     /** [network] is gone. A process that stays bound to it cannot open any connection, not even over another network. */
     private fun forget(network: Network) {
         if (wifiNetwork == network) wifiNetwork = null
-        if (connectivity.boundNetworkForProcess == network) connectivity.bindProcessToNetwork(null)
+        if (connectivity.boundNetworkForProcess == network) bindProcess(null)
     }
+
+    /** What the screen shows while Android joins the camera's network. */
+    @Volatile private var joining: LinkState? = null
 
     /** Joins the camera's Wi-Fi Direct network from inside the app (Android 10+ specifier). */
     fun joinCameraWifi(ssid: String, passphrase: String?) {
         specifierCallback?.let { runCatching { connectivity.unregisterNetworkCallback(it) } }
-        val spec = WifiNetworkSpecifier.Builder().setSsid(ssid).apply { if (!passphrase.isNullOrEmpty()) setWpa2Passphrase(passphrase) }.build()
-        val req = NetworkRequest.Builder()
-            .addTransportType(NetworkCapabilities.TRANSPORT_WIFI)
-            .removeCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
-            .setNetworkSpecifier(spec).build()
-        _state.value = LinkState.Connecting(ConnectionKind.WIFI_REMOTE_API, "Joining $ssid. Confirm if Android asks.")
+        // The user's own request: an older attempt to bring a camera back ends. A camera that is connected stays until the new one answers.
+        val asked = connectEpoch.incrementAndGet()
+        val request = LinkState.Connecting(ConnectionKind.WIFI_REMOTE_API, "Joining $ssid. Confirm if Android asks.")
+        joining = request
+        if (_session.value == null) _state.value = request
         log('I', "Requesting Wi-Fi network $ssid")
+        fun refused() {
+            if (connectEpoch.get() == asked) notPossible(ConnectionKind.WIFI_REMOTE_API, "Could not join the camera's Wi-Fi",
+                "Keep the camera on the screen that shows its network name and QR code, then check the password.")
+        }
         val cb = object : ConnectivityManager.NetworkCallback() {
             override fun onAvailable(network: Network) {
                 wifiNetwork = network
                 connectivity.bindProcessToNetwork(network)
                 log('I', "Joined camera Wi-Fi $ssid")
                 updateWifi(network, null, null)
-                scope.launch { delay(1200); discoverWifi(autoConnect = true) }
+                scope.launch {
+                    delay(1200)
+                    _searching.first { !it }
+                    // Android can report the same network again later. The camera is connected by itself only right after the request.
+                    if (connectEpoch.get() != asked) return@launch
+                    discoverWifi(autoConnect = true)
+                    if (connectEpoch.get() != asked) return@launch
+                    if (_discovered.value.isEmpty()) { if (!vpnOn()) ConnectionPolicy.NO_ANSWER.let { notPossible(ConnectionKind.WIFI_PTP_IP, it.title, it.message) } }
+                    else if (_state.value === request) _state.value = LinkState.Idle // several cameras: the user chooses
+                }
             }
-            override fun onUnavailable() {
-                log('W', "Could not join $ssid")
-                _state.value = LinkState.Failed(ConnectionKind.WIFI_REMOTE_API, "Could not join the camera's Wi-Fi",
-                    "Keep the camera on the screen that shows its network name and QR code, then check the password.")
-            }
+            override fun onUnavailable() { log('W', "Could not join $ssid"); refused() }
             override fun onLost(network: Network) { forget(network); log('W', "Camera Wi-Fi lost") }
         }
         specifierCallback = cb
-        runCatching { connectivity.requestNetwork(req, cb, 60_000) }
-            .onFailure { log('E', "Wi-Fi request failed: ${it.message}") }
+        runCatching {
+            // Android accepts only plain ASCII characters in a password.
+            val spec = WifiNetworkSpecifier.Builder().setSsid(ssid).apply { if (!passphrase.isNullOrEmpty()) setWpa2Passphrase(passphrase) }.build()
+            connectivity.requestNetwork(NetworkRequest.Builder()
+                .addTransportType(NetworkCapabilities.TRANSPORT_WIFI)
+                .removeCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
+                .setNetworkSpecifier(spec).build(), cb, 60_000)
+        }.onFailure { log('E', "Wi-Fi request failed: ${it.javaClass.simpleName}: ${it.message}"); refused() }
+    }
+
+    /** The Wi-Fi network the phone is on. */
+    private fun joinedWifi(): Network? = wifiNetwork ?: connectivity.allNetworks.firstOrNull {
+        connectivity.getNetworkCapabilities(it)?.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) == true
     }
 
     /**
-     * Ensures all sockets use Wi-Fi (camera networks have no internet; Android would prefer mobile data). Without Wi-Fi, or
-     * when [host] is a camera on the phone's own hotspot, connections take the phone's normal way.
+     * Ensures all sockets use Wi-Fi (camera networks have no internet; Android would prefer mobile data). Returns null when
+     * connections take the phone's normal way instead: without Wi-Fi, when [host] is a camera on the phone's own hotspot, or
+     * when a VPN keeps apps from choosing a network. A VPN that leaves local addresses alone lets the normal way through.
      */
     private fun bindToWifi(host: String? = null): Network? {
-        val n = if (host != null && ownHotspot()?.contains(host) == true) null else wifiNetwork ?: connectivity.allNetworks.firstOrNull {
-            connectivity.getNetworkCapabilities(it)?.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) == true
-        }
-        connectivity.bindProcessToNetwork(n)
-        return n
+        val n = if (host != null && ownHotspot()?.contains(host) == true) null else joinedWifi()
+        if (n != null && bindProcess(n)) return n
+        bindProcess(null)
+        return null
     }
+
+    /** Replaced in tests: false = Android refuses, as it does while a VPN is on. */
+    @Volatile internal var bindProcess: (Network?) -> Boolean = { connectivity.bindProcessToNetwork(it) }
+
+    /** Android sends SCAI's connections through a VPN. */
+    fun vpnOn(): Boolean = connectivity.getNetworkCapabilities(connectivity.activeNetwork)?.hasTransport(NetworkCapabilities.TRANSPORT_VPN) == true
 
     /** The phone's own hotspot, if it is on. */
     private fun ownHotspot(): Hotspot.Link? =
@@ -437,7 +478,7 @@ class ConnectionManager(
     /** Cameras that joined the phone's hotspot: those that announce themselves, otherwise every address where one answers. */
     private suspend fun searchHotspot(own: Hotspot.Link): List<DiscoveredCamera> = withContext(Dispatchers.IO) {
         log('I', "Looking for a camera on this phone's hotspot (${own.name})")
-        connectivity.bindProcessToNetwork(null)
+        bindProcess(null)
         runCatching { SsdpDiscovery.search(null, via = own.itf) }.getOrDefault(emptyList())
             .ifEmpty { Hotspot.answering(own.others(), PtpIpTransport.PORT).mapNotNull { probeHost(it) } }
     }
@@ -446,15 +487,19 @@ class ConnectionManager(
         if (_searching.value) return
         _searching.value = true
         try {
+            val joined = joinedWifi()
             val network = bindToWifi()
             val own = ownHotspot()
-            if (network == null && own == null) {
-                ConnectionPolicy.NO_WIFI.let { _state.value = LinkState.Failed(ConnectionKind.WIFI_REMOTE_API, it.title, it.message) }
+            if (joined == null && own == null) {
+                ConnectionPolicy.NO_WIFI.let { notPossible(ConnectionKind.WIFI_REMOTE_API, it.title, it.message) }
                 return
             }
             val lock = wifiManager?.createMulticastLock("scai-ssdp")?.apply { setReferenceCounted(false); acquire() }
             val found = try {
-                if (network == null) emptyList() else withContext(Dispatchers.IO) { SsdpDiscovery.search(network) }
+                if (joined == null) emptyList() else withContext(Dispatchers.IO) {
+                    val card = if (network != null) null else connectivity.getLinkProperties(joined)?.interfaceName?.let(NetworkInterface::getByName)
+                    runCatching { SsdpDiscovery.search(network, via = card) }.onFailure { log('W', "Search: ${it.message}") }.getOrDefault(emptyList())
+                }
             } finally { lock?.release() }
             val withGateway = found.toMutableList()
             val gw = _wifi.value.gateway
@@ -465,7 +510,8 @@ class ConnectionManager(
             if (withGateway.isEmpty() && own != null) withGateway += searchHotspot(own)
             _discovered.value = withGateway
             log('I', "Wi-Fi discovery found ${withGateway.size} camera(s)")
-            if (autoConnect && withGateway.size == 1 && _session.value == null) connectWifi(withGateway.first())
+            if (withGateway.isEmpty() && vpnOn()) ConnectionPolicy.VPN.let { notPossible(ConnectionKind.WIFI_PTP_IP, it.title, it.message) }
+            if (autoConnect && withGateway.size == 1) connectWifi(withGateway.first())
         } catch (e: Exception) {
             log('E', "Discovery failed: ${e.message}")
         } finally {
@@ -490,7 +536,7 @@ class ConnectionManager(
     suspend fun connectWifi(cam: DiscoveredCamera, reconnectEpoch: Int? = null) = connectMutex.withLock {
         if (!ownsAttempt(reconnectEpoch)) return@withLock
         val target = ConnectionTarget.Wifi(cam.host, cam.remoteApiBase != null)
-        when (ConnectionPolicy.onConnectRequest(_state.value, lastTarget, target)) {
+        when (decide(target)) {
             ConnectionPolicy.Decision.ALREADY_CONNECTED -> { log('I', "Already connected to ${cam.host}"); return@withLock }
             ConnectionPolicy.Decision.ALREADY_CONNECTING -> { log('I', "Already connecting to ${cam.host}"); return@withLock }
             ConnectionPolicy.Decision.CONNECT -> {}
@@ -529,7 +575,7 @@ class ConnectionManager(
             attachUnlessStopped(session, epoch)
         } catch (e: Exception) {
             val kind = AdapterSelector.wifi(cam.remoteApiBase)
-            val d = if (network == null && ownHotspot() == null && e is java.io.IOException) ConnectionPolicy.NO_WIFI else ConnectionPolicy.diagnose(kind, e)
+            val d = ConnectionPolicy.diagnoseWifi(kind, e, onWifi = joinedWifi() != null || ownHotspot() != null, vpn = network == null && vpnOn())
             event(LogLevel.ERROR, "connection.failed", "Wi-Fi connection failed: ${e.javaClass.simpleName}: ${e.message}",
                 "transport" to "wifi", "kind" to kind, "title" to d.title, "error" to e.javaClass.simpleName,
                 "category" to app.scai.core.error.ErrorMapper.map(e).category)
@@ -746,7 +792,7 @@ class ConnectionManager(
         connectMutex.withLock { closeSessionLocked() }
         specifierCallback?.let { runCatching { connectivity.unregisterNetworkCallback(it) } }
         specifierCallback = null
-        connectivity.bindProcessToNetwork(null)
+        bindProcess(null)
         _state.value = LinkState.Idle
         log('I', "Disconnected by user")
     }

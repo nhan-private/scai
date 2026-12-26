@@ -160,7 +160,9 @@ private fun LinkCard(vm: AppViewModel, link: LinkState, modifier: Modifier, onFi
             val text = if (link is LinkState.Connecting) link.step else (link as LinkState.Reconnecting).reason
             if (link.recovering) HeroCard({ BusyPill(if (link is LinkState.Reconnecting) t("Attempt %1\$d of %2\$d", link.attempt, ConnectionPolicy.MAX_RECONNECT_ATTEMPTS) else t("Connecting")) }, t("Connection lost,"), t("reconnecting…"), t(text), modifier) {
                 GlassButton(t("Stop reconnecting"), disconnect, Modifier.fillMaxWidth(), Glyph.LinkOff, ButtonKind.Plain)
-            } else HeroCard({ BusyPill(t("Connecting")) }, t("Connecting"), t("to the camera…"), t(text), modifier) {}
+            } else HeroCard({ BusyPill(t("Connecting")) }, t("Connecting"), t("to the camera…"), t(text), modifier) {
+                GlassButton(t("Cancel"), disconnect, Modifier.fillMaxWidth(), Glyph.Close, ButtonKind.Plain)
+            }
         }
         is LinkState.Failed -> HeroCard({ StatusPill(t(link.title), ScaiColors.Bad, icon = Glyph.Alert) }, t("Not connected"), t("to the camera yet."), t(link.message), modifier) {
             GlassButton(t("Try again"), { if (!vm.graph.connection.retry(link)) onFind() }, Modifier.fillMaxWidth(), Glyph.Refresh, ButtonKind.Primary)
@@ -295,6 +297,7 @@ private fun WifiSection(vm: AppViewModel, onSearch: () -> Unit, onGuide: () -> U
     var address by rememberSaveable { mutableStateOf(settings.lastWifiHost ?: DEFAULT_CAMERA_IP) }
     var probing by remember { mutableStateOf(false) }
     var silent by rememberSaveable { mutableStateOf<String?>(null) } // the address that did not answer, until it is changed
+    var vpn by rememberSaveable { mutableStateOf(false) } // and whether a VPN was on then
     var ssid by rememberSaveable { mutableStateOf("") }
     var password by rememberSaveable { mutableStateOf("") }
     val probe: () -> Unit = {
@@ -303,6 +306,7 @@ private fun WifiSection(vm: AppViewModel, onSearch: () -> Unit, onGuide: () -> U
             probing = true; silent = null
             val cam = vm.graph.connection.probeHost(host)
             probing = false
+            vpn = vm.graph.connection.vpnOn()
             if (cam != null) vm.graph.connection.connectWifi(cam) else silent = host
         }
     }
@@ -330,7 +334,8 @@ private fun WifiSection(vm: AppViewModel, onSearch: () -> Unit, onGuide: () -> U
         GlassTextField(address, { address = it; silent = null }, DEFAULT_CAMERA_IP, error = silent != null, keyboard = KeyboardOptions(keyboardType = KeyboardType.Uri, imeAction = ImeAction.Go), actions = KeyboardActions { probe() },
             trailing = { if (probing) Spinner() else GlassIconButton(Glyph.ChevronRight, t("Connect"), probe, size = 34.dp, enabled = address.isNotBlank()) })
         silent?.let { host ->
-            Text(if (wifi.connected || hotspot) t("No camera answered at %s. Check the address and turn on remote shooting on the camera.", host) else t("No camera answered at %s. The phone is not on Wi-Fi.", host),
+            Text(if (vpn) t("No camera answered at %s. The phone is using a VPN, which can block the way. Turn it off, then try again.", host)
+                else if (wifi.connected || hotspot) t("No camera answered at %s. Check the address and turn on remote shooting on the camera.", host) else t("No camera answered at %s. The phone is not on Wi-Fi.", host),
                 style = ScaiType.caption, color = ScaiColors.Bad, modifier = Modifier.padding(horizontal = 4.dp).semantics { liveRegion = LiveRegionMode.Polite })
         }
     }

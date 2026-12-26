@@ -26,6 +26,10 @@ a glossary and an automatic check (`docs/localization/`). Error messages say wha
 * No Wi-Fi around? The camera can join this phone's own hotspot, and SCAI now finds it there. Before, the search ended at once
   because the phone itself was on no Wi-Fi network.
 * After the phone's Wi-Fi had gone, SCAI could not connect over any other network until it was restarted. It can now.
+* With a VPN on the phone, SCAI no longer insists on a way that Android blocks, and names the VPN when the camera cannot be reached.
+* Searching over Wi-Fi while a camera is connected by cable no longer hides that camera. Joining the camera's own Wi-Fi now
+  changes over to it, works again the second time, says so when no camera answers there, and can be cancelled; before, the page
+  could stay at "Connecting". A password that Android does not accept no longer closes the app.
 * A camera that was switched off, for example to change its battery, is found again by itself while SCAI is open
   (for at least ten minutes; after that, *Try again*).
 * Live View now says why the connection ended and offers *Try again*. Without Wi-Fi the message names the phone, not the
