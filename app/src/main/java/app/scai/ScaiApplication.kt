@@ -61,7 +61,8 @@ class AppGraph(val context: Context) {
     // Feature modules
     val camera = CameraStateStore(connection.state, connection.session, scope)
     val deviceHealth = app.scai.core.diag.DeviceHealthTracker(context)
-    val liveView = LiveViewController(camera, pipeline, videoSource, settings, errors, scope, deviceHealth)
+    val liveView = LiveViewController(camera, pipeline, videoSource, settings, errors, scope, deviceHealth,
+        photoArriving = { transfers.summary.value.cameraPhotoDownloading })
     val video = VideoController(camera, errors, scope)
     val shooting = ShootingController(camera, settings, errors, scope, video)
     val controls = CameraControlsController(camera, errors, scope)

@@ -34,9 +34,9 @@ class MonitorWithCameraTest {
 
     private fun settle(ms: Long = 600) { Thread.sleep(ms); compose.waitForIdle(); compose.mainClock.advanceTimeBy(800); compose.waitForIdle() }
 
-    private fun attach() {
+    private fun attach(prepare: (TestCameraSession) -> Unit = {}) {
         val graph = (compose.activity.application as ScaiApplication).graph
-        cam = ScriptedCamera.session()
+        cam = ScriptedCamera.session().also(prepare)
         compose.runOnIdle { graph.connection.attachForTest(cam) }
         settle(1500); settle()
     }
@@ -185,6 +185,42 @@ class MonitorWithCameraTest {
         compose.onAllNodes(hasContentDescription("Monitoring tools")).onFirst().performClick(); settle()
         cell("ISO: ").performClick(); settle(); shot("iso_panel_small")
         org.junit.Assert.assertEquals(before.size, bounds("Shutter button").size)
+    }
+
+    private fun count(text: String) = compose.onAllNodes(androidx.compose.ui.test.hasText(text, substring = true)).fetchSemanticsNodes().size
+    private fun textBounds(text: String) = compose.onAllNodes(androidx.compose.ui.test.hasText(text, substring = true)).onFirst().fetchSemanticsNode().boundsInRoot
+    private fun until(what: String, ms: Long = 12_000, cond: () -> Boolean) {
+        val end = System.currentTimeMillis() + ms
+        while (!cond()) { assertTrue(what, System.currentTimeMillis() < end); settle(200) }
+    }
+
+    /**
+     * A photo that arrives over the same cable holds up the picture, for many seconds with a RAW file over Wi-Fi. One line
+     * says so; no button invites the user to break it off. Real trouble is named under the bar, and no note covers another.
+     */
+    @Test fun aPhotoThatArrivesIsTheOnlyNoteAndNoNoteCoversAnother() {
+        val graph = (compose.activity.application as ScaiApplication).graph
+        graph.settings.updateTransfer { it.copy(autoTransfer = true, destination = app.scai.settings.StorageDestination.SCAI_PRIVATE) }
+        val hold = java.util.concurrent.atomic.AtomicBoolean()
+        attach { c -> val frames = c.liveFrames; c.liveFrames = { kotlinx.coroutines.flow.flow { frames().collect { if (!hold.get()) emit(it) } } } }
+        until("live") { graph.liveView.status.value.phase == app.scai.domain.LiveViewPhase.LIVE }
+        val photo = graph.transfers.open(app.scai.core.camera.IncomingFile("DSC09001.ARW", 26_000_000, app.scai.core.camera.MediaKind.RAW,
+            app.scai.core.camera.TransferOrigin.REMOTE_CAPTURE, cam.identity, "notes1"))
+        hold.set(true)
+        until("paused") { graph.liveView.status.value.phase == app.scai.domain.LiveViewPhase.PAUSED && graph.liveView.status.value.frameAgeMillis > 3500 }
+        settle()
+        shot("photo_arrives_portrait")
+        org.junit.Assert.assertEquals("one note", 1, count("The picture pauses while a photo is downloaded"))
+        org.junit.Assert.assertEquals("nothing about an old picture", 0, count("This picture is old"))
+        org.junit.Assert.assertEquals("no button that would break it off", 0, count("Start again"))
+        photo.fail("The link was lost")
+        cam.status.value = cam.status.value.copy(propertiesStale = true)
+        until("stalled") { count("Start again") == 1 && count("Settings could not be read") == 1 }
+        shot("stalled_with_note_portrait")
+        assertTrue("the note stands under the banner", textBounds("Settings could not be read").top >= maxOf(textBounds("Start again").bottom, textBounds("This picture is old").bottom))
+        hold.set(false)
+        until("live again") { count("This picture is old") == 0 }
+        assertTrue("and moves up again", textBounds("Settings could not be read").top < bounds("Full screen").bottom + 40 * compose.activity.resources.displayMetrics.density)
     }
 
     @Test fun uiShowsTheAttachedCameraNotAnEarlierOne() {

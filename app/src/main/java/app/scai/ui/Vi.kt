@@ -326,8 +326,8 @@ internal object Vi {
             "Không có Wi-Fi gần đó? Bật phát Wi-Fi trên điện thoại rồi cho máy ảnh vào mạng này: trên máy ảnh, mở MENU → Network → Wi-Fi → Access Point Set.",
         "With Access Authen. off the connection is not encrypted. Use it only on a network you trust, or use a USB-C cable." to
             "Khi tắt Access Authen., kết nối không được mã hóa. Chỉ dùng trên mạng bạn tin cậy, hoặc dùng cáp USB-C.",
-        "The camera can draw power from the phone through the cable. To spare the phone's battery, open MENU → Setup → USB on the camera and turn off USB Power Supply." to
-            "Máy ảnh có thể lấy điện từ điện thoại qua cáp. Để đỡ hao pin điện thoại, mở MENU → Setup → USB trên máy ảnh rồi tắt USB Power Supply.",
+        "The phone does not see the camera? With some cables you have to open MENU → Setup → USB on the camera and turn off USB Power Supply. This also spares the phone's battery." to
+            "Điện thoại không nhận ra máy ảnh? Với một số cáp, bạn cần mở MENU → Setup → USB trên máy ảnh rồi tắt USB Power Supply. Cách này cũng đỡ hao pin điện thoại.",
         "The Wi-Fi the camera creates uses 2.4 GHz until you change it. 5 GHz is faster and steadier: on the camera, open MENU → Network → Wi-Fi → Wi-Fi Frequency Band." to
             "Wi-Fi do máy ảnh phát dùng băng tần 2.4 GHz cho đến khi bạn đổi. Băng tần 5 GHz nhanh và ổn định hơn: trên máy ảnh, mở MENU → Network → Wi-Fi → Wi-Fi Frequency Band.",
         "On the camera, open MENU → Network → Bluetooth, then turn on Bluetooth Function and Bluetooth Rmt Ctrl." to

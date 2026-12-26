@@ -37,6 +37,8 @@ enum class LiveViewPhase {
     STARTING,
     /** Frames are arriving. */
     LIVE,
+    /** A photo from the camera is arriving over the link that also carries the picture: the last picture waits, nothing is wrong. */
+    PAUSED,
     /** Frames stopped arriving (camera busy, menu open, link trouble); last image is not live. */
     STALLED,
     /** The live view stream failed and is being restarted. */
@@ -73,10 +75,14 @@ object LiveViewHealth {
     const val STALL_MS = 2000L
     /** No first frame this long after start → STALLED (instead of STARTING forever). */
     const val FIRST_FRAME_MS = 6000L
+    /** A photo has to hold up the picture this long before that is worth a word: small photos pass unnoticed. */
+    const val PAUSE_MS = 700L
 
     fun phase(
         wanted: Boolean, connected: Boolean, supported: Boolean, external: Boolean,
         nowMs: Long, startedAtMs: Long, lastFrameAtMs: Long?, recovering: Boolean, failed: Boolean,
+        /** The last moment a photo was seen arriving from the camera. */
+        photoAtMs: Long? = null,
     ): LiveViewPhase = when {
         !wanted -> LiveViewPhase.OFF
         external -> LiveViewPhase.EXTERNAL
@@ -85,7 +91,10 @@ object LiveViewHealth {
         failed -> LiveViewPhase.FAILED
         recovering -> LiveViewPhase.RECOVERING
         lastFrameAtMs == null || lastFrameAtMs < startedAtMs ->
-            if (nowMs - startedAtMs > FIRST_FRAME_MS) LiveViewPhase.STALLED else LiveViewPhase.STARTING
+            if (nowMs - maxOf(startedAtMs, photoAtMs ?: 0) > FIRST_FRAME_MS) LiveViewPhase.STALLED else LiveViewPhase.STARTING
+        // While a photo holds the link, and as long after it as a picture may take at any other time.
+        photoAtMs != null && photoAtMs >= lastFrameAtMs && nowMs - photoAtMs <= STALL_MS ->
+            if (nowMs - lastFrameAtMs > PAUSE_MS) LiveViewPhase.PAUSED else LiveViewPhase.LIVE
         nowMs - lastFrameAtMs > STALL_MS -> LiveViewPhase.STALLED
         else -> LiveViewPhase.LIVE
     }
@@ -106,6 +115,8 @@ class LiveViewController(
     private val scope: CoroutineScope,
     /** Phase 14: phone battery / thermal / memory samples for the diagnostics export (null in tests). */
     private val health: app.scai.core.diag.DeviceHealthTracker? = null,
+    /** True while a photo arrives from the camera. */
+    private val photoArriving: () -> Boolean = { false },
 ) {
     private val _source = MutableStateFlow(MonitorSourceKind.CAMERA)
     val source: StateFlow<MonitorSourceKind> = _source
@@ -123,6 +134,7 @@ class LiveViewController(
     @Volatile private var attempt = 0
     @Volatile private var recovering = false
     @Volatile private var failedMessage: String? = null
+    @Volatile private var photoAtMs: Long? = null
 
     init {
         scope.launch {
@@ -215,10 +227,11 @@ class LiveViewController(
         val st = store.state.value
         val nowMs = System.currentTimeMillis()
         val lastFrameMs = now.lastDisplayedNanos.takeIf { it > 0 }?.let { nowMs - (System.nanoTime() - it) / 1_000_000 }
+        if (photoArriving()) photoAtMs = nowMs
         val phase = LiveViewHealth.phase(
             wanted = holders > 0, connected = st.session != null, supported = st.has(Capability.LIVE_VIEW),
             external = _source.value == MonitorSourceKind.VIDEO_DEVICE, nowMs = nowMs, startedAtMs = startedAtMs,
-            lastFrameAtMs = lastFrameMs, recovering = recovering, failed = failedMessage != null,
+            lastFrameAtMs = lastFrameMs, recovering = recovering, failed = failedMessage != null, photoAtMs = photoAtMs,
         )
         val dRecv = if (prev != null) (now.received - prev.received).coerceAtLeast(0) else 0
         val dShown = if (prev != null) (now.displayed - prev.displayed).coerceAtLeast(0) else 0

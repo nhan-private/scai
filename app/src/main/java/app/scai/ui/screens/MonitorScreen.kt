@@ -117,6 +117,7 @@ import app.scai.core.live.Segment
 import app.scai.core.live.ViewTransform
 import app.scai.domain.ControlKind
 import app.scai.domain.LiveViewController
+import app.scai.domain.LiveViewHealth
 import app.scai.domain.LiveViewPhase
 import app.scai.domain.LiveViewStatus
 import app.scai.domain.PhotoSetting
@@ -254,6 +255,8 @@ private fun Monitor(vm: AppViewModel, window: IntSize, immersive: Boolean, onImm
     val hasImage by remember { derivedStateOf { frameState.value?.image != null } }
     val lum by remember { derivedStateOf { ((((frameState.value?.scopes?.meanLuma ?: 60.0) / 255.0) * 20).roundToInt() / 20f) } }
     val stale = fromCamera && live.phase in setOf(LiveViewPhase.STALLED, LiveViewPhase.RECOVERING, LiveViewPhase.FAILED)
+    // A photo that arrives over the same link holds up the picture: one line says so, and there is nothing to start again.
+    val paused = fromCamera && live.phase == LiveViewPhase.PAUSED
     val set: ((MonitorSettings) -> MonitorSettings) -> Unit = { vm.graph.settings.updateMonitor(it) }
 
     ImmersiveSystemBars(immersive)
@@ -263,7 +266,7 @@ private fun Monitor(vm: AppViewModel, window: IntSize, immersive: Boolean, onImm
         Modifier.fillMaxSize().background(Color.Black).onGloballyPositioned { val b = it.boundsInRoot(); hostTop = b.top; hostBottom = b.bottom; hostWidth = b.width },
         luminance = lum,
         backdrop = {
-            LiveViewLayer(vm, frameState, m, source, zoom, pan, afTarget, status.focus, stale,
+            LiveViewLayer(vm, frameState, m, source, zoom, pan, afTarget, status.focus, stale || paused && live.frameAgeMillis > LiveViewHealth.STALL_MS,
                 onTap = { u, v ->
                     // A tap first dismisses an open panel (no accidental AF while adjusting).
                     if (!closePanels() && Capability.TOUCH_AF in caps && fromCamera && hasImage) { afTarget = u to v; vm.touchFocus(u, v) }
@@ -290,6 +293,14 @@ private fun Monitor(vm: AppViewModel, window: IntSize, immersive: Boolean, onImm
                 GlassIconButton(if (immersive) Glyph.FullscreenExit else Glyph.Fullscreen, t(if (immersive) "Leave full screen" else "Full screen"), { onImmersive(!immersive) }, size = 44.dp, onPicture = true)
             }
             if (stale && hasImage) LiveViewBanner(live, Modifier.padding(top = 8.dp), onRetry = { vm.retryLiveView() })
+            // Phase 07 P7-K4: the quick setting chips show the last values read when a read fails.
+            val staleSettings = cameraControls && status.propertiesStale
+            // Short notes, each on its own line under the bar and the banner: none may cover another.
+            if (!locked && (zoom > 1.05f || paused || staleSettings)) Column(Modifier.fillMaxWidth().padding(top = 8.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                if (zoom > 1.05f) StatusPill(t("Enlarged %s times on screen", String.format(Locale.US, "%.1f", zoom)), ScaiColors.Accent, icon = Glyph.ZoomIn, onPicture = true)
+                if (paused) StatusPill(t("The picture pauses while a photo is downloaded"), ScaiColors.Info, icon = Glyph.Download, onPicture = true)
+                if (staleSettings) StatusPill(t("Settings could not be read and may have changed"), ScaiColors.Warn, icon = Glyph.Warning, onPicture = true)
+            }
             val adjust = adjusting?.let { a -> controls.firstOrNull { it.setting == a } }
             val scopesFit = !low || !(toolsOpen || adjust != null)
             if (scopesFit && (m.scopePosition == ScopePosition.TopStart || m.scopePosition == ScopePosition.TopEnd)) Box(Modifier.padding(top = 8.dp)) { ScopesDock(frameState, m, vm) }
@@ -359,20 +370,6 @@ private fun Monitor(vm: AppViewModel, window: IntSize, immersive: Boolean, onImm
         }
         if (!portrait && hasCapture) Column(Modifier.align(Alignment.CenterEnd).padding(end = end), verticalArrangement = Arrangement.spacedBy(18.dp), horizontalAlignment = Alignment.CenterHorizontally) {
             CaptureButtons(vm, caps, capturing, 58, 66)
-        }
-        // Status pills, stacked under the info bar.
-        // Phase 08 option B: on PTP links a photo download holds the link, so live view pauses.
-        val transferSum by vm.transferSummary.collectAsState()
-        val sharedLink = session?.kind == ConnectionKind.USB_PTP_REMOTE || session?.kind == ConnectionKind.WIFI_PTP_IP
-        val downloadPause = fromCamera && sharedLink && transferSum.cameraPhotoDownloading
-        // Phase 07 P7-K4: the quick setting chips show the last values read when a read fails.
-        val staleSettings = cameraControls && status.propertiesStale
-        if (!locked && (zoom > 1.05f || downloadPause || staleSettings)) Column(
-            Modifier.align(Alignment.TopCenter).padding(start = start, end = end, top = top + 54.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp),
-        ) {
-            if (zoom > 1.05f) StatusPill(t("Enlarged %s times on screen", String.format(Locale.US, "%.1f", zoom)), ScaiColors.Accent, icon = Glyph.ZoomIn, onPicture = true)
-            if (downloadPause) StatusPill(t("The picture pauses while a photo is downloaded"), ScaiColors.Info, icon = Glyph.Download, onPicture = true)
-            if (staleSettings) StatusPill(t("Settings could not be read and may have changed"), ScaiColors.Warn, icon = Glyph.Warning, onPicture = true)
         }
         if (locked) {
             // Topmost layer: takes every touch (taps, pinch, capture buttons) until a long press.

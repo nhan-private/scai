@@ -25,6 +25,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import org.junit.After
@@ -58,6 +59,8 @@ class LiveViewPipelineTest {
     private lateinit var pipeline: MonitorPipeline
     private lateinit var controller: LiveViewController
 
+    @Volatile private var photoArriving = false
+
     @Before fun setUp() {
         val ctx = ApplicationProvider.getApplicationContext<Application>()
         scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
@@ -65,7 +68,7 @@ class LiveViewPipelineTest {
         settings.updateMonitor { it.copy(tools = 0, scopes = 0) } // decode-only path
         pipeline = MonitorPipeline(settings) { null }
         val store = CameraStateStore(link, session, scope)
-        controller = LiveViewController(store, pipeline, ExternalVideoSource(ctx), settings, ErrorReporter(), scope)
+        controller = LiveViewController(store, pipeline, ExternalVideoSource(ctx), settings, ErrorReporter(), scope, photoArriving = { photoArriving })
     }
 
     @After fun tearDown() { controller.reset(); scope.cancel() }
@@ -135,6 +138,25 @@ class LiveViewPipelineTest {
         waitFor { controller.status.value.phase == LiveViewPhase.LIVE }
         waitFor(LiveViewHealth.STALL_MS + 3000) { controller.status.value.phase == LiveViewPhase.STALLED }
         assertTrue(controller.status.value.frameAgeMillis >= LiveViewHealth.STALL_MS)
+    }
+
+    @Test fun aPhotoThatArrivesPausesThePictureAndAStallIsNamedOnlyAfterIt() {
+        val bytes = jpeg()
+        connect(TestCameraSession(setOf(Capability.LIVE_VIEW), liveFrames = {
+            flow { while (true) { if (!photoArriving) emit(LiveFrame(bytes, 0, bytes.size, System.nanoTime())); delay(30) } }
+        }))
+        val seen = java.util.concurrent.CopyOnWriteArrayList<LiveViewPhase>()
+        val watch = scope.launch { controller.status.collect { seen += it.phase } }
+        controller.acquire()
+        waitFor { controller.status.value.phase == LiveViewPhase.LIVE }
+        photoArriving = true
+        waitFor { controller.status.value.phase == LiveViewPhase.PAUSED }
+        Thread.sleep(LiveViewHealth.STALL_MS + 1200) // a large photo
+        assertEquals(LiveViewPhase.PAUSED, controller.status.value.phase)
+        photoArriving = false
+        waitFor { controller.status.value.phase == LiveViewPhase.LIVE }
+        assertTrue("$seen", LiveViewPhase.STALLED !in seen)
+        watch.cancel()
     }
 
     @Test fun streamFailuresAreRecovered() {
