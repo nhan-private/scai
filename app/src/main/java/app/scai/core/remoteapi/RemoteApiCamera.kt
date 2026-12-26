@@ -11,6 +11,7 @@ import app.scai.core.camera.FocusState
 import app.scai.core.camera.IncomingFile
 import app.scai.core.camera.LiveFrame
 import app.scai.core.camera.MediaKind
+import app.scai.core.camera.ModeKind
 import app.scai.core.camera.PropId
 import app.scai.core.camera.PropOption
 import app.scai.core.camera.RemoteMediaItem
@@ -64,7 +65,7 @@ class RemoteApiCamera(
     private val scope: CoroutineScope,
 ) : CameraSession {
     override val kind = ConnectionKind.WIFI_REMOTE_API
-    override var identity = CameraIdentity("Sony", discovered?.let { d -> d.modelName.ifBlank { d.friendlyName } } ?: "Sony camera")
+    override var identity = CameraIdentity("Sony", discovered?.camera ?: "Sony camera")
         private set
 
     private val _caps = MutableStateFlow<Set<Capability>>(emptySet())
@@ -227,7 +228,7 @@ class RemoteApiCamera(
             "Failed" -> FocusState.FAILED
             else -> FocusState.IDLE
         }
-        val recording = camStatus == "MovieRecording"
+        val recording = camStatus in ROLLING
         _status.update {
             it.copy(
                 cameraState = camStatus,
@@ -296,10 +297,13 @@ class RemoteApiCamera(
     /** Value meanings for the strings defined in Sony's Camera Remote API reference. */
     private fun remoteTag(type: String, v: String): String? = when (type) {
         "isoSpeedRate" -> if (v == "AUTO") ValueTag.ISO_AUTO else null
+        "shootMode" -> when (v) {
+            "still" -> ModeKind.STILL; "movie" -> ModeKind.MOVIE; "intervalstill" -> ModeKind.TIMELAPSE; "looprec" -> ModeKind.LOOP; else -> null
+        }?.tag
         "exposureMode" -> when (v) {
-            "Program Auto" -> ValueTag.EXPO_P; "Aperture" -> ValueTag.EXPO_A; "Shutter" -> ValueTag.EXPO_S; "Manual" -> ValueTag.EXPO_M
-            "Intelligent Auto", "Superior Auto" -> ValueTag.EXPO_AUTO; else -> null
-        }
+            "Program Auto" -> ModeKind.P; "Aperture" -> ModeKind.A; "Shutter" -> ModeKind.S; "Manual" -> ModeKind.M
+            "Intelligent Auto" -> ModeKind.AUTO; "Superior Auto" -> ModeKind.AUTO_PLUS; else -> null
+        }?.tag
         "focusMode" -> when (v) { "AF-S" -> ValueTag.FOCUS_AFS; "AF-C" -> ValueTag.FOCUS_AFC; "DMF" -> ValueTag.FOCUS_DMF; "MF" -> ValueTag.FOCUS_MF; else -> null }
         "whiteBalance" -> when {
             v == "Auto WB" -> ValueTag.WB_AUTO; v == "Daylight" -> ValueTag.WB_DAYLIGHT; v == "Shade" -> ValueTag.WB_SHADE
@@ -426,19 +430,29 @@ class RemoteApiCamera(
         }
     }
 
+    /** Photos at intervals and loop recording have their own commands; every other mode records a movie. */
+    private fun recording(): Recording {
+        val mode = synchronized(this) { state["shootMode"]?.optString("currentShootMode") }
+        return Recording.entries.firstOrNull { it.shootMode == mode } ?: Recording.MOVIE
+    }
+
     override suspend fun startRecording() = withContext(Dispatchers.IO) {
-        ensureShootMode("movie")
-        client.camera("startMovieRec")
+        val rec = recording()
+        ensureShootMode(rec.shootMode)
+        client.camera(rec.start)
         _status.update { it.copy(recording = true, recordingSinceMillis = System.currentTimeMillis()) }
         _events.tryEmit(SessionEvent.RecordingChanged(true))
         Unit
     }
 
     override suspend fun stopRecording() = withContext(Dispatchers.IO) {
-        client.camera("stopMovieRec")
+        val rec = recording()
+        client.camera(rec.stop)
         _status.update { it.copy(recording = false, recordingSinceMillis = null) }
         _events.tryEmit(SessionEvent.RecordingChanged(false))
-        if ("setCameraFunction" in apis) {
+        if (rec == Recording.INTERVAL) {
+            _events.tryEmit(SessionEvent.Message("The photos are on the memory card. Open Library to copy them."))
+        } else if ("setCameraFunction" in apis) {
             scope.launch(Dispatchers.IO) { runCatching { importLatestMovie() }.onFailure {
                 _events.tryEmit(SessionEvent.Message("The movie is on the memory card. SCAI could not copy it over Wi-Fi."))
             } }
@@ -615,5 +629,16 @@ class RemoteApiCamera(
         eventJob?.cancel()
         withContext(Dispatchers.IO) { runCatching { if ("stopRecMode" in apis) client.camera("stopRecMode", timeoutMs = 3000) } }
         ScaiLog.i("RemoteApiCamera", "closed")
+    }
+
+    private enum class Recording(val shootMode: String, val start: String, val stop: String) {
+        MOVIE("movie", "startMovieRec", "stopMovieRec"),
+        INTERVAL("intervalstill", "startIntervalStillRec", "stopIntervalStillRec"),
+        LOOP("looprec", "startLoopRec", "stopLoopRec"),
+    }
+
+    private companion object {
+        /** Camera states in which one of [Recording] runs. */
+        val ROLLING = setOf("MovieRecording", "IntervalRecording", "LoopRecording")
     }
 }

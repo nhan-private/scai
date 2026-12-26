@@ -44,10 +44,10 @@ class SonyValueTablesTest {
         assertEquals("Sweep Panorama", fmt(SonyCode.ExposureProgram, 0x8041))   // was wrongly "S&Q P"
         assertEquals("Movie M", fmt(SonyCode.ExposureProgram, 0x8053))
         assertEquals("S&Q A", fmt(SonyCode.ExposureProgram, 0x8085))
-        assertNull(tag(SonyCode.ExposureProgram, 0x8015))
+        assertEquals("expo.scene.macro", tag(SonyCode.ExposureProgram, 0x8015))
         assertEquals(ValueTag.EXPO_MOVIE_M, tag(SonyCode.ExposureProgram, 0x8053))
         assertEquals(ValueTag.EXPO_SQ_A, tag(SonyCode.ExposureProgram, 0x8085))
-        assertEquals(ValueTag.EXPO_HFR, tag(SonyCode.ExposureProgram, 0x8081))
+        assertEquals("expo.hfr.A", tag(SonyCode.ExposureProgram, 0x8081))
     }
 
     @Test fun exposureModesThirtyTwoBit() {

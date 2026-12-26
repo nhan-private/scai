@@ -79,6 +79,7 @@ import app.scai.core.ble.BleState
 import app.scai.core.camera.Capability
 import app.scai.core.camera.ConnectionKind
 import app.scai.core.camera.MediaKind
+import app.scai.core.camera.ModeKind
 import app.scai.core.camera.PropId
 import app.scai.core.camera.SessionEvent
 import app.scai.core.camera.ValueTag
@@ -102,6 +103,7 @@ import app.scai.ui.components.GlassDialog
 import app.scai.ui.components.GlassIconButton
 import app.scai.ui.components.GlassSegmented
 import app.scai.ui.components.LiquidProgress
+import app.scai.ui.components.ModeStrip
 import app.scai.ui.components.OptionPicker
 import app.scai.ui.components.PAGE_GAP
 import app.scai.ui.components.PAGE_MARGIN
@@ -216,9 +218,15 @@ private fun CaptureCard(vm: AppViewModel, video: Boolean, setVideo: (Boolean) ->
     val remote = vm.graph.connection.ble
     val bleOnly = link !is LinkState.Connected && ble.state == BleState.READY
     var picker by remember { mutableStateOf<PropId?>(null) }
+    // Cameras without a mode dial choose their mode here. For the others the choice follows the dial, and can still be changed.
+    val dial = vm.modeDial.collectAsState().value?.takeIf { it.changeable && link is LinkState.Connected }
+    val modePending by vm.modePending.collectAsState()
+    val rolls = ModeKind.current(props)?.rolls
+    LaunchedEffect(rolls) { if (rolls != null && !rec.recording) setVideo(rolls) }
 
     GlassCard(padding = PaddingValues(16.dp), gap = 14.dp) {
-        GlassSegmented(listOf(t("Photo"), t("Video")), if (video) 1 else 0, { setVideo(it == 1) }, Modifier.widthIn(max = 250.dp).align(Alignment.CenterHorizontally))
+        if (dial != null) ModeStrip(dial, modePending, vm::chooseMode, vm::chooseMode, Modifier.align(Alignment.CenterHorizontally))
+        else GlassSegmented(listOf(t("Photo"), t("Video")), if (video) 1 else 0, { setVideo(it == 1) }, Modifier.widthIn(max = 250.dp).align(Alignment.CenterHorizontally))
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             val last = items.firstOrNull { it.state == TransferState.SAVED }
             Box(Modifier.weight(1f), contentAlignment = Alignment.Center) { LastCaptureThumb(vm, last?.destUri, last?.kind, onOpenLibrary) }
@@ -354,12 +362,12 @@ internal fun ShutterButton(video: Boolean, recording: Boolean, busy: Boolean, en
 }
 
 @Composable
-private fun LastCaptureThumb(vm: AppViewModel, uri: String?, kind: MediaKind?, onOpen: () -> Unit) {
+internal fun LastCaptureThumb(vm: AppViewModel, uri: String?, kind: MediaKind?, onOpen: () -> Unit, size: Dp = 56.dp) {
     var bmp by remember(uri) { mutableStateOf<Bitmap?>(null) }
     // Same thumbnails as the library: a RAW file shows its embedded preview.
     LaunchedEffect(uri) { bmp = uri?.let { u -> vm.thumbnail(Uri.parse(u), kind) } }
     val name = if (uri != null) t("Last photo. Open the library.") else t("Open the library")
-    PressableBox(onOpen, Modifier.size(56.dp).semantics { contentDescription = name }, radius = 16.dp) {
+    PressableBox(onOpen, Modifier.size(size).semantics { contentDescription = name }, radius = 16.dp) {
         AnimatedContent(bmp, Modifier.fillMaxSize().well(16.dp), transitionSpec = { (scaleIn(Motion.plain(), .7f) + fadeIn(Motion.fade())) togetherWith fadeOut(Motion.fade()) }, contentAlignment = Alignment.Center, label = "thumb") { b ->
             Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                 if (b != null) Image(b.asImageBitmap(), null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop) else ScaiIcon(Glyph.Library, null, tint = ScaiColors.TextSecondary)

@@ -23,12 +23,12 @@ class TranslationCoverageTest {
 
     /** Same in both languages: names, and words printed on the camera. */
     private val same = Regex("Wi-Fi|Remote Shooting|Remote API|PC Remote|Wi-Fi Remote API|Wi-Fi PC Remote|Bluetooth LE|IP 7|SCAI 7|REC 7+|ISO AUTO|" +
-        "Rec\\.?709|Hlg|HLG → Rec\\.709|Tiếng Việt|English|Bracket C|Sony|Lv7|Movie 7")
+        "Interval REC|Rec\\.?709|Hlg|HLG → Rec\\.709|Tiếng Việt|English|Bracket C|Sony|Lv7|Movie 7")
 
     /** Never shown to people: log, report, file formats, internal names. */
     private val technical = Regex("LUT 7 at .*|SCAI 7 \\(7\\) on .*|SCAI crash report|Unknown start-up error|Controls|LiveView|MonitorPipeline|TransferManager|" +
         "SonyBleRemote|SonyPtpCamera|Connection|MissingPermission|SCAI private|API < 33|Hardware test 7.*|USB / Wi-Fi|MtpNullService|Content-Type|" +
-        "No PTP interface|No space left|Not enough free space on this phone|Saving over 7 is off|Focused|MovieRecording|StillCapturing|SavingPicture|This connection cannot transfer files from the card|" +
+        "No PTP interface|No space left|(Interval|Loop)Recording|Not enough free space on this phone|Saving over 7 is off|Focused|MovieRecording|StillCapturing|SavingPicture|This connection cannot transfer files from the card|" +
         "Sony documentation.*|DeviceInfo lists .*|MTP DeviceInfo .*|The camera answered getAvailableApiList without an API list|Remote API live view|Contents Transfer")
     private val technicalFiles = Regex("core/(ptp|log|net|diag)/.*|core/live/LiveViewMetrics.kt|core/camera/(CameraProfile|MediaSupport|ControlSupport).kt|core/sony/(SonyProps|SonyCapabilityDetector).kt|" +
         "core/compat/(CameraDatabase|CompatibilityEvidence|EvidenceImporter|EvidenceClassifier|EvidenceLevel|AdapterDescriptor).kt|core/media/(DecoderSupport|ArwDecoder).kt|" +

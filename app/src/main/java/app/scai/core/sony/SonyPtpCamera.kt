@@ -12,11 +12,13 @@ import app.scai.core.camera.IncomingFile
 import app.scai.core.camera.LiveFrame
 import app.scai.core.camera.MagnifierAction
 import app.scai.core.camera.MediaKind
+import app.scai.core.camera.ModeKind
 import app.scai.core.camera.MovieStateTracker
 import app.scai.core.camera.PropId
 import app.scai.core.camera.SessionEvent
 import app.scai.core.camera.TransferOrigin
 import app.scai.core.camera.UnsupportedByCameraException
+import app.scai.core.compat.ShootingModes
 import app.scai.core.error.ErrorMapper
 import app.scai.core.live.FrameBufferPool
 import app.scai.core.live.FrameFingerprint
@@ -124,6 +126,8 @@ class SonyPtpCamera(
     private var tableRequests = 0L
     private var tableInUse = 0L
     private val propList = SonyPropList()
+    /** The modes that can be chosen from here on a body without a mode dial; stored settings (MR) are on no camera's list. */
+    private var bodyModes = emptyList<String>()
     /** The table the published settings were made from. */
     private var published: Map<Int, PtpPropDesc>? = null
     private var movieTracker = MovieStateTracker()
@@ -158,6 +162,7 @@ class SonyPtpCamera(
         val info = session.open()
         identity = CameraIdentity(info.manufacturer.ifBlank { "Sony" }, info.model, info.deviceVersion, info.serialNumber)
         movieTracker = MovieStateTracker(cameraKey = "${info.model}#${info.serialNumber}")
+        bodyModes = ShootingModes.of(info.model)?.tags.orEmpty().filter { ModeKind.of(it) != ModeKind.RECALL }
         if (!info.supports(PtpOp.SonySdioConnect)) {
             throw UnsupportedByCameraException("The camera is not in PC Remote mode.")
         }
@@ -351,7 +356,7 @@ class SonyPtpCamera(
     @Synchronized private fun publishList() {
         val table = descs
         if (table === published) return
-        _properties.value = propList.build(table, level)
+        _properties.value = propList.build(table, level, bodyModes)
         published = table
     }
 
@@ -679,7 +684,9 @@ class SonyPtpCamera(
             // Long exposures can take a while; wait for the first object then drain everything.
             // Without focus the camera may have taken none (its focus priority decides), so the answer comes sooner.
             val timer = plan.kind == DrivePlan.Kind.SELF_TIMER || plan.kind == DrivePlan.Kind.SELF_TIMER_MULTI
-            val waitMs = if (focused || timer) CAPTURE_TIMEOUT_MS else minOf(CAPTURE_TIMEOUT_MS, 2 * (exposureMs() ?: 0L) + NO_FOCUS_WAIT_MS)
+            // Most cameras take no photo in a video mode, and some start recording with the shutter (REC w/ Shutter).
+            val video = ModeKind.current(_properties.value)?.rolls == true
+            val waitMs = if (video) VIDEO_MODE_WAIT_MS else if (focused || timer) CAPTURE_TIMEOUT_MS else minOf(CAPTURE_TIMEOUT_MS, 2 * (exposureMs() ?: 0L) + NO_FOCUS_WAIT_MS)
             val first = withTimeoutOrNull(waitMs) {
                 while (isActive) {
                     if (pendingObjects() > 0) return@withTimeoutOrNull true
@@ -687,8 +694,9 @@ class SonyPtpCamera(
                 }
                 false
             } ?: false
-            if (!first) {
-                _events.tryEmit(SessionEvent.Message(if (focused) "No photo arrived from the camera. In Settings, check where the camera saves files, then check the memory card."
+            if (!first && !(video && _status.value.recording)) {
+                _events.tryEmit(SessionEvent.Message(if (video) "The camera took no photo in this video mode. Choose a photo mode first."
+                    else if (focused) "No photo arrived from the camera. In Settings, check where the camera saves files, then check the memory card."
                     else "The camera could not focus and sent no photo. Choose another focus point, or set the focus mode to MF."))
             }
             // Multi-frame drive modes (multi self-timer, WB/DRO bracket) deliver several images.
@@ -1193,6 +1201,8 @@ class SonyPtpCamera(
         private const val FOCUS_HOLD_SHORT_MS = 1_000L
         private const val FOCUS_FAILED_AFTER_MS = 250L
         private const val NO_FOCUS_WAIT_MS = 5_000L
+        /** In a video mode a photo is either there soon or not at all. */
+        private const val VIDEO_MODE_WAIT_MS = 8_000L
         private const val MANUAL_FOCUS = 1L
         private const val NO_FOCUS = 3L
         private const val BRACKET_HOLD_MAX_MS = 90_000L

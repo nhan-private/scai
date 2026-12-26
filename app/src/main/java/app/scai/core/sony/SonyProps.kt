@@ -1,5 +1,6 @@
 package app.scai.core.sony
 
+import app.scai.core.camera.ModeKind
 import app.scai.core.camera.PropGroup
 import app.scai.core.camera.PropId
 import app.scai.core.camera.PropOption
@@ -363,26 +364,48 @@ object SonyFormat {
         0x8004L to "Spot (standard)", 0x8005L to "Spot (large)", 0x8006L to "Highlight",
         0x0001L to "Average", 0x0002L to "Center-weighted", 0x0003L to "Multi-spot", 0x0004L to "Center spot",
     )
-    /** 16-bit exposure program values; 32-bit bodies use (group << 16) | these low 16 bits. */
-    private val programs = mapOf(
-        0x0001L to "M", 0x0002L to "P", 0x0003L to "A", 0x0004L to "S",
-        0x0005L to "Creative", 0x0006L to "Action", 0x0007L to "Portrait",
-        0x8000L to "Intelligent Auto", 0x8001L to "Superior Auto", 0x8008L to "P (A)", 0x8009L to "P (S)",
-        0x8011L to "Sports Action", 0x8012L to "Sunset", 0x8013L to "Night Scene", 0x8014L to "Landscape",
-        0x8015L to "Macro", 0x8016L to "Hand-held Twilight", 0x8017L to "Night Portrait", 0x8018L to "Anti Motion Blur",
-        0x8019L to "Pet", 0x801AL to "Gourmet", 0x801BL to "Fireworks", 0x801CL to "High Sensitivity",
-        0x8020L to "Memory Recall", 0x8030L to "Continuous Priority AE", 0x8031L to "Tele-zoom Cont. Priority AE",
-        0x8032L to "Tele-zoom Cont. Priority AE 10", 0x8033L to "Continuous Priority AE 12",
-        0x8040L to "3D Sweep Panorama", 0x8041L to "Sweep Panorama",
-        0x8050L to "Movie P", 0x8051L to "Movie A", 0x8052L to "Movie S", 0x8053L to "Movie M", 0x8054L to "Movie Scene",
-        0x8059L to "S&Q P", 0x805AL to "S&Q A", 0x805BL to "S&Q S", 0x805CL to "S&Q M", 0x805DL to "S&Q Scene",
-        0x8060L to "Intelligent Auto (flash off)", 0x8070L to "Picture Effect",
-        0x8080L to "HFR P", 0x8081L to "HFR A", 0x8082L to "HFR S", 0x8083L to "HFR M",
-        0x8084L to "S&Q P", 0x8085L to "S&Q A", 0x8086L to "S&Q S", 0x8087L to "S&Q M",
-        0x8088L to "Movie", 0x8089L to "Still", 0x808AL to "F (Movie or S&Q)", 0x8090L to "Movie F mode", 0x8091L to "S&Q F mode",
-        0x8092L to "Interval REC F mode", 0x8093L to "Interval REC P", 0x8094L to "Interval REC A",
-        0x8095L to "Interval REC S", 0x8096L to "Interval REC M", 0x8097L to "Interval REC Auto",
-    )
+    private class Program(val name: String, val tag: String?)
+
+    /**
+     * The shooting modes (0x500E), by their 16-bit value; 3.00 sends (group << 16) | these 16 bits. libgphoto2 calls 0x8054
+     * "Movie Scene", but next to P, A, S and M the guides of ZV-E10, ZV-1 and RX0 know only "Auto" for movies; the same goes
+     * for S&Q and 0x805D.
+     */
+    private val programs: Map<Long, Program> = buildMap {
+        fun mode(value: Int, name: String, kind: ModeKind? = null, detail: String? = null) =
+            put(value.toLong(), Program(name, kind?.let { if (detail == null) it.tag else it.tag(detail) }))
+        fun letters(first: Int, name: String, kind: ModeKind) = "PASM".forEachIndexed { i, c -> mode(first + i, "$name $c", kind, "$c") }
+        fun scene(value: Int, name: String, id: String) = mode(value, name, ModeKind.SCENE, id)
+        mode(0x0001, "M", ModeKind.M); mode(0x0002, "P", ModeKind.P); mode(0x0003, "A", ModeKind.A); mode(0x0004, "S", ModeKind.S)
+        mode(0x0005, "Creative"); mode(0x0006, "Action"); scene(0x0007, "Portrait", "portrait")
+        mode(0x8000, "Intelligent Auto", ModeKind.AUTO); mode(0x8001, "Superior Auto", ModeKind.AUTO_PLUS)
+        mode(0x8008, "P (A)"); mode(0x8009, "P (S)")
+        scene(0x8011, "Sports Action", "sports"); scene(0x8012, "Sunset", "sunset"); scene(0x8013, "Night Scene", "night")
+        scene(0x8014, "Landscape", "landscape"); scene(0x8015, "Macro", "macro"); scene(0x8016, "Hand-held Twilight", "twilight")
+        scene(0x8017, "Night Portrait", "nightportrait"); scene(0x8018, "Anti Motion Blur", "antiblur"); scene(0x8019, "Pet", "pet")
+        scene(0x801A, "Gourmet", "gourmet"); scene(0x801B, "Fireworks", "fireworks"); scene(0x801C, "High Sensitivity", "highiso")
+        mode(0x8020, "Memory Recall", ModeKind.RECALL)
+        mode(0x8030, "Continuous Priority AE"); mode(0x8031, "Tele-zoom Cont. Priority AE")
+        mode(0x8032, "Tele-zoom Cont. Priority AE 10"); mode(0x8033, "Continuous Priority AE 12")
+        mode(0x8040, "3D Sweep Panorama", ModeKind.PANORAMA, "3d"); mode(0x8041, "Sweep Panorama", ModeKind.PANORAMA)
+        letters(0x8050, "Movie", ModeKind.MOVIE); mode(0x8054, "Movie Auto", ModeKind.MOVIE, "auto")
+        letters(0x8059, "S&Q", ModeKind.SQ); mode(0x805D, "S&Q Auto", ModeKind.SQ, "auto")
+        mode(0x8060, "Intelligent Auto (flash off)", ModeKind.AUTO, "noflash"); mode(0x8070, "Picture Effect")
+        letters(0x8080, "HFR", ModeKind.HFR); letters(0x8084, "S&Q", ModeKind.SQ)
+        mode(0x8088, "Movie", ModeKind.MOVIE); mode(0x8089, "Still", ModeKind.STILL); mode(0x808A, "F (Movie or S&Q)", ModeKind.FLEXIBLE)
+        mode(0x8090, "Movie F mode", ModeKind.MOVIE, "F"); mode(0x8091, "S&Q F mode", ModeKind.SQ, "F")
+        mode(0x8092, "Interval REC F mode", ModeKind.INTERVAL, "F"); letters(0x8093, "Interval REC", ModeKind.INTERVAL)
+        mode(0x8097, "Interval REC Auto", ModeKind.INTERVAL, "auto")
+    }
+
+    /**
+     * The modes in [tags] as values for a camera that takes a new mode but does not say which (0x500E with 16 bits and an empty
+     * list: every body from 2020 on while it is spoken to in 2.00).
+     */
+    fun modeOptions(tags: List<String>): List<PropOption> = tags.mapNotNull { tag ->
+        programs.entries.firstOrNull { it.value.tag == tag }?.let { PropOption(key(PtpValue.Num(it.key, PtpType.UINT16)), it.value.name, tag) }
+    }
+
     /** By [SonyDrive.code]. */
     private val drive: Map<Long, String> = mapOf(
         0x0001L to "Single", 0x0002L to "Continuous", 0x0003L to "Timelapse",
@@ -491,7 +514,7 @@ object SonyFormat {
             SonyCode.ColorTemp -> if (raw == 0L) "—" else "${raw}K"
             SonyCode.FocusMode -> focusModes[raw] ?: hex(raw)
             SonyCode.MeteringMode -> metering[raw] ?: hex(raw)
-            SonyCode.ExposureProgram -> programs[raw and 0xFFFF] ?: hex(raw)
+            SonyCode.ExposureProgram -> programs[raw and 0xFFFF]?.name ?: hex(raw)
             SonyCode.DriveMode -> drive[SonyDrive.code(raw)] ?: hex(raw)
             SonyCode.CompressionSetting -> quality[raw] ?: hex(raw)
             SonyCode.ImageSize -> imageSize[raw] ?: hex(raw)
@@ -542,17 +565,7 @@ object SonyFormat {
         val raw = v.raw
         return when (code) {
             SonyCode.Iso, SonyCode.Iso2 -> if ((raw and 0x00FFFFFF) == 0x00FFFFFFL) ValueTag.ISO_AUTO else null
-            SonyCode.ExposureProgram -> when (raw and 0xFFFF) { // 32-bit bodies: low 16 bits
-                0x0001L -> ValueTag.EXPO_M; 0x0002L -> ValueTag.EXPO_P; 0x0003L -> ValueTag.EXPO_A; 0x0004L -> ValueTag.EXPO_S
-                0x8000L, 0x8001L -> ValueTag.EXPO_AUTO
-                0x8050L -> ValueTag.EXPO_MOVIE_P; 0x8051L -> ValueTag.EXPO_MOVIE_A; 0x8052L -> ValueTag.EXPO_MOVIE_S; 0x8053L -> ValueTag.EXPO_MOVIE_M
-                0x8054L, 0x8088L, 0x8090L -> ValueTag.EXPO_MOVIE_OTHER
-                0x8059L, 0x8084L -> ValueTag.EXPO_SQ_P; 0x805AL, 0x8085L -> ValueTag.EXPO_SQ_A
-                0x805BL, 0x8086L -> ValueTag.EXPO_SQ_S; 0x805CL, 0x8087L -> ValueTag.EXPO_SQ_M
-                0x805DL, 0x8091L, 0x808AL -> ValueTag.EXPO_SQ_OTHER
-                in 0x8080L..0x8083L -> ValueTag.EXPO_HFR
-                else -> null
-            }
+            SonyCode.ExposureProgram -> programs[raw and 0xFFFF]?.tag
             SonyCode.FocusMode -> when (raw) {
                 0x0001L -> ValueTag.FOCUS_MF; 0x0002L -> ValueTag.FOCUS_AFS; 0x8004L -> ValueTag.FOCUS_AFC
                 0x8005L -> ValueTag.FOCUS_AFA; 0x8006L -> ValueTag.FOCUS_DMF; else -> null

@@ -66,6 +66,7 @@ class AppGraph(val context: Context) {
     val video = VideoController(camera, errors, scope)
     val shooting = ShootingController(camera, settings, errors, scope, video)
     val controls = CameraControlsController(camera, errors, scope)
+    val modes = app.scai.domain.ShootingModeController(camera, controls, errors, scope)
     val mediaControl = MediaController(camera, transfers, media, errors, scope)
     val monitoring = MonitoringController(settings, luts, videoSource, audio, errors, scope)
     val presets = app.scai.domain.PresetController(camera, controls, app.scai.domain.PresetStore(File(context.filesDir, "presets.json")), errors, scope)

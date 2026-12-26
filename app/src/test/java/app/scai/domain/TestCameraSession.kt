@@ -32,9 +32,10 @@ class TestCameraSession(
     var setLatencyMs: (String) -> Long = { 30 },
     /** Live view stream returned by [liveView] (a new flow per call). */
     var liveFrames: () -> Flow<LiveFrame> = { emptyFlow() },
+    model: String = "TEST",
 ) : CameraSession {
     override val kind = ConnectionKind.USB_PTP_REMOTE
-    override val identity = CameraIdentity("Sony", "TEST", serial = "T1")
+    override val identity = CameraIdentity("Sony", model, serial = "T1")
     override val capabilities = MutableStateFlow(caps)
     override val status = MutableStateFlow(CameraStatus())
     override val properties = MutableStateFlow(props)
@@ -48,9 +49,12 @@ class TestCameraSession(
         calls += "set $code=$key"
         if (applySets) {
             delay(setLatencyMs(key)) // the camera reports the change on its next property poll
-            properties.update { list -> list.map { if (it.code == code) it.copy(currentKey = key, valueLabel = it.options.first { o -> o.key == key }.label) else it } }
+            properties.update { list -> list.map { if (it.code == code) it.copy(currentKey = key, valueLabel = it.options.first { o -> o.key == key }.label, currentTag = it.options.first { o -> o.key == key }.tag) else it } }
+            onSet?.invoke(id, key)
         }
     }
+    /** What else changes in the camera when a setting takes a value. */
+    var onSet: ((PropId, String) -> Unit)? = null
     /** When true, a relative step changes the (numeric) value by [delta]; when false the camera ignores steps. */
     var stepsApply: Boolean = false
     override suspend fun stepProperty(id: PropId, code: String, delta: Int) {

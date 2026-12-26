@@ -10,6 +10,9 @@ import app.scai.core.camera.CameraStatus
 import app.scai.core.camera.Capability
 import app.scai.core.camera.FocusFrame
 import app.scai.core.camera.LiveFrame
+import app.scai.core.camera.ModeKind
+import app.scai.core.camera.PropId
+import app.scai.core.compat.ShootingModes
 import app.scai.core.ptp.PtpPropDesc
 import app.scai.core.ptp.PtpType
 import app.scai.core.ptp.PtpValue
@@ -70,13 +73,20 @@ object ScriptedCamera {
         Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888).apply { eraseColor(-1) }.compress(Bitmap.CompressFormat.JPEG, 90, out)
     }.toByteArray()
 
-    fun session(jpeg: ByteArray = sceneJpeg(), focus: () -> List<FocusFrame> = { emptyList() }): TestCameraSession {
+    /** A camera without a mode dial, in the mode with [tag]; it lists the modes of its help guide. */
+    fun withoutDial(model: String, tag: String, more: List<CameraProp> = emptyList()): TestCameraSession {
+        val options = SonyFormat.modeOptions(ShootingModes.of(model)!!.tags.filter { ModeKind.of(it) != ModeKind.RECALL }); val now = options.first { it.tag == tag }
+        val mode = CameraProp(PropId.EXPOSURE_MODE, "0x500E", "Exposure mode", now.label, now.key, options, true, true, currentTag = tag)
+        return session(model = model).apply { properties.value = listOf(mode) + props().filter { it.id != PropId.EXPOSURE_MODE } + more }
+    }
+
+    fun session(jpeg: ByteArray = sceneJpeg(), model: String = "TEST", focus: () -> List<FocusFrame> = { emptyList() }): TestCameraSession {
         return TestCameraSession(
             setOf(Capability.LIVE_VIEW, Capability.STILL_CAPTURE, Capability.MOVIE_RECORD, Capability.PROPERTY_CONTROL,
                 Capability.TOUCH_AF, Capability.HALF_PRESS, Capability.CONTINUOUS_SHOOTING, Capability.BATTERY_INFO,
                 Capability.STORAGE_INFO, Capability.DIRECT_TRANSFER_ORIGINAL),
             props(),
-            liveFrames = { flow { while (true) { emit(LiveFrame(jpeg, 0, jpeg.size, System.nanoTime(), focus())); delay(66) } } },
+            liveFrames = { flow { while (true) { emit(LiveFrame(jpeg, 0, jpeg.size, System.nanoTime(), focus())); delay(66) } } }, model = model,
         ).apply { status.value = CameraStatus(batteryPercent = 82, remainingShots = 1450, remainingRecordSeconds = 7260) }
     }
 }

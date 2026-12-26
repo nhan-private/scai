@@ -18,6 +18,7 @@ enum class Family(val label: String) {
     ALPHA_FF("Alpha full-frame"), ALPHA_APSC("Alpha APS-C"), ALPHA_A_MOUNT("Alpha A-mount (SLT/DSLR)"),
     NEX("NEX (early E-mount)"), CINEMA("Cinema Line"), ZV("ZV vlog"), RX("Cyber-shot RX"),
     CYBERSHOT("Cyber-shot compact"), LENS_STYLE("Lens-style (QX)"), ACTION("Action Cam"), HANDYCAM("Handycam"),
+    INDUSTRIAL("Industrial camera"),
 }
 
 enum class Generation(val label: String, val description: String) {
@@ -79,6 +80,8 @@ object CameraDatabase {
 
     val models: List<CameraModel> = listOf(
         // ---------------- Creators' App era
+        m("ILCE-7RM6", "α7R VI", Family.ALPHA_FF, 2026, Generation.CREATORS, U, M, S, P, B, H, notes = listOf("This model has two USB ports. In its menu, set the USB connection mode for the port you use."),
+            helpGuide = "https://helpguide.sony.net/ilc/2620/v1/en/"),
         m("ILCE-1M2", "α1 II", Family.ALPHA_FF, 2024, Generation.CREATORS, U, M, S, P, B, H),
         m("ILCE-1", "α1", Family.ALPHA_FF, 2021, Generation.CREATORS, U, M, S, P, B, H, fw = listOf("USB Streaming: 2.00")),
         m("ILCE-9M3", "α9 III", Family.ALPHA_FF, 2023, Generation.CREATORS, U, M, S, P, B, H),
@@ -91,7 +94,10 @@ object CameraDatabase {
         m("ILCE-7CR", "α7CR", Family.ALPHA_FF, 2023, Generation.CREATORS, U, M, S, P, B, H),
         m("ILCE-7C", "α7C", Family.ALPHA_FF, 2020, Generation.PC_REMOTE, U, M, W, B, H, notes = listOf("This model has no USB Streaming, so it cannot send video to a phone.")),
         m("ILCE-6700", "α6700", Family.ALPHA_APSC, 2023, Generation.CREATORS, U, M, S, P, B, H),
+        m("ILME-FX5", "FX5", Family.CINEMA, 2026, Generation.CREATORS, U, M, S, H, notes = listOf("On this model set [USB Cnct Mode] to [USB Remote]. Sony does not list it for remote control by other apps yet, so SCAI may not work with it."),
+            helpGuide = "https://helpguide.sony.net/ilc/2630/v1/en/"),
         m("ILME-FX2", "FX2", Family.CINEMA, 2025, Generation.CREATORS, U, M, S, P, B, H),
+        m("ILME-FX3A", "FX3A", Family.CINEMA, 2025, Generation.CREATORS, U, M, P, B, H, helpGuide = "https://helpguide.sony.net/ilc/2510/v1/en/"),
         m("ILME-FX3", "FX3", Family.CINEMA, 2021, Generation.CREATORS, U, M, S, P, B, H, fw = listOf("USB Streaming: 2.00")),
         m("ILME-FX30", "FX30", Family.CINEMA, 2022, Generation.CREATORS, U, M, S, P, B, H, notes = listOf("In MTP mode only card slot 1 can be read.", "USB Streaming turns off the camera's network functions and Picture Profile.")),
         m("ILME-FX6V", "FX6", Family.CINEMA, 2020, Generation.CREATORS, M, H, notes = listOf("This model is controlled over a network with Sony's own tools, which SCAI cannot use."), fw = emptyList()),
@@ -100,9 +106,12 @@ object CameraDatabase {
         m("ZV-E10M2", "ZV-E10 II", Family.ZV, 2024, Generation.CREATORS, U, M, S, P, B, H),
         m("ZV-E10", "ZV-E10", Family.ZV, 2021, Generation.PC_REMOTE, U, M, S, W, B, H),
         m("ZV-1M2", "ZV-1 II", Family.ZV, 2023, Generation.CREATORS, U, M, S, P, B, H),
-        m("ZV-1F", "ZV-1F", Family.ZV, 2022, Generation.CREATORS, M, S, P, B, H, notes = listOf("Sony lists no PC Remote over USB for this model. Use USB Streaming to see its picture.")),
+        m("ZV-1F", "ZV-1F", Family.ZV, 2022, Generation.CREATORS, U, M, S, P, B, H, helpGuide = "https://helpguide.sony.net/dc/2210/v1/en/"),
+        m("ZV-1A", "ZV-1A", Family.ZV, 2024, Generation.PC_REMOTE, U, M, S, B, H, helpGuide = "https://helpguide.sony.net/dc/2410/v1/en/"),
         m("ZV-1", "ZV-1", Family.ZV, 2020, Generation.PC_REMOTE, U, M, S, W, B, H, fw = listOf("USB Streaming: 2.00")),
         m("DSC-RX1RM3", "RX1R III", Family.RX, 2025, Generation.CREATORS, U, M, S, P, B, H),
+        m("DSC-RX10M5", "RX10 V", Family.RX, 2026, Generation.CREATORS, U, M, S, P, B, H, helpGuide = "https://helpguide.sony.net/dsc/2610/v1/en/"),
+        m("ILX-LR1", "ILX-LR1", Family.INDUSTRIAL, 2023, Generation.CREATORS, U, M, S, P, B, H, helpGuide = "https://helpguide.sony.net/ilc/2390/v1/en/"),
         // ---------------- PC Remote era
         m("ILCE-9M2", "α9 II", Family.ALPHA_FF, 2019, Generation.PC_REMOTE, U, M, W, B, H),
         m("ILCE-9", "α9", Family.ALPHA_FF, 2017, Generation.PC_REMOTE, U, M, W, B, H, fw = listOf("Bluetooth remote: 5.00")),
@@ -124,8 +133,8 @@ object CameraDatabase {
         m("ILCE-6500", "α6500", Family.ALPHA_APSC, 2016, Generation.REMOTE_API, U, M, W, H),
         m("ILCE-6300", "α6300", Family.ALPHA_APSC, 2016, Generation.REMOTE_API, U, M, W, H),
         m("ILCE-6000", "α6000", Family.ALPHA_APSC, 2014, Generation.REMOTE_API, U, M, W, H, notes = listOf("To shoot over Wi-Fi, the camera needs its Smart Remote Control app, in the latest version.")),
-        m("ILCE-5100", "α5100", Family.ALPHA_APSC, 2014, Generation.REMOTE_API, M, W, H),
-        m("ILCE-5000", "α5000", Family.ALPHA_APSC, 2014, Generation.REMOTE_API, M, W, H),
+        m("ILCE-5100", "α5100", Family.ALPHA_APSC, 2014, Generation.REMOTE_API, U, M, W, H),
+        m("ILCE-5000", "α5000", Family.ALPHA_APSC, 2014, Generation.REMOTE_API, U, M, W, H),
         m("ILCE-7SM2", "α7S II", Family.ALPHA_FF, 2015, Generation.REMOTE_API, U, M, W, H),
         m("ILCE-7RM2", "α7R II", Family.ALPHA_FF, 2015, Generation.REMOTE_API, U, M, W, H),
         m("ILCE-7M2", "α7 II", Family.ALPHA_FF, 2014, Generation.REMOTE_API, U, M, W, H),
@@ -168,10 +177,14 @@ object CameraDatabase {
         m("DSLR-A850", "DSLR-A850", Family.ALPHA_A_MOUNT, 2009, Generation.LEGACY, M, H),
     )
 
+    /** The same camera under a second code: one help guide covers both, or the last letter only names the market. */
+    private val sameCamera = mapOf("ILME-FX2B" to "ILME-FX2", "ILME-FX5B" to "ILME-FX5", "DSC-QX30U" to "DSC-QX30")
+
     /** Model codes reported over USB/PTP may be the marketing name; normalise both. */
     fun find(model: String): CameraModel? {
-        val n = model.trim().uppercase().replace("Α", "A").replace("α", "A")
-        if (n.isEmpty()) return null
+        val said = model.trim().uppercase().replace("Α", "A").replace("α", "A")
+        if (said.isEmpty()) return null
+        val n = sameCamera[said] ?: said
         return models.firstOrNull { it.code.equals(n, true) }
             ?: models.filter { prefixMatches(n, it.code) }.maxByOrNull { it.code.length }
             ?: models.firstOrNull { it.name.uppercase().replace("Α", "A").replace(" ", "") == n.replace(" ", "") }

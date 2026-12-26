@@ -17,7 +17,8 @@ internal class SonyPropList {
     private class Built(val desc: PtpPropDesc, val prop: CameraProp)
     private var built: Map<Int, Built> = emptyMap()
 
-    fun build(table: Map<Int, PtpPropDesc>, level: Int): List<CameraProp> {
+    /** [modes]: the shooting modes of a camera without a mode dial ([app.scai.core.compat.BodyModes.tags]). */
+    fun build(table: Map<Int, PtpPropDesc>, level: Int, modes: List<String> = emptyList()): List<CameraProp> {
         val hidden = SonyDirect.replaced(table, level)
         val next = LinkedHashMap<Int, Built>(table.size * 2)
         for (d in table.values) {
@@ -25,10 +26,20 @@ internal class SonyPropList {
             val id = SonyCode.propId(d.code, table, level)
             val old = built[d.code]?.takeIf { it.prop.id == id }
             next[d.code] = if (old != null && old.desc == d) old
-                else Built(d, prop(d, id, level, old?.takeIf { sameChoices(it.desc, d, level) }?.prop?.options))
+                else Built(d, withModes(d, modes, prop(d, id, level, old?.takeIf { sameChoices(it.desc, d, level) }?.prop?.takeIf { it.listed }?.options)))
         }
         built = next
         return next.values.map { it.prop }.sortedWith(ORDER)
+    }
+
+    /**
+     * In 2.00 a body from 2020 on takes a new shooting mode without saying which it has: its list is empty. Those with a dial need no help from the
+     * phone; for the others SCAI offers what their help guide lists. The camera still decides: a change counts once it reports it.
+     */
+    private fun withModes(d: PtpPropDesc, modes: List<String>, p: CameraProp): CameraProp {
+        if (d.code != SonyCode.ExposureProgram || d.dataType != PtpType.UINT16 || !d.writable || p.options.isNotEmpty()) return p
+        val options = SonyFormat.modeOptions(modes)
+        return if (options.isEmpty()) p else p.copy(options = options, writable = true, stepOnly = false, listed = false)
     }
 
     /** Only the current value is different, as after most changes. The usual values within a range include it, so those are listed anew. */

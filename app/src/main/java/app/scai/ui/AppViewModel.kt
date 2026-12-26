@@ -68,6 +68,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch { graph.connection.messages.collect { toast(it) } }
         viewModelScope.launch { graph.errors.errors.collect { toast(it.display, ToastKind.PROBLEM) } }
         viewModelScope.launch { graph.monitoring.notices.collect { toast(it, ToastKind.DONE) } }
+        viewModelScope.launch { graph.modes.notices.collect { toast(it) } }
         viewModelScope.launch { graph.transfers.saved.collect { _captured.tryEmit(CaptureFeedback(it)) } }
         viewModelScope.launch { graph.transfers.notices.collect { toast(it) } }
     }
@@ -106,6 +107,12 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     fun selectControl(c: app.scai.domain.PhotoControl, key: String) { controls.select(c, key) }
     fun setControlAuto(c: app.scai.domain.PhotoControl, on: Boolean) { controls.setAuto(c, on) }
     val videoControls = controls.videoControls
+
+    /** The shooting modes of a camera without a mode dial. */
+    val modeDial = graph.modes.dial
+    val modePending = graph.modes.pending
+    fun chooseMode(p: app.scai.domain.ModePosition) { graph.modes.choose(p) }
+    fun chooseMode(c: app.scai.domain.ModeChoice) { graph.modes.choose(c) }
     val recording = graph.video.state
 
     // ------------------------------------------------------------ camera card & library

@@ -179,6 +179,8 @@ class SimulatedSonyCamera(
     @Volatile var objectBytesPerSecond = 0L
     /** Refuse the shutter button (e.g. camera busy / in a menu). */
     @Volatile var refuseShutter = false
+    /** Accepts the shutter button and takes no photo, as most bodies do in a video mode. */
+    @Volatile var noPhotos = false
     /** The next N GetObject requests for the in-memory object fail (object stays in the buffer). */
     val failGetObject = java.util.concurrent.atomic.AtomicInteger(0)
     val getObjectCalls = java.util.concurrent.atomic.AtomicInteger(0)
@@ -475,6 +477,7 @@ class SimulatedSonyCamera(
         val plan = drive()
         val press = ++pressNo
         pressedAtNs = System.nanoTime(); shutterHeld = true; pressedAt += pressedAtNs
+        if (noPhotos) return
         fun held() = shutterHeld && pressNo == press
         if (focusMs == null && plan.frames <= 1 && plan.kind != DrivePlan.Kind.CONTINUOUS) { shoot(); return }
         thread(isDaemon = true) {

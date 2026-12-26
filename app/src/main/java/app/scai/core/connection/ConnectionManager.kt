@@ -607,7 +607,7 @@ class ConnectionManager(
                 event(LogLevel.INFO, "connection.adapter", "Adapter ${AdapterSelector.descriptor(kind).id} for ${cam.host}",
                     "transport" to "wifi", "adapter" to AdapterSelector.descriptor(kind).id, "kind" to kind)
                 if (kind == ConnectionKind.WIFI_REMOTE_API && cam.remoteApiBase != null) {
-                    _state.value = LinkState.Connecting(ConnectionKind.WIFI_REMOTE_API, "Starting remote shooting on ${cam.friendlyName}", again = reconnectEpoch != null)
+                    _state.value = LinkState.Connecting(ConnectionKind.WIFI_REMOTE_API, "Starting remote shooting on ${cam.camera}", again = reconnectEpoch != null)
                     log('I', "Connecting via Camera Remote API ${cam.remoteApiBase}")
                     RemoteApiCamera(RemoteApiClient(cam.remoteApiBase, network), cam, transfers, scope)
                         .also { c -> runCatching { c.start() }.onFailure { runCatching { c.close() }; throw it } }

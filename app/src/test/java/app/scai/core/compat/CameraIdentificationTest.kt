@@ -25,7 +25,9 @@ class CameraIdentificationTest {
     /** P15-D1: the old first-prefix rule read every unknown "ILCE-7…" string as the 2013 α7. */
     @Test fun unknownLaterModelIsNotMistakenForAnOlderPrefix() {
         assertNull(CameraDatabase.find("ILCE-7SM4"))
-        assertNull(CameraDatabase.find("ILCE-7RM6"))
+        assertNull(CameraDatabase.find("ILCE-7RM9"))
+        assertEquals("ILME-FX2", CameraDatabase.find("ILME-FX2B")?.code)
+        assertEquals("ILME-FX5", CameraDatabase.find("ILME-FX5B")?.code)
         assertNull(CameraDatabase.find("ILCE-9M4"))
         assertNull(CameraDatabase.find("ILME-FX30M2"))
         assertNull(CameraDatabase.find("DSC-RX100M8"))

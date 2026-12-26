@@ -65,7 +65,8 @@ class MonitorRoomTest {
         compose.runOnIdle { app.graph.connection.attachForTest(ScriptedCamera.session()) }
         settle(1500); settle()
         fun uprightLayout(step: String) {
-            assertEquals("$step: shutter and tools in one row", centre("Lock the screen").y, centre("Shutter button").y, 3f)
+            assertTrue("$step: the shutter stands below the tools", centre("Shutter button").y > centre("Lock the screen").y + 40)
+            assertEquals("$step: the shutter is in the middle", centre("Monitoring tools").x.let { compose.onNodeWithTag("room").fetchSemanticsNode().boundsInRoot.center.x }, centre("Shutter button").x, 4f)
             assertTrue("$step: ${picture("room_upright")} of the height is picture", picture("room_upright") in .2f.. .55f)
         }
         uprightLayout("upright")

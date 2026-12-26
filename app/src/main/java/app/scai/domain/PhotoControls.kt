@@ -1,6 +1,7 @@
 package app.scai.domain
 
 import app.scai.core.camera.CameraProp
+import app.scai.core.camera.ModeKind
 import app.scai.core.camera.PropId
 import app.scai.core.camera.PropOption
 import app.scai.core.camera.ValueTag
@@ -149,7 +150,7 @@ object PhotoControls {
     /** What the camera works out by itself in this exposure mode: certain, so it comes before every other reason. */
     private fun setByMode(s: PhotoSetting, expo: String?): String? {
         val letter = ValueTag.exposureLetter(expo)
-        val auto = expo == ValueTag.EXPO_AUTO
+        val auto = ValueTag.isAutoMode(expo)
         val chosen = when (s) {
             PhotoSetting.APERTURE -> letter == "P" || letter == "S" || auto
             PhotoSetting.SHUTTER -> letter == "P" || letter == "A" || auto
@@ -168,14 +169,20 @@ object PhotoControls {
 
     private fun modeName(tag: String?): String {
         val letter = ValueTag.exposureLetter(tag) ?: return "Auto"
-        return when { ValueTag.isMovieMode(tag) -> "Movie $letter"; ValueTag.isSqMode(tag) -> "S&Q $letter"; else -> letter }
+        return when (val kind = ModeKind.of(tag)) {
+            ModeKind.MOVIE -> "Movie $letter"
+            ModeKind.SQ, ModeKind.HFR, ModeKind.INTERVAL -> "${kind.label} $letter"
+            else -> letter
+        }
     }
 
     private val exposureGroups = listOf<Pair<String, (String?) -> Boolean>>(
-        "Still" to { t -> t in setOf(ValueTag.EXPO_P, ValueTag.EXPO_A, ValueTag.EXPO_S, ValueTag.EXPO_M, ValueTag.EXPO_AUTO) },
-        "Movie" to { t -> ValueTag.isMovieMode(t) },
+        "Still" to { t -> ModeKind.of(t) in setOf(ModeKind.AUTO, ModeKind.AUTO_PLUS, ModeKind.P, ModeKind.A, ModeKind.S, ModeKind.M, ModeKind.STILL, ModeKind.PANORAMA) },
+        "Scenes" to { t -> ModeKind.of(t) == ModeKind.SCENE },
+        "Movie" to { t -> ModeKind.of(t).let { it == ModeKind.MOVIE || it == ModeKind.FLEXIBLE } },
         "S&Q (slow and quick)" to { t -> ValueTag.isSqMode(t) },
-        "High frame rate" to { t -> t == ValueTag.EXPO_HFR },
+        "High frame rate" to { t -> ModeKind.of(t) == ModeKind.HFR },
+        "Interval REC" to { t -> ModeKind.of(t) == ModeKind.INTERVAL },
     )
 
     private val driveGroups = listOf(

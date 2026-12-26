@@ -29,12 +29,10 @@ data class WorkflowReport(
 )
 
 object WorkflowSupport {
-    /** Workflow of an exposure-mode tag: movie / S&Q / HFR → VIDEO, still letters and Auto → PHOTO, unknown → null. */
-    fun workflowOf(tag: String?): Workflow? = when {
-        tag == null -> null
-        ValueTag.isMovieMode(tag) || ValueTag.isSqMode(tag) || tag == ValueTag.EXPO_HFR -> Workflow.VIDEO
-        tag == ValueTag.EXPO_AUTO || tag in setOf(ValueTag.EXPO_P, ValueTag.EXPO_A, ValueTag.EXPO_S, ValueTag.EXPO_M) -> Workflow.PHOTO
-        else -> null
+    /** What a shooting mode is for; null when that is not known. Stored settings (MR) can be for either. */
+    fun workflowOf(tag: String?): Workflow? = when (val kind = ModeKind.of(tag)) {
+        null, ModeKind.RECALL -> null
+        else -> if (kind.rolls) Workflow.VIDEO else Workflow.PHOTO
     }
 
     fun evaluate(properties: List<CameraProp>, capabilities: Set<Capability>): WorkflowReport {

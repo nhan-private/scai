@@ -318,7 +318,7 @@ private fun WifiSection(vm: AppViewModel, onSearch: () -> Unit, onGuide: () -> U
         if (found.isEmpty()) SettingRow(t("No camera found yet"), t("Turn on remote shooting on the camera, put it on the same network as this phone, then search."), Glyph.WifiSearch, Tone.Teal)
         found.forEachIndexed { i, c ->
             if (i > 0) Hairline()
-            SettingRow(c.modelName.ifBlank { t(c.friendlyName) }, "${c.host} · " + listOfNotNull("Remote API".takeIf { c.remoteApiBase != null }, "PC Remote".takeIf { c.ptpIp }).joinToString(" + "), Glyph.Camera, Tone.Blue) {
+            SettingRow(t(c.camera), "${c.host} · " + listOfNotNull("Remote API".takeIf { c.remoteApiBase != null }, "PC Remote".takeIf { c.ptpIp }).joinToString(" + "), Glyph.Camera, Tone.Blue) {
                 GlassButton(t("Connect"), { scope.launch { vm.graph.connection.connectWifi(c) } }, icon = Glyph.Connect)
             }
         }

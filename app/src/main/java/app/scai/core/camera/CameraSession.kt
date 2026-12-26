@@ -102,17 +102,21 @@ data class PropOption(val key: String, val label: String, val tag: String? = nul
 /** Protocol-independent meanings of camera values (used for Auto toggles, Kelvin, groupings). */
 object ValueTag {
     const val ISO_AUTO = "iso.auto"
+    // Shooting modes: the kind (see [ModeKind]), then the exposure or the scene.
     const val EXPO_P = "expo.P"; const val EXPO_A = "expo.A"; const val EXPO_S = "expo.S"; const val EXPO_M = "expo.M"
     const val EXPO_AUTO = "expo.auto"
     const val EXPO_MOVIE_P = "expo.movie.P"; const val EXPO_MOVIE_A = "expo.movie.A"; const val EXPO_MOVIE_S = "expo.movie.S"
-    const val EXPO_MOVIE_M = "expo.movie.M"; const val EXPO_MOVIE_OTHER = "expo.movie.other"
+    const val EXPO_MOVIE_M = "expo.movie.M"
     const val EXPO_SQ_P = "expo.sq.P"; const val EXPO_SQ_A = "expo.sq.A"; const val EXPO_SQ_S = "expo.sq.S"
-    const val EXPO_SQ_M = "expo.sq.M"; const val EXPO_SQ_OTHER = "expo.sq.other"
-    const val EXPO_HFR = "expo.hfr"
-    fun isMovieMode(tag: String?) = tag?.startsWith("expo.movie.") == true
-    fun isSqMode(tag: String?) = tag?.startsWith("expo.sq.") == true
-    /** P/A/S/M letter of a still, movie or S&Q exposure mode tag, or null. */
+    const val EXPO_SQ_M = "expo.sq.M"
+    fun isSqMode(tag: String?) = ModeKind.of(tag) == ModeKind.SQ
+    /** P/A/S/M letter of a shooting mode, for photos or movies, or null. */
     fun exposureLetter(tag: String?): String? = tag?.substringAfterLast('.')?.takeIf { it in setOf("P", "A", "S", "M") }
+    /** The camera chooses the whole exposure. */
+    fun isAutoMode(tag: String?): Boolean = when (ModeKind.of(tag)) {
+        ModeKind.AUTO, ModeKind.AUTO_PLUS, ModeKind.SCENE, ModeKind.PANORAMA -> true
+        else -> ModeKind.detail(tag) == "auto"
+    }
     const val FOCUS_MF = "focus.mf"; const val FOCUS_AFS = "focus.afs"; const val FOCUS_AFA = "focus.afa"
     const val FOCUS_AFC = "focus.afc"; const val FOCUS_DMF = "focus.dmf"
     const val WB_AUTO = "wb.auto"; const val WB_DAYLIGHT = "wb.daylight"; const val WB_SHADE = "wb.shade"
@@ -151,6 +155,8 @@ data class CameraProp(
     val known: Boolean = true,
     /** Where "All settings" lists it. */
     val group: PropGroup = id.group,
+    /** False when the camera takes a new value but does not say which, and [options] come from its help guide instead. */
+    val listed: Boolean = true,
 ) {
     /** Says nothing to a person: it has no name, or it is a state whose number nobody has explained. */
     val unexplained: Boolean get() = !known || id == PropId.OTHER && !writable && options.isEmpty() && PropOption.isCode(valueLabel)

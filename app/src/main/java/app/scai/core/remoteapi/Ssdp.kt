@@ -1,6 +1,7 @@
 package app.scai.core.remoteapi
 
 import android.net.Network
+import app.scai.core.compat.CameraDatabase
 import java.net.DatagramPacket
 import java.net.DatagramSocket
 import java.net.HttpURLConnection
@@ -21,7 +22,11 @@ data class DiscoveredCamera(
     /** True when the camera advertises PTP/IP (Sony "PC Remote" over Wi-Fi). */
     val ptpIp: Boolean,
     val location: String,
-)
+) {
+    /** The model. Sony cameras write it as their friendly name, and "SonyImagingDevice" as the model name. */
+    val camera: String get() = listOf(modelName, friendlyName).firstOrNull { CameraDatabase.find(it) != null }
+        ?: friendlyName.ifBlank { modelName.ifBlank { "Sony camera" } }
+}
 
 /** SSDP (UPnP) discovery for Sony cameras. */
 object SsdpDiscovery {
@@ -110,7 +115,7 @@ object SsdpDiscovery {
         val ptp = sts.any { it.contains("MtpNullService", true) } || xml.contains("MtpNullService", true)
         return DiscoveredCamera(
             host = host,
-            friendlyName = tag(xml, "friendlyName") ?: "Sony camera",
+            friendlyName = tag(xml, "friendlyName") ?: "",
             modelName = tag(xml, "modelName") ?: "",
             remoteApiBase = api?.trimEnd('/'),
             ptpIp = ptp,

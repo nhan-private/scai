@@ -154,6 +154,36 @@ internal object Vi {
         "White balance bracketing" to "Bracket cân bằng trắng",
         "DRO bracketing" to "Bracket DRO",
         "Other modes on this camera" to "Chế độ khác của máy ảnh",
+        // The mode dial of cameras without one
+        "Auto+" to "Tự động+",
+        "Scenes" to "Cảnh",
+        "Panorama" to "Toàn cảnh",
+        "Loop" to "Quay lặp",
+        "Intelligent Auto" to "Tự động thông minh",
+        "Superior Auto" to "Tự động cao cấp",
+        "Program auto (P)" to "Chương trình tự động (P)",
+        "Aperture priority (A)" to "Ưu tiên khẩu độ (A)",
+        "Shutter priority (S)" to "Ưu tiên tốc độ (S)",
+        "Manual exposure (M)" to "Tự chỉnh phơi sáng (M)",
+        "Sweep Panorama" to "Toàn cảnh",
+        "Scene selection" to "Chọn cảnh",
+        "Flexible exposure (F)" to "Phơi sáng linh hoạt (F)",
+        "High frame rate (HFR)" to "Tốc độ khung hình cao (HFR)",
+        "Interval recording (Interval REC)" to "Quay ngắt quãng (Interval REC)",
+        "Photos at intervals (Timelapse)" to "Chụp ảnh ngắt quãng (Timelapse)",
+        "Loop recording" to "Quay lặp",
+        "Memory recall (MR)" to "Gọi lại thông số đã lưu (MR)",
+        "Only on the camera" to "Chỉ chọn được trên máy ảnh",
+        "SCAI now decides the camera's settings until you disconnect. To give them back, open Control." to
+            "Từ giờ SCAI giữ quyền đổi cài đặt máy ảnh đến khi bạn ngắt kết nối. Muốn trả lại, mở Điều khiển.",
+        "Stop recording before you change the mode." to "Dừng quay rồi mới đổi chế độ được.",
+        "The camera does not let the phone change the mode now. Choose it on the camera." to "Lúc này máy ảnh không cho đổi chế độ từ điện thoại. Bạn chọn trên máy ảnh nhé.",
+        "Stored settings (MR) can only be recalled on the camera." to "Thông số đã lưu (MR) chỉ gọi lại được trên máy ảnh.",
+        "The camera does not offer this mode now. Set the photo, video and S&Q switch on the camera first." to
+            "Lúc này máy ảnh chưa cho chọn chế độ này. Trước hết, gạt công tắc ảnh, video, S&Q trên máy ảnh.",
+        "The camera does not offer this mode to the phone now. Choose it on the camera." to "Lúc này máy ảnh không cho chọn chế độ này từ điện thoại. Bạn chọn trên máy ảnh nhé.",
+        "The camera took no photo in this video mode. Choose a photo mode first." to "Máy ảnh không chụp ảnh ở chế độ video này. Chọn chế độ ảnh trước.",
+        "The photos are on the memory card. Open Library to copy them." to "Ảnh nằm trong thẻ nhớ. Mở Thư viện để chép về.",
     )
 
     private val capture = mapOf(
@@ -1030,7 +1060,7 @@ internal object Vi {
         "Frame rate, resolution, bitrate" to "Tốc độ khung hình, độ phân giải, bitrate",
         "Codec and file format" to "Codec và định dạng tệp",
         "Project frame rate" to "Tốc độ khung hình của dự án",
-        "Slow and quick motion (S&Q)" to "Quay chậm và quay nhanh (S&Q)",
+        "Slow and quick motion (S&Q)" to "Quay chậm, quay nhanh (S&Q)",
         "Start and stop recording" to "Bắt đầu và dừng ghi hình",
         "LUT preview" to "Xem hình với LUT",
         "Exposure lock (AEL)" to "Khóa phơi sáng (AEL)",
@@ -1328,8 +1358,11 @@ internal object Vi {
         "USB Streaming turns off the camera's network functions and Picture Profile." to "Khi dùng USB Streaming, máy ảnh tắt các chức năng mạng và Picture Profile.",
         "This model is controlled over a network with Sony's own tools, which SCAI cannot use." to
             "Máy này chỉ điều khiển qua mạng bằng công cụ riêng của Sony nên SCAI không điều khiển được.",
-        "Sony lists no PC Remote over USB for this model. Use USB Streaming to see its picture." to
-            "Tài liệu của Sony không ghi máy này có PC Remote qua USB. Dùng USB Streaming để xem hình.",
+        "This model has two USB ports. In its menu, set the USB connection mode for the port you use." to
+            "Máy này có hai cổng USB. Trong menu máy ảnh, đặt chế độ kết nối USB cho đúng cổng bạn dùng.",
+        "On this model set [USB Cnct Mode] to [USB Remote]. Sony does not list it for remote control by other apps yet, so SCAI may not work with it." to
+            "Trên máy này, đặt chế độ kết nối USB thành USB Remote. Sony chưa ghi máy này cho ứng dụng khác điều khiển, nên SCAI có thể chưa dùng được.",
+        "Industrial camera" to "Máy ảnh công nghiệp",
         "To shoot over Wi-Fi, the camera needs its Smart Remote Control app, in the latest version." to
             "Muốn chụp qua Wi-Fi, máy ảnh cần ứng dụng Smart Remote Control bản mới nhất.",
         "To shoot over Wi-Fi, the camera needs the Smart Remote Control app from PlayMemories Camera Apps." to
@@ -1588,9 +1621,9 @@ internal object Vi {
         // Exposure programs and scene modes
         "Movie" to "Video",
         "Still" to "Ảnh",
-        "Movie Scene" to "Video theo cảnh",
+        "Movie Auto" to "Video tự động",
         "Movie F mode" to "Video, chế độ F",
-        "S&Q Scene" to "S&Q theo cảnh",
+        "S&Q Auto" to "S&Q tự động",
         "S&Q F mode" to "S&Q, chế độ F",
         "F (Movie or S&Q)" to "F (Video hoặc S&Q)",
         "Interval REC F mode" to "Interval REC, chế độ F",

@@ -183,7 +183,7 @@ private fun StripCell(c: PhotoControl, value: String, order: Int, busy: Boolean,
             .clickable(role = Role.Button, onClick = onClick)
             .semantics { contentDescription = "$title: $value"; this.selected = selected; stateDescription = state }
             .graphicsLayer { alpha = if (dim) 0.45f else 1f }
-            .widthIn(min = 54.dp).height(50.dp).padding(horizontal = 10.dp),
+            .widthIn(min = 54.dp).heightIn(min = 50.dp).padding(horizontal = 10.dp, vertical = 3.dp),
         horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(1.dp, Alignment.CenterVertically),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(3.dp)) {

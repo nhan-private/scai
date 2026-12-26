@@ -40,6 +40,7 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -47,6 +48,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.State
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.derivedStateOf
@@ -91,6 +93,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
@@ -107,7 +110,7 @@ import app.scai.core.camera.ConnectionKind
 import app.scai.core.camera.FocusFrame
 import app.scai.core.camera.FocusFrameKind
 import app.scai.core.camera.FocusState
-import app.scai.core.camera.ValueTag
+import app.scai.core.camera.ModeKind
 import app.scai.core.connection.LinkState
 import app.scai.core.live.Box as FrameBox
 import app.scai.core.live.GuideGeometry
@@ -117,6 +120,7 @@ import app.scai.core.live.MonitorFrame
 import app.scai.core.live.PreviewFit
 import app.scai.core.live.Segment
 import app.scai.core.live.ViewTransform
+import app.scai.core.transfer.TransferState
 import app.scai.domain.ControlKind
 import app.scai.domain.LiveViewController
 import app.scai.domain.LiveViewHealth
@@ -136,6 +140,9 @@ import app.scai.ui.components.ExposureStrip
 import app.scai.ui.components.GlassButton
 import app.scai.ui.components.GlassIconButton
 import app.scai.ui.components.LivePicture
+import app.scai.ui.components.ModeButton
+import app.scai.ui.components.ModePanel
+import app.scai.ui.components.ModeStrip
 import app.scai.ui.components.RecTally
 import app.scai.ui.components.StatusPill
 import app.scai.ui.components.fadeEnds
@@ -167,11 +174,11 @@ private val CAPTURE_COLUMN = 84.dp
  * reports is no substitute: on Android 10 it is always one turn of the phone behind, which shrank the picture to a stamp.
  */
 @Composable
-fun MonitorScreen(vm: AppViewModel, immersive: Boolean, onImmersive: (Boolean) -> Unit, bars: PaddingValues, onConnect: () -> Unit) =
-    BoxWithConstraints(Modifier.fillMaxSize()) { Monitor(vm, IntSize(constraints.maxWidth, constraints.maxHeight), immersive, onImmersive, bars, onConnect) }
+fun MonitorScreen(vm: AppViewModel, immersive: Boolean, onImmersive: (Boolean) -> Unit, bars: PaddingValues, onOpenLibrary: () -> Unit = {}, onConnect: () -> Unit) =
+    BoxWithConstraints(Modifier.fillMaxSize()) { Monitor(vm, IntSize(constraints.maxWidth, constraints.maxHeight), immersive, onImmersive, bars, onOpenLibrary, onConnect) }
 
 @Composable
-private fun Monitor(vm: AppViewModel, window: IntSize, immersive: Boolean, onImmersive: (Boolean) -> Unit, bars: PaddingValues, onConnect: () -> Unit) {
+private fun Monitor(vm: AppViewModel, window: IntSize, immersive: Boolean, onImmersive: (Boolean) -> Unit, bars: PaddingValues, onOpenLibrary: () -> Unit, onConnect: () -> Unit) {
     HoldLiveView(vm)
     // Frames are read only where they are drawn (draw phase / scopes), so a new frame does not
     // recompose the whole screen.
@@ -187,15 +194,20 @@ private fun Monitor(vm: AppViewModel, window: IntSize, immersive: Boolean, onImm
     val videoState by vm.graph.videoSource.state.collectAsState()
     var toolsOpen by remember { mutableStateOf(false) }
     var adjusting by remember { mutableStateOf<PhotoSetting?>(null) }
+    var modesOpen by remember { mutableStateOf(false) }
     val photoControls by vm.photoControls.collectAsState()
     val videoControls by vm.videoControls.collectAsState()
     val pending by vm.controlPending.collectAsState()
     val feedback by vm.controlFeedback.collectAsState()
     val capturing by vm.capturing.collectAsState()
-    // Movie exposure modes get the video control set (no stills-only settings such as drive).
-    val movieMode = ValueTag.isMovieMode(photoControls.firstOrNull { it.setting == PhotoSetting.EXPOSURE_MODE }?.prop?.currentTag)
-    val controls = if (movieMode) videoControls else photoControls
+    val props by vm.props.collectAsState()
+    // Modes that record get the video control set (no stills-only settings such as drive).
+    val rolls = ModeKind.current(props)?.rolls == true
+    val controls = if (rolls) videoControls else photoControls
     val fromCamera = source == MonitorSourceKind.CAMERA
+    /** Only for cameras without a mode dial. */
+    val dial = vm.modeDial.collectAsState().value.takeIf { fromCamera && link is LinkState.Connected }
+    val modePending by vm.modePending.collectAsState()
     val cameraControls = fromCamera && link is LinkState.Connected && controls.isNotEmpty()
     val hasCapture = fromCamera && (Capability.STILL_CAPTURE in caps || Capability.MOVIE_RECORD in caps)
     val portrait = window.height > window.width
@@ -247,11 +259,13 @@ private fun Monitor(vm: AppViewModel, window: IntSize, immersive: Boolean, onImm
         val picture = frameAspect?.takeIf { m.previewLayout == PreviewLayout.Fit }?.let { (hostWidth - side.toPx()) / it } ?: 0f
         (controlsTop - topBarBottom - 16.dp.toPx() - picture / 2).toDp().coerceIn(240.dp * density.fontScale.coerceIn(1f, 1.4f), 440.dp)
     }
-    fun closePanels(): Boolean { val any = toolsOpen || adjusting != null; toolsOpen = false; adjusting = null; return any }
+    /** The mode dial lies above the shutter where there is room for it; elsewhere a button opens it. */
+    val stripRoom = dial != null && !low && !squat
+    fun closePanels(): Boolean { val any = toolsOpen || adjusting != null || modesOpen; toolsOpen = false; adjusting = null; modesOpen = false; return any }
     var sourceOpen by remember { mutableStateOf(false) }
     /** Screen lock (Phase 09): blocks every touch on the monitor until a long press. Not saved. */
     var locked by remember { mutableStateOf(false) }
-    BackHandler(enabled = toolsOpen || adjusting != null) { closePanels() }
+    BackHandler(enabled = toolsOpen || adjusting != null || modesOpen) { closePanels() }
     BackHandler(enabled = locked) { }
     var zoom by remember { mutableFloatStateOf(1f) }
     var pan by remember { mutableStateOf(Offset.Zero) }
@@ -263,6 +277,8 @@ private fun Monitor(vm: AppViewModel, window: IntSize, immersive: Boolean, onImm
     // A photo that arrives over the same link holds up the picture: one line says so, and there is nothing to start again.
     val paused = fromCamera && live.phase == LiveViewPhase.PAUSED
     val set: ((MonitorSettings) -> MonitorSettings) -> Unit = { vm.graph.settings.updateMonitor(it) }
+
+    val capture = rememberCaptureKeys(vm, caps, capturing, rolls, onOpenLibrary)
 
     ImmersiveSystemBars(immersive)
     LaunchedEffect(m.extraRotation, m.previewLayout, m.anamorphic, source) { zoom = 1f; pan = Offset.Zero }
@@ -307,7 +323,7 @@ private fun Monitor(vm: AppViewModel, window: IntSize, immersive: Boolean, onImm
                 if (staleSettings) StatusPill(t("Settings could not be read and may have changed"), ScaiColors.Warn, icon = Glyph.Warning, onPicture = true)
             }
             val adjust = adjusting?.let { a -> controls.firstOrNull { it.setting == a } }
-            val scopesFit = !low || !(toolsOpen || adjust != null)
+            val scopesFit = !low || !(toolsOpen || adjust != null || modesOpen)
             if (scopesFit && (m.scopePosition == ScopePosition.TopStart || m.scopePosition == ScopePosition.TopEnd)) Box(Modifier.padding(top = 8.dp)) { ScopesDock(frameState, m, vm) }
             Spacer(Modifier.weight(1f))
             Column(Modifier.padding(end = if (!portrait && hasCapture) CAPTURE_COLUMN - 12.dp else 0.dp)) {
@@ -324,6 +340,10 @@ private fun Monitor(vm: AppViewModel, window: IntSize, immersive: Boolean, onImm
                                 kelvin = controls.firstOrNull { it.setting == PhotoSetting.COLOR_TEMP })
                         }
                     }
+                    Panel(modesOpen && dial != null, TransformOrigin(if (portrait) .5f else 1f, 1f)) {
+                        val shown = remember { mutableStateOf(dial) }.also { s -> dial?.let { s.value = it } }.value
+                        shown?.let { ModePanel(it, modePending, vm::chooseMode, vm::chooseMode, onClose = { modesOpen = false }, modifier = Modifier.padding(bottom = 8.dp)) }
+                    }
                     Panel(toolsOpen, TransformOrigin(0f, 1f)) {
                         Row(Modifier.padding(bottom = 8.dp), verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             ToolsPanel(vm, m, frameState, maxHeight = toolsRoom, onClose = { toolsOpen = false }, Modifier.weight(3f, fill = false))
@@ -338,16 +358,20 @@ private fun Monitor(vm: AppViewModel, window: IntSize, immersive: Boolean, onImm
                 Column(Modifier.onGloballyPositioned { controlsTop = it.boundsInRoot().top }, verticalArrangement = Arrangement.spacedBy(9.dp)) {
                     if (scopesBelow && !squat) ScopesDock(frameState, m, vm)
                     // ---- camera exposure / colour / focus strip
-                    if (cameraControls && !(low && toolsOpen)) ExposureStrip(controls, pending, adjusting, status.focus, onOpen = { st -> toolsOpen = false; adjusting = if (adjusting == st) null else st },
-                        layout = stripLayoutOf(settings.ui.stripLayout))
-                    // ---- tool strip (+ capture controls in portrait)
-                    if (portrait || !low || adjust == null) Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    if (cameraControls && !(low && toolsOpen)) ExposureStrip(controls, pending, adjusting, status.focus, onOpen = { st ->
+                        val open = adjusting == st
+                        closePanels()
+                        if (!open) adjusting = st
+                    }, layout = stripLayoutOf(settings.ui.stripLayout).filter { dial == null || it != PhotoSetting.EXPOSURE_MODE }) // the mode has a place of its own then
+                    // ---- tool strip
+                    if (portrait || !low || (adjust == null && !modesOpen)) Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                         val scroll = rememberScrollState()
+                        if (portrait && dial != null && !stripRoom) ModeButton(dial, modePending != null, modesOpen, { val open = modesOpen; closePanels(); modesOpen = !open })
                         // Sideways the row ends with its last button: beside it a tap reaches the picture and sets the focus.
                         Row(Modifier.weight(1f, fill = portrait).fadeEnds(scroll).horizontalScroll(scroll), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             val size = if (portrait) 42.dp else 40.dp
                             @Composable fun Tool(icon: Glyph, name: String, on: Boolean? = null, tone: Tone = Tone.Blue, act: () -> Unit) = GlassIconButton(icon, t(name), act, size = size, active = on, tone = tone, onPicture = true)
-                            Tool(Glyph.Sliders, "Monitoring tools", toolsOpen) { adjusting = null; toolsOpen = !toolsOpen }
+                            Tool(Glyph.Sliders, "Monitoring tools", toolsOpen) { val open = toolsOpen; closePanels(); toolsOpen = !open }
                             Tool(Glyph.Lock, "Lock the screen") { closePanels(); locked = true }
                             Tool(if (m.overlaysVisible) Glyph.Layers else Glyph.LayersOff, "Show guides", m.overlaysVisible) { set { it.copy(overlaysVisible = !it.overlaysVisible) } }
                             Tool(Glyph.Peaking, "Focus Peaking", m.peaking) { set { it.withTool(4, !it.peaking) } }
@@ -368,13 +392,24 @@ private fun Monitor(vm: AppViewModel, window: IntSize, immersive: Boolean, onImm
                             }
                             Tool(Glyph.Source, "Video source", source == MonitorSourceKind.VIDEO_DEVICE) { sourceOpen = true }
                         }
-                        if (portrait && hasCapture) Row(horizontalArrangement = Arrangement.spacedBy(9.dp), verticalAlignment = Alignment.CenterVertically) { CaptureButtons(vm, caps, capturing, 52, 58) }
+                        if (squat && hasCapture) capture.Second(48.dp)
+                        if (squat && hasCapture) capture.Main(56.dp)
+                    }
+                    if (stripRoom) ModeStrip(dial, modePending, vm::chooseMode, vm::chooseMode, Modifier.align(if (portrait) Alignment.CenterHorizontally else Alignment.Start))
+                    // ---- upright: the last photo, the button of this mode, the other button
+                    if (portrait && !squat && hasCapture) Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                        Box(Modifier.weight(1f), contentAlignment = Alignment.Center) { capture.Last(if (low) 44.dp else 50.dp) }
+                        capture.Main(if (low) 62.dp else 74.dp)
+                        Box(Modifier.weight(1f), contentAlignment = Alignment.Center) { capture.Second(if (low) 46.dp else 52.dp) }
                     }
                 }
             }
         }
-        if (!portrait && hasCapture) Column(Modifier.align(Alignment.CenterEnd).padding(end = end), verticalArrangement = Arrangement.spacedBy(18.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-            CaptureButtons(vm, caps, capturing, 58, 66)
+        if (!portrait && hasCapture) Column(Modifier.align(Alignment.CenterEnd).padding(end = end).width(CAPTURE_COLUMN - 12.dp), verticalArrangement = Arrangement.spacedBy(16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+            if (dial != null && !stripRoom) ModeButton(dial, modePending != null, modesOpen, { val open = modesOpen; closePanels(); modesOpen = !open })
+            capture.Second(50.dp)
+            capture.Main(68.dp)
+            if (windowHeight >= 340.dp) capture.Last(46.dp)
         }
         if (locked) {
             // Topmost layer: takes every touch (taps, pinch, capture buttons) until a long press.
@@ -636,13 +671,37 @@ private fun DrawScope.drawAfMarker(p: Offset, c: Color) {
 
 // ---------------------------------------------------------------------------------- capture
 
-/** Record and shutter buttons, shown only for what the camera reports it can do. */
+/**
+ * One large button for what the camera's mode is for: photos in photo modes, recording in modes that record. The other one stands
+ * beside it, smaller, because most cameras record in photo modes too. Only what the camera reports it can do is there.
+ */
+private class CaptureKeys(private val vm: AppViewModel, private val caps: Set<Capability>, private val capturing: Boolean, private val video: Boolean, private val onOpenLibrary: () -> Unit) {
+    private val both = Capability.MOVIE_RECORD in caps && Capability.STILL_CAPTURE in caps
+
+    @Composable fun Main(size: Dp) = Key(if (both) video else Capability.MOVIE_RECORD in caps, size)
+    @Composable fun Second(size: Dp) { if (both) Key(!video, size) }
+
+    @Composable fun Last(size: Dp) {
+        val items by vm.transfers.collectAsState()
+        val last = items.firstOrNull { it.state == TransferState.SAVED }
+        LastCaptureThumb(vm, last?.destUri, last?.kind, onOpenLibrary, size)
+    }
+
+    @Composable private fun Key(record: Boolean, size: Dp) {
+        val rec by vm.recording.collectAsState()
+        if (record) ShutterButton(video = true, recording = rec.recording, busy = false, enabled = true, onTap = { vm.toggleRecording() }, buttonSize = size)
+        else ShutterButton(video = false, recording = false, busy = capturing, enabled = true,
+            onTap = { vm.capture(0) }, onHold = if (Capability.CONTINUOUS_SHOOTING in caps) vm::continuous else null, buttonSize = size)
+    }
+}
+
+/** While the camera records, both buttons stay where they are, even if its mode changes: the next tap has to stop the recording. */
 @Composable
-private fun CaptureButtons(vm: AppViewModel, caps: Set<Capability>, capturing: Boolean, recordSize: Int, shutterSize: Int) {
+private fun rememberCaptureKeys(vm: AppViewModel, caps: Set<Capability>, capturing: Boolean, rolls: Boolean, onOpenLibrary: () -> Unit): CaptureKeys {
     val rec by vm.recording.collectAsState()
-    if (Capability.MOVIE_RECORD in caps) ShutterButton(video = true, recording = rec.recording, busy = false, enabled = true, onTap = { vm.toggleRecording() }, buttonSize = recordSize.dp)
-    if (Capability.STILL_CAPTURE in caps) ShutterButton(video = false, recording = false, busy = capturing, enabled = true,
-        onTap = { vm.capture(0) }, onHold = if (Capability.CONTINUOUS_SHOOTING in caps) vm::continuous else null, buttonSize = shutterSize.dp)
+    var video by remember { mutableStateOf(rolls) }
+    if (!rec.recording && !capturing) SideEffect { video = rolls }
+    return CaptureKeys(vm, caps, capturing, video, onOpenLibrary)
 }
 
 // ---------------------------------------------------------------------------------- info bar

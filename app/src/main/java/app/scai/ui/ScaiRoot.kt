@@ -219,7 +219,7 @@ private fun ScaiContent(vm: AppViewModel, dark: Boolean, onLanguageChanged: () -
                 AnimatedContent(tab, Modifier.fillMaxSize(), transitionSpec = { fadeIn(Motion.fade()) togetherWith fadeOut(Motion.press()) }, label = "tabs") { current ->
                     Box(Modifier.fillMaxSize()) {
                         when (current) {
-                            Tab.MONITOR -> Appearance(DarkPalette) { MonitorScreen(vm, immersive, onImmersive = { immersive = it }, bars = bars, onConnect = { tab = Tab.CONNECT }) }
+                            Tab.MONITOR -> Appearance(DarkPalette) { MonitorScreen(vm, immersive, onImmersive = { immersive = it }, bars = bars, onOpenLibrary = { tab = Tab.LIBRARY }, onConnect = { tab = Tab.CONNECT }) }
                             Tab.CONTROL -> ControlScreen(vm, bars, onConnect = { tab = Tab.CONNECT })
                             Tab.CAPTURE -> CaptureScreen(vm, bars, onOpenLibrary = { tab = Tab.LIBRARY }, onConnect = { tab = Tab.CONNECT })
                             Tab.LIBRARY -> LibraryScreen(vm, bars, onConnect = { tab = Tab.CONNECT })
