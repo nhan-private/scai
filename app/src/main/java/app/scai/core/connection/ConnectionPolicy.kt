@@ -3,6 +3,7 @@ package app.scai.core.connection
 import app.scai.core.camera.ConnectionKind
 import app.scai.core.camera.UnsupportedByCameraException
 import app.scai.core.ptp.PtpException
+import java.io.EOFException
 import java.io.IOException
 import java.net.ConnectException
 import java.net.NoRouteToHostException
@@ -118,7 +119,9 @@ object ConnectionPolicy {
                 else -> Diagnosis("Could not connect over USB", USB_MODE_HINT)
             }
             ConnectionKind.WIFI_PTP_IP -> when {
-                m.contains("rejected the PTP/IP", true) -> Diagnosis("The camera refused the connection", WIFI_PTPIP_HINT)
+                // Hanging up before the first answer is a refusal too: the Wi-Fi itself has not failed.
+                m.contains("rejected the PTP/IP", true) || t is EOFException || t is IOException && m.contains("reset", true) ->
+                    Diagnosis("The camera refused the connection", WIFI_PTPIP_HINT)
                 t is ConnectException -> Diagnosis("Remote shooting is off on the camera", WIFI_PTPIP_HINT)
                 t is SocketTimeoutException || t is NoRouteToHostException -> Diagnosis("The camera cannot be reached",
                     "Check that the phone and the camera are on the same Wi-Fi network.")

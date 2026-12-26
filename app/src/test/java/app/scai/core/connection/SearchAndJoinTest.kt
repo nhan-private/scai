@@ -10,6 +10,7 @@ import app.scai.core.ptp.PtpException
 import app.scai.core.remoteapi.DiscoveredCamera
 import app.scai.core.sony.SimulatedSonyCamera
 import app.scai.ui.ScriptedCamera
+import java.io.EOFException
 import java.io.IOException
 import java.net.ConnectException
 import java.net.SocketException
@@ -188,5 +189,9 @@ class SearchAndJoinTest {
         assertEquals("The camera refused the connection", title(PtpException("Camera rejected the PTP/IP connection (reason 0x00000001)."), vpn = true))
         assertEquals("Remote shooting is off on the camera", title(refused))
         assertEquals("The camera cannot be reached", title(SocketTimeoutException("connect timed out")))
+        // It picked up and hung up again. "The Wi-Fi dropped" would send the user looking in the wrong place.
+        for (e in listOf<IOException>(EOFException(), SocketException("Connection reset")))
+            assertEquals("The camera refused the connection", title(e))
+        assertEquals("The Wi-Fi connection dropped", title(SocketException("Software caused connection abort")))
     }
 }
