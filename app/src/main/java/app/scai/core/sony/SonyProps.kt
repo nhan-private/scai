@@ -1,5 +1,6 @@
 package app.scai.core.sony
 
+import app.scai.core.camera.PropGroup
 import app.scai.core.camera.PropId
 import app.scai.core.camera.PropOption
 import app.scai.core.camera.ValueTag
@@ -115,7 +116,8 @@ object SonyCode {
     val rawValueCodes = setOf(RecordingSettingMovie, CreativeStyle, AfTrackingSensitivity,
         IrisModeSetting, FocusModeSetting, MediaSlot1Status, MediaSlot2Status,
         DeviceOverheatStatus, RemoteControlRestrictionStatus, LiveViewImageQuality, LiveViewStatus,
-        ManualFocusAdjustEnabled, IntervalRecModel, IntervalRecStatus, ZoomEnabled, ZoomSetting, WirelessFlash, RedEyeReduction)
+        ManualFocusAdjustEnabled, IntervalRecModel, IntervalRecStatus, ZoomEnabled, ZoomSetting, WirelessFlash, RedEyeReduction,
+        AeLockIndication, FeLockIndication, AwbLockIndication, BatteryLevelIndicator, PictureEffect)
 
     // Button-like controls (SetControlDeviceB). 1 = release, 2 = press.
     const val AutoFocusButton = 0xD2C1
@@ -195,6 +197,18 @@ object SonyCode {
         else -> PropId.OTHER
     }
 
+    /** The part of "All settings" for codes that are none of SCAI's own settings. */
+    fun group(code: Int, id: PropId): PropGroup = if (id != PropId.OTHER) id.group else when (code) {
+        DpcCompensation, WirelessFlash, RedEyeReduction, AeLockIndication, FeLockIndication, IrisModeSetting -> PropGroup.EXPOSURE
+        FocusDistance, FocalPosition, FocusModeSetting, ManualFocusAdjustEnabled -> PropGroup.FOCUS
+        LookContrast, LookHighlights, LookShadows, LookFade, LookSaturation, LookSharpness, LookSharpnessRange, LookClarity,
+        CreativeStyle, PictureEffect, AwbLockIndication -> PropGroup.COLOR
+        ShutterType, SilentMode, ShutterLagTiming, ImageStabilization, SensorCrop, IntervalRecModel, IntervalRecStatus -> PropGroup.SHOOTING
+        JpegQuality, StillFileFormat, PcSaveImageSize, PcSaveImageFormat, MediaSlot1Status, MediaSlot1RemainingShots, MediaSlot1ShootingTime,
+        MediaSlot2Status, MediaSlot2RemainingShots, MediaSlot2ShootingTime -> PropGroup.FILE
+        else -> PropGroup.ADVANCED
+    }
+
     /** New bodies give 1 or 2 here, which is a switch and no exposure index. */
     private fun holdsExposureIndex(d: PtpPropDesc) = (d.choices + d.current).any { it.asLong >= LOWEST_EXPOSURE_INDEX }
     private const val LOWEST_EXPOSURE_INDEX = 50L
@@ -202,6 +216,8 @@ object SonyCode {
     /** True for codes SCAI has a name for. The rest is listed with its number and cannot be changed: nobody knows what it does. */
     fun known(code: Int): Boolean = !name(code).startsWith(UNKNOWN)
     private const val UNKNOWN = "Property 0x"
+    /** The name of an entry nobody has a name for. */
+    fun numberName(code: Int): String = UNKNOWN + "%04X".format(code)
 
     fun name(code: Int): String = when (code) {
         ExposureProgram -> "Exposure mode"
@@ -306,7 +322,7 @@ object SonyCode {
         LookSharpness -> "Creative Look: sharpness"
         LookSharpnessRange -> "Creative Look: sharpness range"
         LookClarity -> "Creative Look: clarity"
-        else -> UNKNOWN + "%04X".format(code)
+        else -> numberName(code)
     }
 }
 
@@ -581,7 +597,7 @@ object SonyFormat {
         val den = raw and 0xFFFF
         if (den == 0L) return hex(raw)
         return when {
-            num == 1L && den != 1L -> "1/$den"
+            num == 1L && den > 2L -> "1/$den" // half a second is 0.5" on the cameras
             num % den == 0L -> "${num / den}\"" // new bodies send 30 s as 300/10
             else -> {
                 val s = num.toDouble() / den

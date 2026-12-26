@@ -1463,9 +1463,9 @@ internal object Vi {
         "Give it back to the camera" to "Trả quyền cho máy ảnh",
         "The camera decides this now. To change it from the phone, open Control and choose “Change from the phone”." to
             "Máy ảnh đang giữ quyền đổi mục này. Để đổi từ điện thoại, mở Điều khiển rồi chọn “Đổi từ điện thoại”.",
-        "Without a name" to "Chưa rõ tên",
-        "The camera also reports %d values that SCAI has no name for. They are only shown here and never changed." to
-            "Máy ảnh còn gửi %d thông số mà SCAI chưa biết tên. SCAI chỉ hiển thị chúng ở đây và không bao giờ thay đổi.",
+        "Unexplained values" to "Thông số chưa rõ nghĩa",
+        "The camera also reports %d values whose meaning SCAI does not know. They are only shown here and never changed." to
+            "Máy ảnh còn gửi %d thông số mà SCAI chưa rõ nghĩa. SCAI chỉ hiển thị ở đây và không bao giờ thay đổi.",
         "Show them" to "Hiện các thông số này",
         "Hide them" to "Ẩn các thông số này",
         "Newest Sony protocol" to "Giao thức Sony mới nhất",

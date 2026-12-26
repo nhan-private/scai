@@ -90,10 +90,13 @@ enum class PropGroup { EXPOSURE, COLOR, FOCUS, SHOOTING, FILE, ADVANCED }
  * never add values: only what the camera reports is listed.
  */
 data class PropOption(val key: String, val label: String, val tag: String? = null) {
-    /** Shown as the camera's own number, because its name is not known. */
-    val isCode: Boolean get() = NUMBER.matches(label)
+    val isCode: Boolean get() = isCode(label)
 
-    private companion object { val NUMBER = Regex("(Code )?0x[0-9A-F]+") }
+    companion object {
+        private val NUMBER = Regex("(Code )?0x[0-9A-F]+")
+        /** The camera's own number, written that way because its name is not known. */
+        fun isCode(label: String): Boolean = NUMBER.matches(label)
+    }
 }
 
 /** Protocol-independent meanings of camera values (used for Auto toggles, Kelvin, groupings). */
@@ -146,7 +149,12 @@ data class CameraProp(
     val currentTag: String? = null,
     /** False for entries SCAI has no name for: shown with their number, and never changed. */
     val known: Boolean = true,
-)
+    /** Where "All settings" lists it. */
+    val group: PropGroup = id.group,
+) {
+    /** Says nothing to a person: it has no name, or it is a state whose number nobody has explained. */
+    val unexplained: Boolean get() = !known || id == PropId.OTHER && !writable && options.isEmpty() && PropOption.isCode(valueLabel)
+}
 
 enum class FocusState { IDLE, FOCUSING, FOCUSED, FAILED }
 

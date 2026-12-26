@@ -1,6 +1,7 @@
 package app.scai.core.sony
 
 import app.scai.core.camera.CameraProp
+import app.scai.core.camera.PropGroup
 import app.scai.core.camera.PropId
 import app.scai.core.camera.PropOption
 import app.scai.core.ptp.PtpPropDesc
@@ -35,7 +36,8 @@ internal class SonyPropList {
         !(SonyNotches.applies(b.code, level) && b.isRange) && a.copy(current = b.current, factoryDefault = b.factoryDefault) == b
 
     private fun prop(d: PtpPropDesc, id: PropId, level: Int, kept: List<PropOption>?): CameraProp {
-        val known = SonyCode.known(d.code)
+        // The name libgphoto2 gives 0xD216 does not fit bodies that have a switch there.
+        val known = SonyCode.known(d.code) && !(d.code == SonyCode.ExposeIndex && id == PropId.OTHER)
         val turned = SonyNotches.applies(d.code, level)
         val options = kept ?: when {
             // Nobody knows what the values of an unnamed setting do; a state has nothing to choose.
@@ -50,7 +52,7 @@ internal class SonyPropList {
         return CameraProp(
             id = id,
             code = "0x%04X".format(d.code),
-            label = SonyCode.name(d.code),
+            label = if (known) SonyCode.name(d.code) else SonyCode.numberName(d.code),
             valueLabel = SonyFormat.format(d, d.current),
             currentKey = if (turned) SonyFormat.key(PtpValue.Num(SonyNotches.plain(d.code, d.current.asLong), d.dataType)) else SonyFormat.key(d.current),
             options = options,
@@ -60,6 +62,7 @@ internal class SonyPropList {
             numericRange = if (d.isRange && d.rangeMin is PtpValue.Num && d.rangeMax is PtpValue.Num) d.rangeMin.asInt..d.rangeMax.asInt else null,
             currentTag = SonyFormat.tag(d.code, d.current),
             known = known,
+            group = if (known) SonyCode.group(d.code, id) else PropGroup.ADVANCED,
         )
     }
 
@@ -72,8 +75,9 @@ internal class SonyPropList {
     private companion object {
         /** Longer ranges are no choice of values any more. */
         const val MAX_RANGE_VALUES = 400
-        /** Shown elsewhere: photos waiting, focus and the recording state. */
-        val STATES = setOf(SonyCode.ObjectInMemory, SonyCode.FocusFound, SonyCode.MovieRecordingState)
-        val ORDER = compareBy<CameraProp>({ it.id.group.ordinal }, { it.id.ordinal }, { it.code })
+        /** Shown elsewhere: photos waiting, focus, the magnifier and the recording state. The clock is always empty. */
+        val STATES = setOf(SonyCode.ObjectInMemory, SonyCode.FocusFound, SonyCode.MovieRecordingState, SonyCode.FocusMagnifierStatus,
+            SonyCode.CurrentFocusMagnifierRatio, SonyCode.FocusMagnifierPosition, SonyCode.FocusMagnifierSetting, SonyCode.DateTimeSet)
+        val ORDER = compareBy<CameraProp>({ it.group.ordinal }, { it.id.ordinal }, { it.code })
     }
 }

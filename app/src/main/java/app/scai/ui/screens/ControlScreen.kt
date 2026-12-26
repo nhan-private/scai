@@ -113,9 +113,9 @@ fun ControlScreen(vm: AppViewModel, bars: PaddingValues, onConnect: () -> Unit) 
     var picking by remember { mutableStateOf<CameraProp?>(null) }
     var view by rememberSaveable { mutableIntStateOf(0) }
     var filter by rememberSaveable { mutableIntStateOf(0) }
-    var showUnnamed by rememberSaveable { mutableStateOf(false) }
+    var showUnexplained by rememberSaveable { mutableStateOf(false) }
     val dials = remember(props) { DialPriority.of(props) }
-    val (named, unnamed) = remember(props) { props.partition { it.known } }
+    val (settings, unexplained) = remember(props) { props.partition { !it.unexplained } }
 
     if (link !is LinkState.Connected || Capability.PROPERTY_CONTROL !in caps) {
         Page(bars) {
@@ -165,21 +165,21 @@ fun ControlScreen(vm: AppViewModel, bars: PaddingValues, onConnect: () -> Unit) 
                         }
                     }
                     for (g in filters[filter].second) {
-                        val list = named.filter { it.id.group == g }
+                        val list = settings.filter { it.group == g }
                         if (list.isEmpty() && g != PropGroup.FOCUS) continue
                         wide("title$g") { SectionHeader(t(groupLabel(g)), Modifier.padding(top = 0.dp)) }
                         if (g == PropGroup.FOCUS) wide("focus") { FocusPanel(vm, caps) }
                         items(list, key = { it.code + it.id }) { p -> PropTile(p, onPick = { picking = p }, onStep = { d -> vm.stepProperty(p, d) }) }
                     }
-                    if (filter == 0 && unnamed.isNotEmpty()) {
-                        wide("unnamed") {
+                    if (filter == 0 && unexplained.isNotEmpty()) {
+                        wide("unexplained") {
                             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                                SectionHeader(t("Without a name"), Modifier.padding(top = 0.dp))
-                                Text(t("The camera also reports %d values that SCAI has no name for. They are only shown here and never changed.", unnamed.size), style = ScaiType.body, color = ScaiColors.TextSecondary)
-                                GlassButton(t(if (showUnnamed) "Hide them" else "Show them"), { showUnnamed = !showUnnamed }, icon = if (showUnnamed) Glyph.ChevronUp else Glyph.ChevronDown)
+                                SectionHeader(t("Unexplained values"), Modifier.padding(top = 0.dp))
+                                Text(t("The camera also reports %d values whose meaning SCAI does not know. They are only shown here and never changed.", unexplained.size), style = ScaiType.body, color = ScaiColors.TextSecondary)
+                                GlassButton(t(if (showUnexplained) "Hide them" else "Show them"), { showUnexplained = !showUnexplained }, icon = if (showUnexplained) Glyph.ChevronUp else Glyph.ChevronDown)
                             }
                         }
-                        if (showUnnamed) items(unnamed, key = { it.code + it.id }) { p -> PropTile(p, onPick = {}, onStep = {}) }
+                        if (showUnexplained) items(unexplained, key = { it.code + it.id }) { p -> PropTile(p, onPick = {}, onStep = {}) }
                     }
                 }
                 wide("note") {

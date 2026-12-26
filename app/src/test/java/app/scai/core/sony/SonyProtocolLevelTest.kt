@@ -3,19 +3,25 @@ package app.scai.core.sony
 import app.scai.core.camera.CameraProp
 import app.scai.core.camera.Capability
 import app.scai.core.camera.ConnectionKind
+import app.scai.core.camera.LensInfo
 import app.scai.core.camera.PropId
+import app.scai.core.camera.SessionEvent
+import app.scai.core.camera.ValueTag
 import app.scai.core.ptp.PtpIpTransport
 import app.scai.core.ptp.PtpSession
 import app.scai.core.ptp.PtpType
 import app.scai.core.sony.SimulatedSonyCamera.SimProp
 import app.scai.core.sony.SimulatedSonyCamera.Trouble
 import java.util.UUID
+import java.util.concurrent.CopyOnWriteArrayList
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.take
 import kotlinx.coroutines.flow.toList
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import org.junit.After
@@ -288,7 +294,9 @@ class SonyProtocolLevelTest {
         sim.props += SimProp(SonyCode.PriorityMode, PtpType.UINT8, 0, listOf(0, 1))
         val cam = connect(sim)
         assertTrue("SCAI does not take it by itself", sim.setCalls.none { it.first == SonyCode.PriorityMode })
-        runBlocking { cam.setProperty(PropId.OTHER, "0xD25A", "1") }
+        val dials = cam.prop(PropId.CONTROL_PRIORITY)
+        assertEquals(ValueTag.PRIORITY_CAMERA, dials.currentTag)
+        cam.set(PropId.CONTROL_PRIORITY, dials.options.first { it.tag == ValueTag.PRIORITY_PHONE }.key)
         assertEquals(1L, sim.prop(SonyCode.PriorityMode).current)
         runBlocking { cam.close() }
         assertEquals(0L, sim.prop(SonyCode.PriorityMode).current)
@@ -299,6 +307,46 @@ class SonyProtocolLevelTest {
         val cam = connect(sim)
         runBlocking { cam.close() }
         assertEquals(1L, sim.prop(SonyCode.PriorityMode).current); assertNull(sim.setCalls.firstOrNull { it.first == SonyCode.PriorityMode })
+    }
+
+    // --- focus where the finger is
+
+    @Test fun aTouchSendsThePointAndTellsOnceWhichAreaItNeeds() = SimulatedSonyCamera(photoProps = true).use { sim ->
+        sim.props += SimProp(SonyCode.FocusFound, PtpType.UINT8, 2, writable = false)
+        val cam = connect(sim)
+        val told = CopyOnWriteArrayList<String>()
+        scope.launch(start = CoroutineStart.UNDISPATCHED) { cam.events.collect { if (it is SessionEvent.Message) told += it.text } }
+        runBlocking { withTimeout(20_000) { cam.touchFocus(0f, 0f); cam.touchFocus(1f, 1f); cam.touchFocus(0.5f, 0.25f) } }
+        assertEquals("on the grid of 640 × 480 that libgphoto2 describes", listOf(0 to 0, 639 to 479, 319 to 119), sim.focusPoints.toList())
+        assertEquals("the area is Wide", listOf(SonyPtpCamera.SPOT_AREA), told.toList())
+        assertEquals("half press, then released", listOf(2, 1), sim.buttonCalls.filter { it.first == SonyCode.AutoFocusButton }.map { it.second }.take(2))
+        runBlocking { cam.close() }
+    }
+
+    @Test fun withASpotThereIsNothingToTell() = SimulatedSonyCamera(photoProps = true).use { sim ->
+        sim.props += SimProp(SonyCode.FocusFound, PtpType.UINT8, 2, writable = false)
+        sim.prop(SonyCode.FocusArea).current = 0x0102
+        val cam = connect(sim)
+        val told = CopyOnWriteArrayList<SessionEvent>()
+        scope.launch(start = CoroutineStart.UNDISPATCHED) { cam.events.collect { if (it is SessionEvent.Message) told += it } }
+        runBlocking { withTimeout(20_000) { cam.touchFocus(0.5f, 0.5f) } }
+        assertTrue("$told", told.isEmpty())
+        runBlocking { cam.close() }
+    }
+
+    // --- the lens
+
+    @Test fun theLensIsNamedInProtocol3Only() = SimulatedSonyCamera().use { sim ->
+        sim.props += SimProp(SonyCode.LensName, PtpType.STR, 0, writable = false, text = "24-70mm F2.8 DG DN | Art 019")
+        sim.props += SimProp(SonyCode.ZoomFocalLength, PtpType.UINT32, 35_000_000, writable = false)
+        val cam = connect(sim)
+        val lens = LensInfo.of(cam.properties.value, cam.protocolLevel)!!
+        assertEquals("24-70mm F2.8 DG DN | Art 019", lens.name); assertEquals(35f, lens.focalLengthMm)
+        assertNull(LensInfo.of(cam.properties.value, 200))
+        assertTrue("the support report names the lens", runBlocking { cam.diagnostics() }.contains("\"24-70mm F2.8 DG DN | Art 019\""))
+        runBlocking { cam.close() }
+        sim.prop(SonyCode.LensName).text = "----"
+        connect(sim).let { none -> assertNull("no lens", LensInfo.of(none.properties.value, none.protocolLevel)); runBlocking { none.close() } }
     }
 
     // --- the first photo

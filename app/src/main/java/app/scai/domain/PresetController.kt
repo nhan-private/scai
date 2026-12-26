@@ -127,13 +127,24 @@ object Presets {
         return ShootingPreset(UUID.randomUUID().toString(), name.trim().take(MAX_NAME), kind, values, model, now)
     }
 
+    /**
+     * The setting [v] was saved from, and its value the way this connection writes it. The same camera uses other codes and
+     * numbers in Sony's older protocol (Movie M is 0x8053 there and 0x78053 in 3.00), so a preset saved in one is found in the
+     * other by the setting and by the name of the value, and only when exactly one fits.
+     */
+    fun find(v: PresetValue, props: List<CameraProp>): Pair<CameraProp, String>? {
+        val p = props.firstOrNull { it.code == v.code && it.id == v.propId } ?: props.filter { it.id == v.propId }.singleOrNull() ?: return null
+        if (p.currentKey == v.key || p.options.any { it.key == v.key }) return p to v.key
+        return p to (p.options.filter { it.label == v.valueLabel && !it.isCode }.singleOrNull()?.key ?: v.key)
+    }
+
     fun planItem(v: PresetValue, props: List<CameraProp>): PlanItem {
-        val p = props.firstOrNull { it.code == v.code } ?: return PlanItem(v, PlanStatus.NOT_REPORTED, null)
+        val (p, key) = find(v, props) ?: return PlanItem(v, PlanStatus.NOT_REPORTED, null)
         val status = when {
-            p.currentKey == v.key -> PlanStatus.ALREADY
+            p.currentKey == key -> PlanStatus.ALREADY
             !p.writable -> PlanStatus.READ_ONLY
             p.stepOnly -> PlanStatus.STEP_ONLY
-            p.options.isNotEmpty() && p.options.none { it.key == v.key } -> PlanStatus.NOT_OFFERED
+            p.options.isNotEmpty() && p.options.none { it.key == key } -> PlanStatus.NOT_OFFERED
             p.options.isEmpty() && p.numericRange == null -> PlanStatus.NOT_OFFERED
             else -> PlanStatus.READY
         }
@@ -294,9 +305,9 @@ class PresetController(
                 out += when (item.status) {
                     PlanStatus.ALREADY -> ApplyItem(v, ApplyStatus.ALREADY, null)
                     PlanStatus.READY -> {
-                        val prop = store.properties.value.first { it.code == v.code }
                         try {
-                            controls.setVerifiedExclusive(prop, v.key)
+                            val (prop, key) = Presets.find(v, store.properties.value) ?: throw UserFacingException(Presets.reasonOf(PlanStatus.NOT_REPORTED))
+                            controls.setVerifiedExclusive(prop, key)
                             ApplyItem(v, ApplyStatus.APPLIED, null)
                         } catch (c: CancellationException) {
                             throw c

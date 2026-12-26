@@ -6,6 +6,7 @@ import app.scai.core.camera.MagnifierAction
 import app.scai.core.camera.UnsupportedByCameraException
 import app.scai.core.ptp.PtpIpTransport
 import app.scai.core.ptp.PtpSession
+import app.scai.core.ptp.PtpType
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -74,6 +75,41 @@ class FocusMagnifierSimTest {
         val presses = sim.buttonCalls.filter { it.first in SonyCode.magnifierControls && it.second == 2 }.map { it.first }
         assertEquals(listOf(SonyCode.RemoteKeyUp, SonyCode.RemoteKeyDown, SonyCode.RemoteKeyLeft, SonyCode.RemoteKeyRight), presses)
         runBlocking { cam.close() }
+    }
+
+    /** Bodies from 2020 on list no keys in protocol 3.00 but one value: the ratio and the position in one number. The list holds ratios only. */
+    @Test fun newBodiesTakeOneValueForRatioAndPosition() = SimulatedSonyCamera(photoProps = true).use { sim ->
+        val ratios = listOf(0L, 10, 21, 41) // off, 1.0, 2.1 and 4.1, as recorded from an α7S III
+        sim.props += SimulatedSonyCamera.SimProp(SonyCode.FocusMagnifierSetting, PtpType.UINT64, 0, ratios.map { (it shl 32) or 0xFFFFFFFFL })
+        val cam = connect(sim)
+        assertTrue(Capability.FOCUS_MAGNIFY in cam.capabilities.value); assertTrue(Capability.FOCUS_MAGNIFY_MOVE in cam.capabilities.value)
+        fun now() = sim.prop(SonyCode.FocusMagnifierSetting).current.let { Triple(it ushr 32, (it ushr 16) and 0xFFFF, it and 0xFFFF) }
+        runBlocking {
+            cam.focusMagnifier(MagnifierAction.LEFT)
+            assertEquals("nothing to move while the whole picture is shown", Triple(0L, 0L, 0L), now())
+            cam.focusMagnifier(MagnifierAction.STEP); assertEquals(10L, now().first)
+            cam.focusMagnifier(MagnifierAction.STEP); assertEquals(21L, now().first)
+            val (_, x, y) = now()
+            cam.focusMagnifier(MagnifierAction.RIGHT); cam.focusMagnifier(MagnifierAction.DOWN)
+            assertTrue("${now()}", now().first == 21L && now().second > x && now().third > y)
+            cam.focusMagnifier(MagnifierAction.STEP); assertEquals(41L, now().first)
+            cam.focusMagnifier(MagnifierAction.STEP); assertEquals("from the largest back to the smallest", 10L, now().first)
+            cam.focusMagnifier(MagnifierAction.EXIT); assertEquals(0L, now().first)
+        }
+        assertTrue("no keys", sim.buttonCalls.none { it.first in SonyCode.magnifierControls })
+        runBlocking { cam.close() }
+    }
+
+    @Test fun thePositionStaysInsideThePicture() {
+        val listed = listOf(0L, 10, 42, 85).map { (it shl 32) or 0xFFFFFFFFL }
+        var v = SonyMagnifier.target(0, listed, MagnifierAction.STEP)!!
+        assertEquals("starts in the middle", 10L, SonyMagnifier.ratio(v))
+        repeat(50) { v = SonyMagnifier.target(v, listed, MagnifierAction.LEFT)!!; v = SonyMagnifier.target(v, listed, MagnifierAction.UP)!! }
+        assertEquals(0L, v and 0xFFFFFFFFL)
+        repeat(50) { v = SonyMagnifier.target(v, listed, MagnifierAction.RIGHT)!!; v = SonyMagnifier.target(v, listed, MagnifierAction.DOWN)!! }
+        assertEquals((639L shl 16) or 479L, v and 0xFFFFFFFFL)
+        // A camera that lists nothing cannot be asked to enlarge.
+        assertEquals(null, SonyMagnifier.target(0, emptyList(), MagnifierAction.STEP))
     }
 
     @Test fun magnifierKeysAreNotShownAsEditableProperties() {

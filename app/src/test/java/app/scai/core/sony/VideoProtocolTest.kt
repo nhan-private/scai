@@ -165,7 +165,7 @@ class VideoProtocolTest {
         val c = controls(connect(s))
         val fmt = c.v(PhotoSetting.MOVIE_FORMAT)
         assertEquals(listOf("Code 0x0", "Code 0x1", "Code 0x2"), fmt.prop.options.map { it.label })
-        assertTrue(fmt.note!!.contains("Sony does not publish their names"))
+        assertTrue(fmt.note!!, fmt.note!!.contains("SCAI does not know their names"))
         runBlocking { withTimeout(8000) { c.select(fmt, fmt.prop.options[2].key)!!.join() } }
         assertEquals(0x02L, s.setCalls.last { it.first == SonyCode.FileFormatMovie }.second)
         val rs = c.v(PhotoSetting.MOVIE_RECORDING)

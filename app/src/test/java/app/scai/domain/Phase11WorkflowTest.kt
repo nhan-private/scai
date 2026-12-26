@@ -152,6 +152,29 @@ class Phase11WorkflowTest {
         assertEquals(PropId.EXPOSURE_MODE, plan.items.first().value.propId)
     }
 
+    /** The same camera in Sony's other protocol: another code for ISO, another number for the same mode, today's names for focus areas. */
+    @Test fun aPresetFromTheOtherProtocolIsMatchedByNameAndOnlyWhenOneFits() {
+        fun v(id: PropId, code: String, key: String, label: String) = PresetValue(id, code, id.name, key, label)
+        val mode = choice(PropId.EXPOSURE_MODE, "0x500E", "Exposure mode", "65538", Triple("65538", "P", ValueTag.EXPO_P), Triple("491603", "Movie M", ValueTag.EXPO_MOVIE_M))
+        val drive = choice(PropId.DRIVE_MODE, "0x5013", "Drive mode", "1", Triple("1", "Single", null), Triple("65538", "Continuous", null), Triple("98323", "Continuous", null))
+        val area = choice(PropId.FOCUS_AREA, "0xD22C", "Focus area", "1", Triple("1", "Wide", null), Triple("258", "Spot M", null))
+        val quality = choice(PropId.MOVIE_QUALITY, "0xD242", "Movie recording setting", "61", Triple("61", "Code 0x3D", null), Triple("63", "Code 0x3F", null))
+        val now = listOf(mode, iso(), drive, area, quality)
+        assertEquals("491603", Presets.find(v(PropId.EXPOSURE_MODE, "0x500E", "32851", "Movie M"), now)!!.second)
+        assertEquals("0xD21E" to "3200", Presets.find(v(PropId.ISO, "0xD226", "3200", "3200"), now)!!.let { it.first.code to it.second })
+        assertEquals("258", Presets.find(v(PropId.FOCUS_AREA, "0xD22C", "258", "Flexible Spot M"), now)!!.second)
+        assertEquals("two values with this name", PlanStatus.NOT_OFFERED, Presets.planItem(v(PropId.DRIVE_MODE, "0x5013", "2", "Continuous"), now).status)
+        assertEquals("a number is no name", PlanStatus.NOT_OFFERED, Presets.planItem(v(PropId.MOVIE_QUALITY, "0xD242", "62", "Code 0x3D"), now).status)
+        assertEquals("already there under its other number", PlanStatus.ALREADY, Presets.planItem(v(PropId.EXPOSURE_MODE, "0x500E", "2", "P"), now).status)
+        assertEquals(PlanStatus.NOT_REPORTED, Presets.planItem(v(PropId.METERING, "0x500B", "1", "Multi"), now).status)
+        // It is sent the way the camera writes it now.
+        val cam = TestCameraSession(setOf(Capability.PROPERTY_CONTROL), now)
+        val (c, _) = presets(cam)
+        val r = runBlocking { withTimeout(5000) { c.apply(ShootingPreset("1", "Old", PresetKind.VIDEO, listOf(v(PropId.EXPOSURE_MODE, "0x500E", "32851", "Movie M")), "", 0)) } }
+        assertTrue(r.items.toString(), r.complete)
+        assertEquals("491603", cam.properties.value.first { it.id == PropId.EXPOSURE_MODE }.currentKey)
+    }
+
     @Test fun presetsSurviveAppRestartAndCorruptEntriesAreDropped() {
         val f = tmp.newFile("p.json")
         val a = Presets.capture("One", PresetKind.PHOTO, listOf(modeProp(), iso()), "M1")
