@@ -7,7 +7,7 @@ every launch. So a version is released only after these steps, in this order:
 2. `apksigner verify` and `zipalign -c -P 16` on the signed APK; the certificate must be the one below.
 3. **Install the signed release APK (not the debug build) on an emulator, once fresh and once over the previous
    version, open it, open every tab, and read logcat.** Any `FATAL EXCEPTION` stops the release. The emulator also
-   works without KVM (`-accel off`), only slowly. Then:
+   works without KVM (`-accel off`), only slowly; how to set it up is in `tools/emulator/README.md`. Then:
    * nothing else may run on the computer meanwhile. The emulator draws in software; on a busy computer Android reports
      "not responding" for apps that are fine;
    * include the oldest supported Android. Open each tab several times and enlarge the pictures, in both appearances:
@@ -18,6 +18,9 @@ every launch. So a version is released only after these steps, in this order:
    * let the simulated camera stay silent at an address of its own on the phone's network, then on the phone's own hotspot:
      the search must find it both times (0.7.0). An emulator's Wi-Fi without internet is given up by Android 10 after a
      while; join it again in the phone's settings before blaming SCAI;
+   * plug the simulated camera into the emulator's **USB port** (`tools/emulator/README.md`): with SCAI closed, with SCAI open, and on
+     a complete phone image once without *always open SCAI*. The start of the background service, the size of every read and
+     Android's own questions only show there (0.7.1);
    * run the conditions listed in `docs/design/TEST_REPORT.md`, section 3.
 4. Store the R8 mapping file in `docs/release-mapping/`, so a crash report from this version can be read.
 5. **`targetSdk` stays at 36 until SCAI asks for `ACCESS_LOCAL_NETWORK`.** An app that targets 37 is shut out of the local

@@ -14,3 +14,4 @@ keystore.properties
 /dist/
 /signing/
 .kotlin/
+/tools/emulator/attach
