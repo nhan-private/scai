@@ -732,7 +732,7 @@ internal object Vi {
         "Screen locked. Touch and hold to unlock." to "Đã khóa màn hình. Chạm và giữ để mở khóa.",
         "This picture is old. Starting Live View again, try %d of %d." to "Hình này đã cũ. Đang mở lại Live View, lần %d trên %d.",
         "Live View stopped. %s" to "Live View đã dừng. %s",
-        "This picture is old. Nothing new from the camera for %s s." to "Hình này đã cũ. Máy ảnh chưa gửi hình mới trong %s giây.",
+        "This picture is old. Nothing new from the camera for %d s." to "Hình này đã cũ. Máy ảnh chưa gửi hình mới trong %d giây.",
         "Start again" to "Mở lại",
         "Video device" to "Thiết bị video",
         "Camera temperature" to "Nhiệt độ máy ảnh",

@@ -118,7 +118,7 @@ class FrameAnalyzer(
         val drawFalse = overlays && s.falseColor && falseColorOut != null
         if (drawOverlay || drawFalse) {
             val l = luma
-            val phase = ((frame / 2) % 8).toInt()
+            val phase = ((frame / 2) % ZebraTool.period(w)).toInt()
             val fcTable = if (drawFalse) FalseColorTool.tableFor(ExposureTool.curveFor(s.scopesSource, s.profile)) else null
             val filtered = drawOverlay && s.peaking && s.peakingNoiseFilter
             if (filtered && edgeMask.size < n) { edgeMask = ByteArray(n); allocations.incrementAndGet() }

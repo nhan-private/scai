@@ -53,6 +53,7 @@ import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
@@ -140,6 +141,7 @@ import app.scai.ui.components.fadeEnds
 import app.scai.ui.components.keyAccess
 import app.scai.ui.components.rememberLivePicture
 import app.scai.ui.components.stripLayoutOf
+import app.scai.ui.decimal
 import app.scai.ui.glass.GlassBackdropHost
 import app.scai.ui.glass.GlassKind
 import app.scai.ui.glass.GlassSurface
@@ -153,7 +155,6 @@ import app.scai.ui.theme.ScaiColors
 import app.scai.ui.theme.ScaiType
 import app.scai.ui.theme.Tone
 import kotlinx.coroutines.delay
-import java.util.Locale
 import kotlin.math.roundToInt
 
 /** Room for the shutter column beside the picture in landscape. */
@@ -299,7 +300,7 @@ private fun Monitor(vm: AppViewModel, window: IntSize, immersive: Boolean, onImm
             val staleSettings = cameraControls && status.propertiesStale
             // Short notes, each on its own line under the bar and the banner: none may cover another.
             if (!locked && (zoom > 1.05f || paused || staleSettings)) Column(Modifier.fillMaxWidth().padding(top = 8.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                if (zoom > 1.05f) StatusPill(t("Enlarged %s times on screen", String.format(Locale.US, "%.1f", zoom)), ScaiColors.Accent, icon = Glyph.ZoomIn, onPicture = true)
+                if (zoom > 1.05f) StatusPill(t("Enlarged %s times on screen", decimal(zoom)), ScaiColors.Accent, icon = Glyph.ZoomIn, onPicture = true)
                 if (paused) StatusPill(t("The picture pauses while a photo is downloaded"), ScaiColors.Info, icon = Glyph.Download, onPicture = true)
                 if (staleSettings) StatusPill(t("Settings could not be read and may have changed"), ScaiColors.Warn, icon = Glyph.Warning, onPicture = true)
             }
@@ -418,13 +419,15 @@ private fun ImmersiveSystemBars(on: Boolean) {
 /** The picture on screen is no longer live: says why, and offers a restart where one can help. */
 @Composable
 private fun LiveViewBanner(live: LiveViewStatus, modifier: Modifier, onRetry: () -> Unit) {
+    // A screen reader says it when it comes up or means something new, not again with every second that passes.
+    val news by produceState(true, live.phase, live.recoveryAttempt) { value = true; delay(900); value = false }
     GlassSurface(modifier.widthIn(max = 520.dp).fillMaxWidth(), radius = 20.dp, kind = GlassKind.Panel) {
-        Row(Modifier.padding(start = 14.dp, end = 10.dp, top = 8.dp, bottom = 8.dp).semantics { liveRegion = LiveRegionMode.Polite }, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        Row(Modifier.padding(start = 14.dp, end = 10.dp, top = 8.dp, bottom = 8.dp).semantics { if (news) liveRegion = LiveRegionMode.Polite }, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             ScaiIcon(Glyph.VideoOff, null, Modifier.size(20.dp), tint = ScaiColors.Warn)
             Text(when (live.phase) {
                 LiveViewPhase.RECOVERING -> t("This picture is old. Starting Live View again, try %d of %d.", live.recoveryAttempt, LiveViewController.MAX_ATTEMPTS)
                 LiveViewPhase.FAILED -> t("Live View stopped. %s", live.message?.let { t(it) } ?: "").trim()
-                else -> t("This picture is old. Nothing new from the camera for %s s.", String.format(Locale.US, "%.1f", live.frameAgeMillis / 1000f))
+                else -> t("This picture is old. Nothing new from the camera for %d s.", live.frameAgeMillis / 1000)
             }, style = ScaiType.caption, color = ScaiColors.TextPrimary, modifier = Modifier.weight(1f))
             if (live.phase == LiveViewPhase.FAILED || live.phase == LiveViewPhase.STALLED) GlassButton(t("Start again"), onRetry)
         }
@@ -570,17 +573,27 @@ private fun UvcTexture(vm: AppViewModel, id: String, modifier: Modifier) {
 private fun Segment.draw(scope: DrawScope, color: Color, width: Float, effect: PathEffect? = null) =
     scope.drawLine(color, Offset(x1, y1), Offset(x2, y2), width, pathEffect = effect)
 
+/** What lies below a [line] on the picture: a dark edge, because a light line alone disappears in a bright sky. */
+private fun edge(line: Color) = Color.Black.copy(alpha = line.alpha * .8f)
+private val EdgeWidth = 1.5.dp
+private val EdgeThenLine = booleanArrayOf(true, false)
+
 private fun DrawScope.drawGuides(g: Guides, line: Color, desqueezed: Color?, frame: Rect) {
-    val sw = 1.dp.toPx()
     val mask = Color.Black.copy(alpha = 0.55f)
     g.masks.forEach { drawRect(mask, Offset(it.left, it.top), Size(it.width, it.height)) }
-    g.aspectEdges.forEach { it.draw(this, line, sw) }
-    g.lines.forEach { it.draw(this, line, sw) }
     val dash = PathEffect.dashPathEffect(floatArrayOf(10f, 8f))
-    g.safeAreas.forEach { (b, a) ->
-        drawRect(Color.White.copy(alpha = a), Offset(b.left, b.top), Size(b.width, b.height), style = Stroke(sw, pathEffect = dash))
+    // First the edges of all lines, then the lines, so that no edge cuts through a line it crosses.
+    for (below in EdgeThenLine) {
+        val sw = 1.dp.toPx() + if (below) EdgeWidth.toPx() else 0f
+        val c = if (below) edge(line) else line
+        g.aspectEdges.forEach { it.draw(this, c, sw) }
+        g.lines.forEach { it.draw(this, c, sw) }
+        g.safeAreas.forEach { (b, a) ->
+            val white = Color.White.copy(alpha = a)
+            drawRect(if (below) edge(white) else white, Offset(b.left, b.top), Size(b.width, b.height), style = Stroke(sw, pathEffect = dash))
+        }
+        g.centerMark.forEach { it.draw(this, if (below) edge(Color.White) else Color.White, sw + .5.dp.toPx()) }
     }
-    g.centerMark.forEach { it.draw(this, Color.White, 1.5.dp.toPx()) }
     if (desqueezed != null) drawRect(desqueezed, frame.topLeft, frame.size, style = Stroke(1.5.dp.toPx()))
 }
 
@@ -591,7 +604,9 @@ private fun DrawScope.drawFocusFrame(r: Rect, f: FocusFrame, inFocus: Color) {
         f.kind == FocusFrameKind.FACE || f.kind == FocusFrameKind.TRACKING -> Color.White
         else -> Color.White.copy(alpha = 0.7f)
     }
-    drawRect(c, r.topLeft, r.size, style = Stroke((if (f.main) 2f else 1f).dp.toPx()))
+    val sw = (if (f.main) 2f else 1f).dp.toPx()
+    drawRect(edge(c), r.topLeft, r.size, style = Stroke(sw + EdgeWidth.toPx()))
+    drawRect(c, r.topLeft, r.size, style = Stroke(sw))
 }
 
 /** Corner brackets where the camera was asked to focus; they turn green once it is in focus. */

@@ -152,7 +152,7 @@ private fun ExposureTools(m: MonitorSettings, set: ((MonitorSettings) -> Monitor
         Chips { GlassChip(t("Ignore noise"), m.peakingNoiseFilter, { set { it.copy(peakingNoiseFilter = !it.peakingNoiseFilter) } }) }
     }
     if (m.zebra) {
-        SliderRow(t("Zebra on highlights"), m.zebraLevel.toFloat(), 70f..105f, "${m.zebraLevel}%", { v -> set { it.copy(zebraLevel = v.roundToInt()) } })
+        SliderRow(t("Zebra on highlights"), m.zebraLevel.toFloat(), 70f..100f, "${m.zebraLevel}%", { v -> set { it.copy(zebraLevel = v.roundToInt()) } })
         SliderRow(t("Zebra on shadows"), m.zebraLowLevel.toFloat(), 0f..20f, if (m.zebraLowLevel == 0) t("Off") else "${m.zebraLowLevel}%", { v -> set { it.copy(zebraLowLevel = v.roundToInt()) } })
     }
     if (m.falseColor) SliderRow(t("False Color strength"), m.falseColorOpacity, 0.2f..1f, percent(m.falseColorOpacity), { v -> set { it.copy(falseColorOpacity = v) } })

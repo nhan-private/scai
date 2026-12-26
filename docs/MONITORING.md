@@ -69,7 +69,12 @@ The exposure caption always says which curve it assumed.
   The scale is SCAI's own. It does not copy Sony's or any other vendor's false-colour table.
 * **Zebra.** Stripes where luma ≥ the chosen level (`level% × 255`, rounded). The optional low
   zebra marks luma ≤ its level. The diagonal stripes cover 3/8 of the qualifying pixels and move
-  every 2 frames.
+  every 2 frames. Since 0.7.2 the stripes on highlights are dark: until then they were white, and could
+  not be seen on what they mark. Their width follows the picture (width ÷ 72, at least 8 pixels), and
+  the level ends at 100 %, because the 8-bit preview holds nothing above it.
+* **Lines on the picture.** Guides, centre mark and focus frames are drawn over a slightly wider dark
+  line, so that they also show on white. `MonitorWithCameraTest.marksShowOnAWhitePicture` measures all
+  of these marks on an all-white picture.
 * **Focus peaking.** Marks a pixel when the largest of its horizontal, vertical and diagonal
   luma gradients exceeds `110 − sensitivity·85`. It works on the processing-resolution image, not
   on the sensor.

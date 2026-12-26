@@ -60,6 +60,7 @@ import app.scai.ui.components.SettingRow
 import app.scai.ui.components.SheetHeader
 import app.scai.ui.components.StatusPill
 import app.scai.ui.components.UnavailableNote
+import app.scai.ui.decimal
 import app.scai.ui.glass.well
 import app.scai.ui.icons.Glyph
 import app.scai.ui.t
@@ -70,7 +71,6 @@ import app.scai.ui.theme.Tone
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import java.util.Locale
 
 // ------------------------------------------------------------------------------------------------ setup guide
 
@@ -184,8 +184,8 @@ internal fun DetailsSection(vm: AppViewModel) {
             s.linkInfo?.let { Fact(t("Link"), it) }
             if (reconnects > 0) Fact(t("Times reconnected"), reconnects.toString())
             if (live.frameWidth > 0 || live.fps > 0f) {
-                Fact(t("Live View"), String.format(Locale.US, "%d × %d · %.1f fps", live.frameWidth, live.frameHeight, live.fps))
-                Fact(t("Received from the camera"), String.format(Locale.US, "%.1f fps · %.1f ms", live.receivedFps, live.decodeMillis))
+                Fact(t("Live View"), "${live.frameWidth} × ${live.frameHeight} · ${decimal(live.fps)} fps")
+                Fact(t("Received from the camera"), "${decimal(live.receivedFps)} fps · ${decimal(live.decodeMillis)} ms")
             }
             s.liveViewSummary()?.let { Text(it, style = ScaiType.caption, color = ScaiColors.TextSecondary) }
         }

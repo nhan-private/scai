@@ -57,6 +57,7 @@ import app.scai.settings.ScopeMode
 import app.scai.settings.ScopePosition
 import app.scai.settings.WaveformScale
 import app.scai.ui.AppViewModel
+import app.scai.ui.decimal
 import app.scai.ui.glass.GlassKind
 import app.scai.ui.glass.GlassSurface
 import app.scai.ui.t
@@ -269,8 +270,7 @@ internal fun ExposureMeter(s: ScopeData) {
         Text(String.format(Locale.US, "%+.1f EV", s.evOffset), style = ScaiType.title, color = evColor(s.evOffset))
         Text(t("against 18%% grey (%s)", s.exposureCurve), style = ScopeText, color = ScaiColors.TextTertiary)
         Text("${t("Average")} ${(s.meanLuma / 2.55).toInt()} IRE", style = ScopeText, color = ScaiColors.TextSecondary)
-        fun percent(v: Double) = String.format(Locale.US, "%.1f%%", v)
-        Text("${t("Clipped")} ${percent(s.clippedPercent)} · ${t("Crushed")} ${percent(s.crushedPercent)}", style = ScopeText, color = ScaiColors.TextSecondary)
+        Text("${t("Clipped")} ${decimal(s.clippedPercent)}% · ${t("Crushed")} ${decimal(s.crushedPercent)}%", style = ScopeText, color = ScaiColors.TextSecondary)
     }
 }
 

@@ -1,5 +1,6 @@
 package app.scai.ui
 
+import java.io.File
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -24,6 +25,16 @@ class TranslationFormatTest {
             checked++
         }
         assertTrue("format texts checked: $checked", checked > 40)
+    }
+
+    /** Numbers that SCAI works out take the decimal sign of the language, also inside a sentence. */
+    @Test fun numbersAreWrittenInTheLanguage() {
+        assertEquals(listOf("5.6", "29.97"), listOf(I18n.decimal("en", 5.6f), I18n.decimal("en", 29.97, 2)))
+        assertEquals(listOf("5,6", "29,97"), listOf(I18n.decimal("vi", 5.6f), I18n.decimal("vi", 29.97, 2)))
+        val fixed = Regex("\\bt\\(\"[^\"]*\", [^)]*String\\.format\\(Locale\\.US")
+        val wrong = File("src/main/java/app/scai/ui").walkTopDown().filter { it.extension == "kt" }
+            .flatMap { f -> f.readLines().filter(fixed::containsMatchIn).map { "${f.name}: ${it.trim()}" } }.toList()
+        assertEquals("use decimal()", emptyList<String>(), wrong)
     }
 
     @Test fun exposureCaptionFormatsInBothLanguages() {

@@ -23,6 +23,9 @@ object I18n {
 
     /** Numbers inside sentences follow the language of the sentence, not the phone's. */
     fun locale(lang: String): Locale = if (lang == "vi") VIETNAMESE else Locale.US
+
+    /** A number that SCAI has worked out: 5,6 in Vietnamese. What the camera shows stays as it is there (F2.8, +0.3 EV). */
+    fun decimal(lang: String, value: Number, digits: Int = 1): String = String.format(locale(lang), "%.${digits}f", value.toDouble())
     private val VIETNAMESE = Locale.forLanguageTag("vi-VN")
 
     /** A text written by SCAI, in the language [lang]. Texts with changing parts ("Copying 3 files") are put together from patterns. */
@@ -134,6 +137,11 @@ const val FACTS = "\u00A0· "
 @Composable
 @ReadOnlyComposable
 fun fileSize(bytes: Long): String = if (bytes == PtpObjectInfo.SIZE_4GB_OR_MORE) "> 4 GB" else LocalMediaRepository.formatBytes(bytes, I18n.locale(LocalLanguage.current))
+
+/** See [I18n.decimal]. */
+@Composable
+@ReadOnlyComposable
+fun decimal(value: Number, digits: Int = 1): String = I18n.decimal(LocalLanguage.current, value, digits)
 
 @Composable
 fun dateTime(millis: Long, short: Boolean = false): String {

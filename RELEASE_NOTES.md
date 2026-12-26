@@ -1,12 +1,25 @@
 # SCAI 0.7.2-beta (versionCode 18) — 2026-12-26
 
-One fault that only Android 10 has, found while an emulated phone was overloaded on purpose. Updates in place over any 0.6.x and
-0.7.x (same signing key). On Android 11 and later nothing changes. **Not yet tested on a real phone or with a real camera.**
+Faults found in another round on emulated phones: one of them was overloaded on purpose, and every picture taken was looked at.
+Updates in place over any 0.6.x and 0.7.x (same signing key). **Not yet tested on a real phone or with a real camera.**
 
 **Live View stood still on Android 10.** When a phone is so busy that Android itself cannot put the screen together for more than half
 a second, Android 10 can take SCAI's window for dead and never draw it again. Pictures went on arriving and SCAI still answered
 touches, but the screen showed the last picture until the phone was turned. SCAI now notices within half a second that it is no
-longer drawn, asks Android for a new surface, and goes on.
+longer drawn, asks Android for a new surface, and goes on. Android 11 and later get such a window back by themselves.
+
+**Marks that could not be seen on a bright picture.**
+* Zebra drew white stripes, and what it marks is close to white itself. With the usual level of 95 % nothing showed where the
+  picture was overexposed. The stripes on highlights are now dark, and wider.
+* The level of Zebra could be set as high as 105 %, but above 100 % it never marked anything. It now ends at 100 %.
+* The grid and the other guides, the centre mark and the camera's focus frames have a dark edge, so they no longer disappear in a
+  bright sky.
+
+**Messages.**
+* When a camera hangs up while SCAI is still connecting over Wi-Fi, SCAI now says that the camera refused the connection, and what to
+  check. Before, it said that the Wi-Fi had dropped.
+* Numbers in Vietnamese sentences are written with a comma: "5,6". Values that come from the camera stay as the camera writes them.
+* The note that the picture is old is read out once, not again with every second that passes.
 
 # SCAI 0.7.1-beta (versionCode 17) — 2026-12-26
 

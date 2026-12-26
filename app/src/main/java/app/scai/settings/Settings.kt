@@ -78,6 +78,7 @@ data class MonitorSettings(
     val mirror: Boolean = false,
     // --- new in 0.4.0 ---
     val gridType: GridType = GridType.Thirds,
+    /** Percent of full scale of the 8-bit preview; more than 100 % (possible until 0.7.1) never marks anything. */
     val zebraLevel: Int = 95,
     val zebraLowLevel: Int = 0,
     val peakingSensitivity: Float = 0.5f,
@@ -186,7 +187,7 @@ data class MonitorSettings(
             extraRotation = Math.floorMod(o.optInt("extraRotation", 0), 4),
             mirror = o.optBoolean("mirror"),
             gridType = enumOr(o.optString("gridType"), GridType.Thirds),
-            zebraLevel = o.optInt("zebraLevel", 95).coerceIn(50, 109),
+            zebraLevel = o.optInt("zebraLevel", 95).coerceIn(50, 100),
             zebraLowLevel = o.optInt("zebraLowLevel", 0).coerceIn(0, 100),
             peakingSensitivity = o.optDouble("peakingSensitivity", 0.5).toFloat().coerceIn(0f, 1f),
             peakingColor = o.optInt("peakingColor", 0xFFFF2D55.toInt()),

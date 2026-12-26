@@ -11,7 +11,7 @@
 | Tool | Status | Adjustable | Reference / meaning | Software test | Hardware |
 |---|---|---|---|---|---|
 | Zebra | Existing | On/off | Striped; marks pixels at or above the level | Marks only at or above the level; 3 of every 8 diagonals are striped | NOT VERIFIED |
-| Zebra level | Existing | 70–105 % of full scale, plus a low zebra for shadows at 0–20 % | Percent of 8-bit luma (255 = 100 %) | Level boundary exact (93.7 % not marked at 95 %, 95.3 % marked) | NOT VERIFIED |
+| Zebra level | Existing | 70–100 % of full scale (until 0.7.1 up to 105 %, which never marked anything), plus a low zebra for shadows at 0–20 % | Percent of 8-bit luma (255 = 100 %) | Level boundary exact (93.7 % not marked at 95 %, 95.3 % marked) | NOT VERIFIED |
 | Highlight warning | **New** | On/off, 80–100 % (default 98 %) | Solid red at or above the level; overrides zebra | Every pixel at or above the level and none below (exact on a 256-step ramp) | NOT VERIFIED |
 | Shadow warning | **New** | 0–20 % (default 2 %; 0 = off) | Solid blue at or below the level | Exact on a ramp; pixels in between are untouched | NOT VERIFIED |
 | False colour | Existing | On/off, opacity 20–100 % | Fixed bands of luma %: 0–2 crushed, 3–9 near black, 38–44 mid grey (18 % on Rec.709), 52–58 skin / +1 stop, 93–97 near clip, 98–100 clipped. Other levels are shown as dimmed grey. A legend is shown in the scopes dock | Each band maps correctly; Rec.709 18 % grey falls in the mid-grey band | NOT VERIFIED |

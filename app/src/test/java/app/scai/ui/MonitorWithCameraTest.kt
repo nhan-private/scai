@@ -10,8 +10,12 @@ import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTouchInput
 import app.scai.MainActivity
 import app.scai.ScaiApplication
+import app.scai.core.camera.FocusFrame
+import app.scai.core.camera.FocusFrameKind
 import app.scai.domain.TestCameraSession
+import app.scai.settings.MonitorSettings
 import com.github.takahirom.roborazzi.captureRoboImage
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -34,9 +38,9 @@ class MonitorWithCameraTest {
 
     private fun settle(ms: Long = 600) { Thread.sleep(ms); compose.waitForIdle(); compose.mainClock.advanceTimeBy(800); compose.waitForIdle() }
 
-    private fun attach(prepare: (TestCameraSession) -> Unit = {}) {
+    private fun attach(session: TestCameraSession = ScriptedCamera.session(), prepare: (TestCameraSession) -> Unit = {}) {
         val graph = (compose.activity.application as ScaiApplication).graph
-        cam = ScriptedCamera.session().also(prepare)
+        cam = session.also(prepare)
         compose.runOnIdle { graph.connection.attachForTest(cam) }
         settle(1500); settle()
     }
@@ -45,6 +49,61 @@ class MonitorWithCameraTest {
     private fun cell(prefix: String) = compose.onAllNodes(hasContentDescription(prefix, substring = true)).onFirst().also { runCatching { it.performScrollTo() } }
 
     private fun page(name: String) { compose.onAllNodes(androidx.compose.ui.test.hasText(name) and androidx.compose.ui.test.SemanticsMatcher.expectValue(androidx.compose.ui.semantics.SemanticsProperties.Role, androidx.compose.ui.semantics.Role.Tab)).onFirst().performClick(); settle() }
+
+    /**
+     * Everything SCAI draws on the picture must also show where the picture is white, like an overexposed sky: the zebra
+     * stripes (which mark just that), the grid, the centre mark and the camera's focus frame. Until 0.7.1 all of them were
+     * plain white; the stripes were missed on a picture from the emulator, with the tool switched on.
+     */
+    @Test fun marksShowOnAWhitePicture() {
+        val graph = (compose.activity.application as ScaiApplication).graph
+        val frame = FocusFrame(.10f, .40f, .22f, .60f, FocusFrameKind.OTHER, focused = false, main = false)
+        fun look(name: String, change: (MonitorSettings) -> MonitorSettings): Picture {
+            graph.settings.updateMonitor { change(it.copy(tools = 0, scopes = 0, grid = false, centerMark = false, overlaysVisible = true)) }
+            settle(900); shot(name); return Picture("build/screenshots/$name.png")
+        }
+        attach(ScriptedCamera.session(ScriptedCamera.whiteJpeg(), listOf(frame)))
+
+        val zebra = look("white_picture_zebra") { it.copy(tools = 1, zebraLevel = 100, focusIndicators = false) }
+        val striped = zebra.share(.3f, .9f, .1f, .9f) { it >= 3 }
+        assertTrue("stripes cover about 3 parts of 8: $striped", striped in .25..(.45))
+
+        val lines = look("white_picture_lines") { it.copy(grid = true, centerMark = true, focusIndicators = true) }
+        assertEquals("the two upright lines of the grid", 2, lines.lines(.24f, 1f, .42f..(.46f), 2.0))
+        assertTrue("centre mark", lines.share(.49f, .51f, .47f, .53f) { it >= 3 } > .05)
+        assertEquals("the two sides of the focus frame", 2, lines.lines(.02f, .28f, .45f..(.55f), 2.0))
+    }
+
+    /** The live picture in a screenshot of the page: all white, edge to edge, 16:9, in the middle of the space for it. */
+    private class Picture(file: String) {
+        private val b = android.graphics.BitmapFactory.decodeFile(file)
+        private val top: Int; private val height = b.width * 9 / 16
+        init {
+            fun white(y: Int) = (0 until b.width step 3).count { light(it, y) > .95 } * 3 > b.width / 3
+            top = (0 until b.height - 8).first { y -> white(y) && white(y + 8) }
+        }
+        private fun light(x: Int, y: Int): Double {
+            fun part(v: Int) = (v / 255.0).let { if (it <= .04045) it / 12.92 else Math.pow((it + .055) / 1.055, 2.4) }
+            val c = b.getPixel(x, y); return .2126 * part(c shr 16 and 255) + .7152 * part(c shr 8 and 255) + .0722 * part(c and 255)
+        }
+        /** Contrast with white, 1 to 21. */
+        private fun ratio(x: Int, y: Int) = 1.05 / (light(x, y) + .05)
+        private fun x(v: Float) = (v * b.width).toInt().coerceIn(0, b.width - 1)
+        private fun y(v: Float) = top + (v * height).toInt()
+        fun share(l: Float, r: Float, t: Float, u: Float, test: (Double) -> Boolean): Double {
+            var n = 0; var yes = 0
+            for (yy in y(t) until y(u)) for (xx in x(l) until x(r)) { n++; if (test(ratio(xx, yy))) yes++ }
+            return yes.toDouble() / n
+        }
+        /** How many upright lines with at least this contrast lie between [l] and [r], in every row of [rows]. */
+        fun lines(l: Float, r: Float, rows: ClosedFloatingPointRange<Float>, contrast: Double): Int {
+            val dark = (x(l) until x(r)).map { xx -> (y(rows.start)..y(rows.endInclusive)).all { ratio(xx, it) >= contrast } }
+            // The light middle of a line between its two dark edges does not make two lines of it.
+            var found = 0; var gap = Int.MAX_VALUE / 2
+            for (d in dark) if (d) { if (gap > 12) found++; gap = 0 } else gap++
+            return found
+        }
+    }
 
     /** Phase 10: scopes dock with hue/saturation, LUT before/after split, the tools panel and the LUT library. */
     @Test fun phase10ScopesLutAndLibrary() {

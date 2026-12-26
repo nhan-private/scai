@@ -348,12 +348,20 @@ object FalseColorTool {
     fun render(luma: IntArray, from: Int, to: Int, out: IntArray, t: IntArray = table) { for (i in from until to) out[i] = t[luma[i]] }
 }
 
-/** Zebra stripes on pixels at or above [highPercent] (and optionally at or below [lowPercent]). */
+/**
+ * Zebra stripes on pixels at or above [highPercent] (and optionally at or below [lowPercent]).
+ *
+ * The stripes on highlights are dark: what they mark is bright, up to pure white, and white stripes (used until 0.7.1)
+ * cannot be seen there. Their width follows the width of the picture, so they look alike at every size a camera sends.
+ */
 object ZebraTool {
-    const val HIGH = 0xE6FFFFFF.toInt()
+    const val HIGH = 0xD9000000.toInt()
     const val LOW = 0xCC3D7BFF.toInt()
 
-    /** Writes stripes into [overlay] (transparent elsewhere). [phase] animates the stripes. */
+    /** One stripe and the gap after it, in pixels of a picture [w] pixels wide; the stripe takes 3 of 8 parts. */
+    fun period(w: Int) = (w / 72).coerceAtLeast(8)
+
+    /** Writes stripes into [overlay] (transparent elsewhere). [phase] (0 until [period]) moves the stripes. */
     fun render(luma: IntArray, w: Int, h: Int, highPercent: Int, lowPercent: Int, phase: Int, overlay: IntArray) =
         render(luma, w, h, highPercent, lowPercent, phase, overlay, 0, h)
 
@@ -361,11 +369,14 @@ object ZebraTool {
     fun render(luma: IntArray, w: Int, h: Int, highPercent: Int, lowPercent: Int, phase: Int, overlay: IntArray, y0: Int, y1: Int) {
         val hi = (highPercent * 255 + 50) / 100
         val lo = if (lowPercent > 0) (lowPercent * 255 + 50) / 100 else -1
+        val period = period(w); val stripe = (period * 3 + 4) / 8
         for (y in y0 until minOf(y1, h)) {
             val row = y * w
+            var at = (y + phase) % period
             for (x in 0 until w) {
                 val l = luma[row + x]
-                overlay[row + x] = if ((l >= hi || (lo >= 0 && l <= lo)) && ((x + y + phase) and 7) < 3) (if (l >= hi) HIGH else LOW) else 0
+                overlay[row + x] = if (at >= stripe) 0 else if (l >= hi) HIGH else if (l <= lo) LOW else 0
+                if (++at == period) at = 0
             }
         }
     }
