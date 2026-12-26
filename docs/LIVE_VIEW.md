@@ -28,9 +28,10 @@ LiveViewController: demand (acquire/release per screen), restart on session/capa
 * **Rendering.** The frame `State` is read inside the `Canvas` draw lambda. A new frame redraws only
   the live-view canvas; the info bar, tool strip and the rest of the screen no longer recompose
   at the frame rate. Layout depends only on the frame *size* (`derivedStateOf`).
-* **Memory.** Each pipeline stage (display, analysis, overlay, false colour) uses a fixed pool of
-  3 bitmaps (previously 4): one on screen, one being written, one spare. The pools are released
-  when no screen needs live view. Test result: **12 allocations in total for 40 frames with every
+* **Memory.** Each pipeline stage (display, analysis, overlay, false colour) uses a pool of 3 bitmaps, and up to 5 while a
+  page falls behind. A bitmap is written again only when no page shows it any more: every page tells the pipeline which
+  picture it has drawn (`MonitorPipeline.Viewer`, since 0.7.1). Before that the bitmaps were used in turn, and on a busy phone
+  a picture could be overwritten while Android was still drawing it. The pools are released when no screen needs live view. Test result: **12 allocations in total for 40 frames with every
   tool enabled**, and 3 for 400 frames on the decode-only path.
 * **Threading.** Decoding and analysis never run on the main thread (counter
   `mainThreadFrames`, asserted 0 in tests).

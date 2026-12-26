@@ -52,7 +52,8 @@ same way.
 Also checked and found sound:
 
 - The pipeline never recycles a bitmap that might still be on screen.
-- The bitmap ring is synchronised.
+- The bitmap ring is synchronised. *(Not enough, as 0.7.1 showed: a bitmap could be written again while it was still being
+  drawn. See [LIVE_VIEW.md](LIVE_VIEW.md), "Memory".)*
 - Steady-state live view allocates no new buffers and does no work on the main thread
   (measured in `AppIntegrationTest`).
 - The foreground service stops itself 3 s after the camera disconnects and no transfers remain.
