@@ -121,6 +121,7 @@ import app.scai.ui.icons.ScaiIcon
 import app.scai.ui.screens.CaptureScreen
 import app.scai.ui.screens.ConnectScreen
 import app.scai.ui.screens.ControlScreen
+import app.scai.ui.screens.FrameEditorHost
 import app.scai.ui.screens.LibraryScreen
 import app.scai.ui.screens.MonitorScreen
 import app.scai.ui.screens.SettingsScreen
@@ -243,6 +244,7 @@ private fun ScaiContent(vm: AppViewModel, dark: Boolean, onLanguageChanged: () -
             Appearance(DarkPalette) { ToastHost(vm); CaptureConfirmation(vm) }
         }
     }
+    FrameEditorHost(vm)
 }
 
 // ------------------------------------------------------------------------------------------------ appearance

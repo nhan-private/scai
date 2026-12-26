@@ -16,7 +16,9 @@ import android.net.Uri
 import android.provider.OpenableColumns
 import androidx.exifinterface.media.ExifInterface
 import app.scai.core.error.UserFacingException
+import app.scai.core.log.ScaiLog
 import app.scai.core.media.LocalMediaRepository
+import app.scai.core.media.RawPicture
 import java.io.Closeable
 import kotlin.math.max
 import kotlin.math.min
@@ -34,10 +36,18 @@ class PhotoLoader(context: Context) {
 
     fun open(uri: Uri, name: String = name(uri), long: Int = FramePhoto.SMALL): FramePhoto {
         val e = exif(uri); val info = e?.let { runCatching { PhotoInfo.of(it) }.getOrNull() } ?: PhotoInfo()
-        if (isRaw(name)) {
-            // Android cannot develop Sony's RAW files; the camera puts a finished JPEG into each of them.
-            val b = LocalMediaRepository.rawPreview(resolver, uri) ?: throw UserFacingException(UNREADABLE)
-            return FramePhoto(uri.toString(), name, small(b, long), b.width, b.height, info)
+        if (raw(uri, name)) {
+            // SCAI does not develop RAW files for a frame: it uses the finished JPEG that the camera puts into each of them.
+            val jpeg = RawPicture.largest(resolver, uri); val turn = e.turn()
+            if (jpeg != null) {
+                val size = BitmapFactory.Options().apply { inJustDecodeBounds = true }.also { BitmapFactory.decodeByteArray(jpeg, 0, jpeg.size, it) }
+                if (size.outWidth > 0) {
+                    var sample = 1; while (max(size.outWidth, size.outHeight) / (sample * 2) >= long) sample *= 2
+                    val b = BitmapFactory.decodeByteArray(jpeg, 0, jpeg.size, BitmapFactory.Options().apply { inSampleSize = sample; inPreferredColorSpace = ColorSpace.get(ColorSpace.Named.SRGB) })
+                    if (b != null) return FramePhoto(uri.toString(), name, small(LocalMediaRepository.orient(b, turn), long), if (swaps(turn)) size.outHeight else size.outWidth, if (swaps(turn)) size.outWidth else size.outHeight, info)
+                }
+            }
+            LocalMediaRepository.rawPreview(resolver, uri)?.let { b -> return FramePhoto(uri.toString(), name, small(b, long), b.width, b.height, info) }
         }
         var w = 0; var h = 0
         val b = runCatching {
@@ -48,9 +58,13 @@ class PhotoLoader(context: Context) {
                 d.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
                 d.setTargetColorSpace(ColorSpace.get(ColorSpace.Named.SRGB))
             }
-        }.getOrElse { throw UserFacingException(UNREADABLE) }
+        }.getOrElse { ScaiLog.w("Frames", "$name: ${it.javaClass.simpleName}: ${it.message}"); throw UserFacingException(UNREADABLE) }
         return FramePhoto(uri.toString(), name, small(b, long), w, h, info)
     }
+
+    private fun raw(uri: Uri, name: String) = isRaw(name) || runCatching { resolver.getType(uri) }.getOrNull() in RAW_TYPES
+    private fun ExifInterface?.turn() = this?.getAttributeInt(ExifInterface.TAG_ORIENTATION, ExifInterface.ORIENTATION_NORMAL) ?: ExifInterface.ORIENTATION_NORMAL
+    private fun swaps(turn: Int) = turn >= ExifInterface.ORIENTATION_TRANSPOSE && turn <= ExifInterface.ORIENTATION_ROTATE_270
 
     private fun small(b: Bitmap, long: Int): Bitmap = FramePhoto.fits(b.width, b.height, long).let { f ->
         if (f >= 1f && b.config == Bitmap.Config.ARGB_8888) b else Raster.scaled(b, max(1, (b.width * f).roundToInt()), max(1, (b.height * f).roundToInt()))
@@ -59,14 +73,16 @@ class PhotoLoader(context: Context) {
     /** The photo in full size, handed to a frame in strips so that it never lies in the memory as a whole beside the finished picture. */
     internal fun full(photo: FramePhoto, scale: Float): FullPhoto {
         val uri = Uri.parse(photo.key)
-        if (isRaw(photo.name)) return Whole(LocalMediaRepository.rawPreview(resolver, uri) ?: throw UserFacingException(UNREADABLE))
-        val turn = exif(uri)?.getAttributeInt(ExifInterface.TAG_ORIENTATION, ExifInterface.ORIENTATION_NORMAL) ?: ExifInterface.ORIENTATION_NORMAL
-        val stream = resolver.openInputStream(uri) ?: throw UserFacingException(UNREADABLE)
-        val regions = stream.use { s -> runCatching { @Suppress("DEPRECATION") BitmapRegionDecoder.newInstance(s, false) }.getOrNull() }
+        val turn = exif(uri).turn()
+        val jpeg = if (raw(uri, photo.name)) RawPicture.largest(resolver, uri) else null
+        val regions = runCatching {
+            @Suppress("DEPRECATION")
+            if (jpeg != null) BitmapRegionDecoder.newInstance(jpeg, 0, jpeg.size, false) else resolver.openInputStream(uri)?.use { BitmapRegionDecoder.newInstance(it, false) }
+        }.getOrNull()
         // The decoder does not turn the photo; its size tells whether it counts the same way as ImageDecoder did.
         val matrix = LocalMediaRepository.orientationMatrix(turn)
         if (regions != null) {
-            val swapped = turn >= ExifInterface.ORIENTATION_TRANSPOSE && turn <= ExifInterface.ORIENTATION_ROTATE_270
+            val swapped = swaps(turn)
             if (regions.width == (if (swapped) photo.height else photo.width) && regions.height == (if (swapped) photo.width else photo.height)) return Strips(regions, matrix, scale)
             regions.recycle()
         }
@@ -75,7 +91,7 @@ class PhotoLoader(context: Context) {
                 val f = min(1f, scale); if (f < 1f) d.setTargetSize(max(1, (i.size.width * f).roundToInt()), max(1, (i.size.height * f).roundToInt()))
                 d.allocator = ImageDecoder.ALLOCATOR_SOFTWARE; d.setTargetColorSpace(ColorSpace.get(ColorSpace.Named.SRGB))
             }
-        }.getOrElse { if (it is OutOfMemoryError) throw it else throw UserFacingException(UNREADABLE) }
+        }.getOrElse { if (it is OutOfMemoryError) throw it else (if (raw(uri, photo.name)) LocalMediaRepository.rawPreview(resolver, uri) else null) ?: throw UserFacingException(UNREADABLE) }
         return Whole(b)
     }
 
@@ -120,6 +136,7 @@ class PhotoLoader(context: Context) {
         const val UNREADABLE = "SCAI cannot open this photo. The file may be damaged or in a format that this phone does not know."
         private const val STRIP = 6_000_000
         private val PAINT = Paint(Paint.FILTER_BITMAP_FLAG or Paint.DITHER_FLAG)
+        private val RAW_TYPES = setOf("image/x-sony-arw", "image/x-adobe-dng")
         fun isRaw(name: String) = name.substringAfterLast('.', "").lowercase() in setOf("arw", "sr2", "srf", "dng")
     }
 }

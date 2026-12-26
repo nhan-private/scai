@@ -29,6 +29,7 @@ import androidx.compose.ui.unit.dp
 import androidx.documentfile.provider.DocumentFile
 import app.scai.BuildConfig
 import app.scai.R
+import app.scai.core.frames.GearSource
 import app.scai.settings.CameraSaveTarget
 import app.scai.settings.FormatFilter
 import app.scai.settings.InputProfile
@@ -139,6 +140,14 @@ fun SettingsScreen(vm: AppViewModel, bars: PaddingValues, onLanguageChanged: () 
                     t("Cameras from 2020 on need it to show all their settings. Turn it off only if the camera connects but does not work properly. Applies from the next connection."), Glyph.Connect, Tone.Blue)
             }
 
+            SectionHeader(t("Photo frames"))
+            GlassCard {
+                ToggleRow(t("Load Sony's product pictures"), s.gearPictures == true, { v -> repo.setGearPictures(v) },
+                    t("Pictures of cameras and lenses come from %s, stay on this phone and are for private use only.", GearSource.SITE), Glyph.Camera, Tone.Violet)
+                Hairline()
+                SettingRow(t("Delete Sony's pictures"), t("SCAI shows its own drawings again."), Glyph.Trash, Tone.Red, onClick = { vm.graph.frames.pictures.forgetFetched(); vm.toast("Pictures deleted", ToastKind.DONE) })
+            }
+
             SectionHeader(t("About SCAI"))
             GlassCard {
                 AboutHead()
@@ -247,14 +256,16 @@ private fun AboutHead() = Row(Modifier.fillMaxWidth().padding(16.dp).semantics(m
 @Composable
 private fun Licences(onDismiss: () -> Unit) = GlassDialog(onDismiss, maxWidth = 520.dp) {
     val context = LocalContext.current
-    val inter = remember { context.resources.openRawResource(R.raw.inter_license).bufferedReader().use { it.readText() } }
+    val texts = remember { listOf(R.raw.inter_license, R.raw.frame_fonts_license).map { id -> context.resources.openRawResource(id).bufferedReader().use { it.readText() } } }
     @Composable fun Part(title: String, vararg lines: String) = Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Text(title, Modifier.semantics { heading() }, style = ScaiType.headline, color = ScaiColors.TextPrimary)
         lines.forEach { Text(it, style = ScaiType.body, color = ScaiColors.TextSecondary) }
     }
     SheetHeader(t("Copyright and licences"), onDismiss)
     Part("SCAI", stringResource(R.string.copyright) + ". " + t("All rights reserved."), t("Trần Đắc Nhân is the author and owner of the app, its interface and its icons."))
-    Part(t("Trademarks"), t("Sony and the names of its cameras and lenses are trademarks of Sony. SCAI is an independent app, not made or endorsed by Sony."))
-    Part(t("Open-source parts"), t("AndroidX and Jetpack Compose, Kotlin and kotlinx.coroutines: Apache License 2.0."), t("Inter typeface: SIL Open Font License 1.1."))
-    Text(inter, style = ScaiType.caption, color = ScaiColors.TextTertiary)
+    Part(t("Trademarks"), t("Sony and the names of its cameras and lenses are trademarks of Sony. SCAI is an independent app, not made or endorsed by Sony."),
+        t("ZEISS and the names of its lenses are trademarks of Carl Zeiss AG. The marks in the photo frames only say which camera and lens took the photo."))
+    Part(t("Open-source parts"), t("AndroidX and Jetpack Compose, Kotlin and kotlinx.coroutines: Apache License 2.0."), t("Inter typeface: SIL Open Font License 1.1."),
+        t("Typefaces of the photo frames: SIL Open Font License 1.1."))
+    texts.forEach { Text(it, style = ScaiType.caption, color = ScaiColors.TextTertiary) }
 }

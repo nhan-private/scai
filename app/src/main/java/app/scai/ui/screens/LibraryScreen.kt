@@ -206,7 +206,7 @@ fun LibraryScreen(vm: AppViewModel, bars: PaddingValues, onConnect: () -> Unit) 
                 GlassIconButton(Glyph.Storage, t("Storage"), { sheet = LibrarySheet.STORAGE })
             }
         }
-        val sections = listOf(t("Phone"), t("Camera"), t("Transfers"))
+        val sections = listOf(t("Phone"), t("Camera"), t("Transfers"), t("Frames"))
         BoxWithConstraints(Modifier.padding(horizontal = PAGE_MARGIN)) {
             // Low windows (a phone held sideways) keep the title and the sections on one line.
             if (maxWidth > 560.dp) Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
@@ -222,7 +222,8 @@ fun LibraryScreen(vm: AppViewModel, bars: PaddingValues, onConnect: () -> Unit) 
             when (s) {
                 0 -> PhoneLibrary(vm, view, { view = it }, bottom)
                 1 -> CameraCard(vm, bottom, onConnect)
-                else -> TransferCenter(vm, bottom)
+                2 -> TransferCenter(vm, bottom)
+                else -> FramesGallery(vm, bottom)
             }
         }
     }
@@ -407,6 +408,7 @@ private fun PhoneLibrary(vm: AppViewModel, view: LibraryView, onView: (LibraryVi
         SelectionBar(selecting, selected.size, bottom, onCancel = { selected.clear() }, onDelete = { confirmDelete = chosen }, deleteName = t("Delete")) {
             GlassIconButton(Glyph.SelectAll, t("Select all"), { selected.clear(); selected.addAll(ordered.map { it.key }) })
             GlassIconButton(Glyph.Share, t("Share"), { if (!share(context, chosen)) vm.toast("Too many files to share at once. Choose fewer.", ToastKind.PROBLEM) })
+            if (chosen.any { it.kind != MediaKind.VIDEO }) GlassIconButton(Glyph.Frame, t("Photo frame"), { vm.graph.frames.open(chosen.filter { it.kind != MediaKind.VIDEO }.map { it.uri }) })
             GlassIconButton(Glyph.Heart, t("Favourite"), { vm.graph.media.setFavorite(chosen, !chosen.all { it.key in favorites }) })
             GlassIconButton(Glyph.FolderAdd, t("Add to album"), { albumPicker = true })
             if (chosen.any { it.location != MediaLocation.GALLERY }) GlassIconButton(Glyph.ImageAdd, t("Save to Gallery"), { vm.saveToGallery(chosen) { vm.refreshLibrary(view.all) }; selected.clear() })

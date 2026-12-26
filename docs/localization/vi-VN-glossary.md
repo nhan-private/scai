@@ -87,6 +87,8 @@ Thêm hoặc sửa thuật ngữ: xem [README](README.md#them-hoac-sua-mot-thuat
 | grid | lưới | | | công cụ hình | | Số cột lưới | cao | S2 |
 | clipping | cháy sáng | | cắt xén | công cụ hình | | Cảnh báo cháy sáng | cao | SP |
 | highlight | vùng sáng | | điểm nổi bật | công cụ hình | | Zebra vùng sáng | cao | SP |
+| drop shadow | đổ bóng | bóng | | khung ảnh | Bóng của tấm ảnh trên nền, khác với vùng tối trong ảnh | Đổ bóng | cao | SP |
+| photo frame | khung ảnh | khung | | khung ảnh | Viền, thẻ hoặc vé bao quanh một tấm ảnh | Khung ảnh | cao | SP |
 | shadow | vùng tối | | bóng đổ | công cụ hình | | Zebra vùng tối | cao | SP |
 | saturation | độ bão hòa | | | công cụ hình | | Sắc độ và độ bão hòa | cao | SP |
 | sharpen | làm nét | | mài sắc | công cụ hình | Làm nét hình trên màn hình, khác với lấy nét | Làm nét hình | cao | SP |
@@ -105,6 +107,7 @@ Bảng này cũng là danh sách các từ tiếng Anh được phép có mặt 
 | keep | category | context | sources |
 |---|---|---|---|
 | SCAI; Sony; Android; Google Photos; Files; Creators' App; PlayMemories Camera Apps; Imaging Edge; Smart Remote; Smart Remote Control | tên riêng | Ứng dụng, hãng | SP |
+| G Master; Master; ZEISS; Logo | tên riêng | Tên dòng ống kính và hãng in trên ống kính; “logo” là từ mượn đã quen | SP |
 | Alpha; NEX; ZV; Cinema Line; Cyber-shot; RX; QX; Action Cam; Handycam; FX30; SLT; DSLR | tên riêng | Dòng máy | S1 SP |
 | Live View | máy ảnh | Đúng tên trên menu và trong giới dùng máy ảnh | SP |
 | USB; USB-C; USB Streaming; Hub; HDMI; Wi-Fi; Bluetooth; Bluetooth LE; MTP; PC Remote; Remote API; Remote Shooting; Mass Storage; IP; TCP; VPN; DIRECT | kết nối | Tên chuẩn, tên chế độ | S1 A1 |

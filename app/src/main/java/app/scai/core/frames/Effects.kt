@@ -135,6 +135,11 @@ internal object Palette {
 object CutOut {
     class Part(val pixels: IntArray, val width: Int, val height: Int, val area: Int)
 
+    fun of(b: Bitmap): List<Bitmap> {
+        val px = IntArray(b.width * b.height); b.getPixels(px, 0, b.width, 0, 0, b.width, b.height)
+        return parts(px, b.width, b.height).map { Bitmap.createBitmap(it.pixels, it.width, it.height, Bitmap.Config.ARGB_8888) }
+    }
+
     /** The separate products of the picture, largest first: Sony shows some cameras in two colours at once. Captions are left out. */
     fun parts(px: IntArray, w: Int, h: Int): List<Part> {
         val outside = BooleanArray(px.size)
@@ -180,7 +185,7 @@ object CutOut {
         val of = IntArray(boxes.size) { it }
         for (i in boxes.indices.sortedByDescending { boxes[it].area }) for (j in boxes.indices) {
             val a = boxes[of[i]]; val b = boxes[j]
-            if (of[j] != j || of[i] == j || b.area > a.area) continue
+            if (of[j] != j || of[i] == j || b.area > a.area || b.area * 50 < a.area) continue // specks are dropped
             val over = max(0, min(a.x1, b.x1) - max(a.x0, b.x0) + 1) * max(0, min(a.y1, b.y1) - max(a.y0, b.y0) + 1)
             if (over * 3 > (b.x1 - b.x0 + 1) * (b.y1 - b.y0 + 1)) { a.area += b.area; a.x0 = min(a.x0, b.x0); a.x1 = max(a.x1, b.x1); a.y0 = min(a.y0, b.y0); a.y1 = max(a.y1, b.y1); of[j] = of[i] }
         }

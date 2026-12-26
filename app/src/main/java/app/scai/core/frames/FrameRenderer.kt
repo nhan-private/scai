@@ -60,6 +60,25 @@ class FrameRenderer(context: Context, private val pictures: Pictures, private va
     /** Width : height of the finished picture, to keep its place free before it is drawn. */
     fun shape(photo: FramePhoto, style: FrameStyle): Float = compose(photo, style).let { it.w / it.h }
 
+    /** One camera or lens as it would stand in a frame, [h] pixels high; [drawn] = SCAI's drawing even if there is a picture. */
+    fun gearPicture(gear: Gear, h: Int, drawn: Boolean = false): Bitmap {
+        if (!drawn) pictures.of(gear)?.let { b -> return if (b.height <= h) b else Raster.scaled(b, max(1, b.width * h / b.height), h) }
+        return bitmap(when (gear) { is Body -> DrawnGear.body(gear, h.toFloat(), faces); is Lens -> DrawnGear.lens(gear, h.toFloat(), faces) })
+    }
+
+    /** One logo in dark colours, at most [side] pixels wide. */
+    fun markPicture(photo: FramePhoto, mark: Mark, side: Int): Bitmap? {
+        val t = FrameTemplates.all.first()
+        val b = Kit(photo, photo.info, t.style(), t, faces, pictures, small(photo), locale()).brand(mark, side * .4f, 0xFF16181D.toInt())
+        return if (b.w <= 0f || b.h <= 0f) null else bitmap(b, min(1f, side / b.w))
+    }
+
+    private fun bitmap(b: Block, f: Float = 1f): Bitmap {
+        val out = Bitmap.createBitmap(max(1, (b.w * f).roundToInt()), max(1, (b.h * f).roundToInt()), Bitmap.Config.ARGB_8888)
+        b.draw(Canvas(out).apply { scale(f, f) }, 0f, 0f)
+        return out
+    }
+
     internal fun paint(canvas: Canvas, c: Comp, w: Int, h: Int) {
         canvas.drawColor(Color.WHITE)
         canvas.save(); canvas.scale(w / c.w, h / c.h)

@@ -71,6 +71,8 @@ class AppGraph(val context: Context) {
     val monitoring = MonitoringController(settings, luts, videoSource, audio, errors, scope)
     val presets = app.scai.domain.PresetController(camera, controls, app.scai.domain.PresetStore(File(context.filesDir, "presets.json")), errors, scope)
 
+    val frames = app.scai.domain.FramesController(context, settings, writer, errors, scope, locale = { app.scai.ui.I18n.locale(app.scai.ui.I18n.resolve(settings.current.language)) })
+
     /** Live-view pipeline measurements for the support report (read-only). */
     fun liveViewReport(): String = buildString {
         val st = liveView.status.value
@@ -129,6 +131,7 @@ class AppGraph(val context: Context) {
         if (level < android.content.ComponentCallbacks2.TRIM_MEMORY_UI_HIDDEN) return false
         media.trimMemory()
         mediaControl.trimMemory()
+        frames.trimMemory()
         ScaiLog.i("SCAI", "Memory pressure (level $level): thumbnail caches cleared")
         return true
     }

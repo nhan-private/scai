@@ -261,6 +261,8 @@ data class AppSettings(
     val onboardingDone: Boolean = false,
     /** Asks Sony cameras for their newest protocol (3.00). Off: always 2.00, as before SCAI 0.7.3. */
     val newestProtocol: Boolean = true,
+    /** Photo frames may fetch product pictures from Sony's site; null until the person was asked. */
+    val gearPictures: Boolean? = null,
 )
 
 /**
@@ -331,6 +333,7 @@ class SettingsRepository(context: Context) {
             lastBleAddress = store.getString("v4.lastBle", null),
             onboardingDone = store.getBoolean("v4.onboarding", false),
             newestProtocol = store.getBoolean("v4.newestProtocol", true),
+            gearPictures = if (store.contains("v5.gearPictures")) store.getBoolean("v5.gearPictures", false) else null,
         )
     }
 
@@ -391,6 +394,11 @@ class SettingsRepository(context: Context) {
     fun setNewestProtocol(on: Boolean) {
         _settings.update { it.copy(newestProtocol = on) }
         store.edit().putBoolean("v4.newestProtocol", on).apply()
+    }
+
+    fun setGearPictures(on: Boolean) {
+        _settings.update { it.copy(gearPictures = on) }
+        store.edit().putBoolean("v5.gearPictures", on).apply()
     }
 
     fun setOnboardingDone() {

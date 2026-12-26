@@ -163,6 +163,7 @@ internal fun Viewer(vm: AppViewModel, items: List<LocalMedia>, start: Int, favor
                                 if (cur.kind == MediaKind.RAW) GlassIconButton(Glyph.Raw, t("Show the RAW data"), { rawDecode = !rawDecode }, size = 44.dp, active = rawDecode, tone = Tone.Violet)
                                 if (lutFile != null) GlassIconButton(Glyph.Compare, t("Preview with the LUT"), { lutOn = !lutOn }, size = 44.dp, active = lutOn, tone = Tone.Violet)
                             }
+                            if (cur.kind != MediaKind.VIDEO) GlassIconButton(Glyph.Frame, t("Photo frame"), { onClose(); vm.graph.frames.open(listOf(cur.uri)) }, size = 44.dp)
                             if (cur.location != MediaLocation.GALLERY) GlassIconButton(Glyph.ImageAdd, t("Save to Gallery"), { vm.saveToGallery(listOf(cur), onSaved) }, size = 44.dp)
                             GlassIconButton(Glyph.Trash, t("Delete"), { onDelete(cur); onClose() }, size = 44.dp)
                         }

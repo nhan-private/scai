@@ -1,0 +1,241 @@
+package app.scai.core.frames
+
+import android.app.Application
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.Paint
+import android.net.Uri
+import androidx.exifinterface.media.ExifInterface
+import androidx.test.core.app.ApplicationProvider
+import app.scai.RealImageDecoder
+import app.scai.RealRegionDecoder
+import app.scai.core.error.ErrorReporter
+import app.scai.core.error.UserFacingException
+import app.scai.core.media.RawPicture
+import app.scai.core.transfer.MediaWriter
+import app.scai.domain.FrameSaving
+import app.scai.domain.FrameStore
+import app.scai.domain.FramesController
+import app.scai.forgetFileProviderPaths
+import app.scai.settings.SettingsRepository
+import app.scai.settings.StorageDestination
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.runBlocking
+import org.junit.After
+import org.junit.Assert.assertArrayEquals
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Assert.fail
+import org.junit.Before
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
+import java.io.ByteArrayInputStream
+import java.io.ByteArrayOutputStream
+import java.io.File
+import java.io.IOException
+import java.io.RandomAccessFile
+import java.net.HttpURLConnection
+import java.net.URL
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
+import kotlin.math.abs
+
+/** From a photo to a framed file, the pictures of cameras and lenses, and what SCAI remembers about frames. */
+@RunWith(RobolectricTestRunner::class)
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+@Config(sdk = [35], application = Application::class, shadows = [RealImageDecoder::class, RealRegionDecoder::class])
+class FrameFilesTest {
+    private lateinit var ctx: Application
+    private lateinit var scope: CoroutineScope
+    private lateinit var settings: SettingsRepository
+    private lateinit var writer: MediaWriter
+    private lateinit var dir: File
+
+    @Before fun setUp() {
+        forgetFileProviderPaths()
+        ctx = ApplicationProvider.getApplicationContext(); scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+        settings = SettingsRepository(ctx); settings.updateTransfer { it.copy(destination = StorageDestination.SCAI_PRIVATE) }
+        writer = MediaWriter(ctx); writer.privateDir.listFiles()?.forEach { it.delete() }
+        dir = File(ctx.cacheDir, "photos").apply { deleteRecursively(); mkdirs() }; File(ctx.filesDir, "frames").deleteRecursively()
+    }
+    @After fun tearDown() = scope.cancel()
+
+    private fun jpeg(b: Bitmap, q: Int = 95) = ByteArrayOutputStream().also { b.compress(Bitmap.CompressFormat.JPEG, q, it) }.toByteArray()
+    /** Four colours: red and green above, blue and yellow below. */
+    private fun quarters(w: Int, h: Int) = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888).also { b ->
+        val c = Canvas(b); listOf(Color.RED, Color.GREEN, Color.BLUE, Color.YELLOW).forEachIndexed { i, col -> val x = (i % 2) * w / 2f; val y = (i / 2) * h / 2f; c.drawRect(x, y, x + w / 2f, y + h / 2f, Paint().apply { color = col }) }
+    }
+    private fun photo(name: String, w: Int = 1500, h: Int = 1000, turn: Int = ExifInterface.ORIENTATION_NORMAL, details: Boolean = true) = File(dir, name).apply {
+        writeBytes(jpeg(quarters(w, h)))
+        if (details) ExifInterface(this).run {
+            setAttribute(ExifInterface.TAG_MAKE, "SONY"); setAttribute(ExifInterface.TAG_MODEL, "ILME-FX30"); setAttribute(ExifInterface.TAG_LENS_MODEL, "E 11mm F1.8")
+            setAttribute(ExifInterface.TAG_F_NUMBER, "2.8"); setAttribute(ExifInterface.TAG_EXPOSURE_TIME, "0.004"); setAttribute(ExifInterface.TAG_PHOTOGRAPHIC_SENSITIVITY, "800"); setAttribute(ExifInterface.TAG_FOCAL_LENGTH, "11/1")
+            setAttribute(ExifInterface.TAG_DATETIME_ORIGINAL, "2026:12:26 17:30:00"); setAttribute(ExifInterface.TAG_ORIENTATION, "$turn"); setLatLong(21.03, 105.85); saveAttributes()
+        }
+    }
+    private fun controller(pictures: GearPictures = GearPictures(ctx), store: FrameStore = FrameStore(File(ctx.filesDir, "frames/frames.json"))) = FramesController(ctx, settings, writer, ErrorReporter(), scope, store, pictures)
+    private fun waitFor(what: String, ms: Long = 20_000, f: () -> Boolean) { val end = System.currentTimeMillis() + ms; while (!f()) { if (System.currentTimeMillis() > end) fail("waited for: $what"); Thread.sleep(20) } }
+    private fun near(expected: Int, b: Bitmap, x: Float, y: Float, what: String) {
+        val p = b.getPixel((x * b.width).toInt(), (y * b.height).toInt())
+        assertTrue("$what: ${Integer.toHexString(p)} instead of ${Integer.toHexString(expected)}", listOf(16, 8, 0).all { abs((p shr it and 255) - (expected shr it and 255)) < 40 })
+    }
+
+    @Test fun aSavedFrameKeepsTheSizeAndTheDetailsButNotThePlace() {
+        val f = photo("DSC01234.JPG"); val before = f.readBytes()
+        val c = controller(); val loaded = c.loader.open(Uri.fromFile(f))
+        assertEquals("DSC01234.JPG", loaded.name); assertEquals("FX30", loaded.info.body?.label?.substringAfterLast(' ')); assertEquals("1/250", loaded.info.exposureText); assertNotNull(loaded.info.latitude)
+        val s = FrameExporter(ctx, c.loader, c.renderer, writer) { settings.current.transfer }.save(loaded, FrameTemplates["bar_two_lines"].style(), room = 50_000_000)
+        assertFalse(s.smaller); assertEquals("DSC01234_SCAI.jpg", s.name)
+        val out = File(writer.privateDir, s.name); val b = BitmapFactory.decodeFile(out.path)
+        assertEquals("the photo keeps its own width", 1500, b.width); assertTrue(b.height > 1000)
+        near(Color.RED, b, .2f, .15f, "top left"); near(Color.GREEN, b, .8f, .15f, "top right"); near(Color.BLUE, b, .2f, .6f, "bottom left")
+        val e = ExifInterface(out)
+        assertEquals("ILME-FX30", e.getAttribute(ExifInterface.TAG_MODEL)); assertEquals("E 11mm F1.8", e.getAttribute(ExifInterface.TAG_LENS_MODEL)); assertEquals("2026:12:26 17:30:00", e.getAttribute(ExifInterface.TAG_DATETIME_ORIGINAL))
+        assertNull("no place", e.latLong); assertNull(e.getAttribute(ExifInterface.TAG_GPS_LATITUDE))
+        assertArrayEquals("the photo was only read", before, f.readBytes())
+        assertTrue("no temporary files stay", ctx.cacheDir.listFiles().orEmpty().none { it.name.startsWith("frame") })
+    }
+
+    @Test fun aPhotoHeldUprightComesOutUpright() {
+        // Stored lying down, to be shown a quarter turn clockwise: red then lies at the top right.
+        val f = photo("DSC1.JPG", turn = ExifInterface.ORIENTATION_ROTATE_90); val c = controller()
+        val p = c.loader.open(Uri.fromFile(f)); assertEquals(1000 to 1500, p.width to p.height)
+        val s = FrameExporter(ctx, c.loader, c.renderer, writer) { settings.current.transfer }.save(p, FrameTemplates["bar_one_line"].style(), 50_000_000)
+        val out = File(writer.privateDir, s.name); val b = BitmapFactory.decodeFile(out.path)
+        assertEquals(1000, b.width)
+        near(Color.BLUE, b, .2f, .15f, "top left"); near(Color.RED, b, .8f, .15f, "top right"); near(Color.YELLOW, b, .2f, .7f, "bottom left")
+        assertEquals("not turned again by the viewer", ExifInterface.ORIENTATION_NORMAL, ExifInterface(out).getAttributeInt(ExifInterface.TAG_ORIENTATION, 0))
+    }
+
+    @Test fun littleMemoryGivesASmallerPictureAndSaysSo() {
+        val c = controller(); val p = c.loader.open(Uri.fromFile(photo("DSC2.JPG")))
+        val s = FrameExporter(ctx, c.loader, c.renderer, writer) { settings.current.transfer }.save(p, FrameTemplates["bar_two_lines"].style(), room = 400_000)
+        assertTrue(s.smaller); assertTrue("${s.width} × ${s.height}", s.width * s.height in 300_000..410_000)
+    }
+
+    @Test fun everyFrameCanBeSaved() {
+        val c = controller(); val p = c.loader.open(Uri.fromFile(photo("DSC3.JPG", 600, 400))); val x = FrameExporter(ctx, c.loader, c.renderer, writer) { settings.current.transfer }
+        FrameTemplates.all.forEach { t -> val s = x.save(p, t.style(), 700_000); assertTrue(t.id, s.width > 100 && s.height > 100) }
+        assertEquals("a name is never used twice", FrameTemplates.all.size, writer.privateDir.listFiles().orEmpty().count { it.name.endsWith(".jpg") })
+    }
+
+    @Test fun aDamagedFileIsReportedInPlainWords() {
+        val f = File(dir, "broken.jpg").apply { writeBytes(ByteArray(5000) { it.toByte() }) }
+        try { controller().loader.open(Uri.fromFile(f)); fail() } catch (e: UserFacingException) { assertEquals(PhotoLoader.UNREADABLE, e.message) }
+    }
+
+    @Test fun theLargestJpegInARawFileIsUsed() {
+        val small = jpeg(quarters(160, 120)); val large = jpeg(quarters(900, 600))
+        val f = File(dir, "DSC9.ARW")
+        // A TIFF header, IFD0 with the small picture and a pointer to a second directory with the large one.
+        val b = ByteBuffer.allocate(400 + small.size + large.size).order(ByteOrder.LITTLE_ENDIAN)
+        fun entry(tag: Int, type: Int, count: Int, value: Int) { b.putShort(tag.toShort()).putShort(type.toShort()).putInt(count).putInt(value) }
+        b.put("II".toByteArray()).putShort(42).putInt(8)
+        b.putShort(4); entry(0x0112, 3, 1, 1); entry(0x014A, 4, 1, 100); entry(0x0201, 4, 1, 400); entry(0x0202, 4, 1, small.size); b.putInt(0)
+        b.position(100); b.putShort(2); entry(0x0201, 4, 1, 400 + small.size); entry(0x0202, 4, 1, large.size); b.putInt(0)
+        b.position(400); b.put(small); b.put(large); f.writeBytes(b.array())
+        assertArrayEquals(large, RandomAccessFile(f, "r").use { RawPicture.largest(it.channel) })
+        val c = controller(); val p = c.loader.open(Uri.fromFile(f)); assertEquals(900 to 600, p.width to p.height)
+        val s = FrameExporter(ctx, c.loader, c.renderer, writer) { settings.current.transfer }.save(p, FrameTemplates["bar_two_lines"].style(), 50_000_000)
+        assertEquals("DSC9_SCAI.jpg", s.name); near(Color.RED, BitmapFactory.decodeFile(File(writer.privateDir, s.name).path), .2f, .15f, "from the RAW file")
+        // Nothing to find: no crash.
+        f.writeBytes(ByteArray(64)); assertNull(RandomAccessFile(f, "r").use { RawPicture.largest(it.channel) })
+    }
+
+    // ------------------------------------------------------------------ pictures of cameras and lenses
+
+    private class Reply(u: URL, private val code: Int, private val type: String, private val bytes: ByteArray) : HttpURLConnection(u) {
+        override fun connect() {}; override fun disconnect() {}; override fun usingProxy() = false
+        override fun getResponseCode() = code; override fun getContentType() = type; override fun getInputStream() = ByteArrayInputStream(bytes)
+    }
+    private fun shopPicture() = jpeg(Bitmap.createBitmap(600, 400, Bitmap.Config.ARGB_8888).also { b -> val c = Canvas(b); c.drawColor(Color.WHITE); c.drawRect(40f, 60f, 330f, 340f, Paint().apply { color = 0xFF222222.toInt() }); c.drawRect(400f, 120f, 560f, 300f, Paint().apply { color = 0xFF7A1F2B.toInt() }) })
+
+    @Test fun picturesComeOnceAndStayOnThePhone() = runBlocking {
+        val asked = ArrayList<String>(); val fx30 = GearDatabase.body("ILME-FX30")!!; val lens = GearDatabase.lens("SEL50F18")!!
+        val g = GearPictures(ctx, { u, _ -> asked += "$u"; Reply(u, if ("SEL50F18" in "$u") 404 else 200, "image/jpeg", shopPicture()) })
+        assertEquals(GearPicture.Unknown, g.state(fx30)); assertNull(g.of(fx30)); assertTrue("nothing is fetched before somebody asks", asked.isEmpty())
+        g.fetch(fx30); g.fetch(fx30)
+        assertEquals(listOf("https://www.sony.jp/products/picture/ILME-FX30.jpg"), asked)
+        assertEquals("camera and the thing beside it", GearPicture.Ready(2), g.state(fx30))
+        val b = g.of(fx30)!!; assertTrue("cut out: ${b.width} × ${b.height}", b.width in 285..300 && b.height in 275..290); assertEquals(255, Color.alpha(b.getPixel(b.width / 2, b.height / 2)))
+        g.choose(fx30, "1"); assertTrue(g.of(fx30)!!.width in 155..170)
+        g.fetch(lens); assertEquals(GearPicture.None, g.state(lens))
+        // The next start finds the picture and the choice.
+        val next = GearPictures(ctx, { _, _ -> throw IOException("offline") })
+        assertEquals(GearPicture.Ready(2), next.state(fx30)); assertTrue(next.of(fx30)!!.width in 155..170)
+        next.choose(fx30, GearPictures.DRAWN); assertNull(next.of(fx30))
+        next.forgetFetched(); assertEquals(GearPicture.Unknown, next.state(fx30)); assertNull(next.part(fx30, 0))
+    }
+
+    @Test fun withoutInternetSonyIsAskedAgainOnlyOnRequest() = runBlocking {
+        var calls = 0; var works = false; val fx3 = GearDatabase.body("ILME-FX3")!!
+        val g = GearPictures(ctx, { u, _ -> calls++; if (works) Reply(u, 200, "image/jpeg", shopPicture()) else if (calls == 1) throw IOException("offline") else Reply(u, 200, "text/html", "sign in".toByteArray()) })
+        g.fetch(fx3); assertTrue(g.state(fx3) is GearPicture.Failed); g.fetch(fx3); assertEquals("no new try by itself", 1, calls)
+        g.fetch(fx3, again = true); assertTrue("the sign-in page of a public network is no picture", g.state(fx3) is GearPicture.Failed)
+        works = true; g.fetch(fx3, again = true); assertTrue(g.state(fx3) is GearPicture.Ready)
+    }
+
+    @Test fun lensesOfOtherMakersHaveNoAddress() {
+        GearDatabase.lenses.filter { !it.code.startsWith("SEL") && !it.code.startsWith("SAL") }.also { assertTrue(it.isNotEmpty()) }.forEach { assertNull(it.code, GearSource.address(it)) }
+        assertNull(GearSource.address(GearDatabase.body("ZV-1A")!!)); assertTrue((GearDatabase.bodies + GearDatabase.lenses).mapNotNull { GearSource.address(it) }.all { it.startsWith("https://www.sony.jp/") || it.startsWith("https://sony.scene7.com/") })
+    }
+
+    @Test fun ownPicturesLoseTheirWhiteGroundAndCanBeRemoved() {
+        val f = File(dir, "mine.jpg").apply { writeBytes(shopPicture()) }; val g = GearPictures(ctx); val fx30 = GearDatabase.body("ILME-FX30")!!
+        val name = g.add(Uri.fromFile(f), cut = true); assertEquals(listOf(name), g.own.value); assertTrue(g.own(name)!!.width in 285..300)
+        val portrait = g.add(Uri.fromFile(f), cut = false); assertEquals(600, g.own(portrait)!!.width)
+        g.choose(fx30, GearPictures.OWN + name); assertNotNull(g.of(fx30))
+        g.remove(name); assertNull(g.own(name)); assertNull("back to the drawing", g.of(fx30)); assertEquals(listOf(portrait), GearPictures(ctx).own.value)
+        assertNull("no way out of the folder", g.own("../frames"))
+    }
+
+    // ------------------------------------------------------------------ editor
+
+    @Test fun severalPhotosAreSavedAndADamagedOneIsNamed() {
+        val c = controller(); val good = listOf(photo("A1.JPG"), photo("A2.JPG", details = false)); val bad = File(dir, "A3.JPG").apply { writeBytes(ByteArray(300)) }
+        c.open((good + bad).map { Uri.fromFile(it) }, "white_settings"); waitFor("the editor") { c.draft.value != null }
+        assertEquals(listOf("A1.JPG", "A2.JPG", "A3.JPG"), c.draft.value!!.photos.map { it.name })
+        c.save(all = true); waitFor("the files") { c.saving.value is FrameSaving.Done }
+        val d = c.saving.value as FrameSaving.Done
+        assertEquals(2, d.saved.size); assertEquals(1, d.failed.size); assertTrue(d.failed[0].startsWith("A3.JPG: ")); assertTrue(File(writer.privateDir, "A1_SCAI.jpg").exists())
+    }
+
+    @Test fun stylesFavouritesAndTheNameAreRemembered() {
+        val c = controller(); c.open(listOf(Uri.fromFile(photo("B1.JPG")))); waitFor("the editor") { c.draft.value != null }
+        c.switchTo("ticket_classic"); c.author("Trần Đắc Nhân"); c.edit { it.copy(margin = .8f, hidden = setOf(Field.ISO)) }; c.saveRecipe("Du lịch"); c.favorite("ticket_classic")
+        waitFor("the style") { c.memory.value.recipes.size == 1 && c.memory.value.favorites.isNotEmpty() && c.memory.value.author.isNotEmpty() }
+        c.switchTo("white_settings"); assertEquals("what is hidden stays hidden", setOf(Field.ISO), c.draft.value!!.style.hidden); assertEquals(.5f, c.draft.value!!.style.margin)
+        c.applyRecipe(c.memory.value.recipes[0]); assertEquals(.8f, c.draft.value!!.style.margin)
+        c.close(); assertNull(c.draft.value); waitFor("the last style") { c.memory.value.last != null }
+        Thread.sleep(300)
+        val next = controller(); waitFor("the file") { next.memory.value.recipes.isNotEmpty() }
+        assertEquals("Du lịch", next.memory.value.recipes[0].name); assertEquals(.8f, next.memory.value.recipes[0].style.margin); assertEquals("Trần Đắc Nhân", next.memory.value.author)
+        next.open(listOf(Uri.fromFile(photo("B2.JPG")))); waitFor("the editor") { next.draft.value != null }
+        assertEquals("the last frame comes first", "ticket_classic", next.draft.value!!.style.template); assertEquals("Trần Đắc Nhân", next.draft.value!!.style.texts[Slot.AUTHOR])
+        next.deleteRecipe(next.memory.value.recipes[0].id); waitFor("deleted") { next.memory.value.recipes.isEmpty() }
+    }
+
+    @Test fun photosCanBeAddedTakenOutAndDescribed() {
+        val c = controller(); c.open(listOf(Uri.fromFile(photo("C1.JPG")), Uri.fromFile(photo("C2.JPG")))); waitFor("the editor") { c.draft.value != null }
+        c.addPhotos(listOf(Uri.fromFile(photo("C2.JPG")), Uri.fromFile(photo("C3.JPG")))); waitFor("the third") { c.draft.value!!.photos.size == 3 }
+        assertEquals("the new one is shown", "C3.JPG", c.draft.value!!.photo.name)
+        c.details(PhotoInfo(model = "ILME-FX3")); c.show(0); assertNull(c.draft.value!!.photo.info); c.show(2); assertEquals("ILME-FX3", runBlocking { c.photo(c.draft.value!!.photo) }.info.model)
+        c.removePhoto(0); assertEquals("C3.JPG", c.draft.value!!.photo.name); c.removePhoto(1); c.removePhoto(0); assertEquals("one always stays", 1, c.draft.value!!.photos.size)
+    }
+
+    @Test fun anUnreadableListIsKeptAside() {
+        val f = File(ctx.filesDir, "frames/frames.json").apply { parentFile!!.mkdirs(); writeText("{ not json") }
+        assertEquals(app.scai.domain.FrameMemory(), FrameStore(f).load()); assertTrue(File(f.path + ".unreadable").exists())
+    }
+}
