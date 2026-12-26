@@ -5,12 +5,14 @@ import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
 import androidx.test.core.app.ApplicationProvider
+import app.scai.core.analysis.ScopeData
 import app.scai.core.camera.LiveFrame
 import app.scai.settings.SettingsRepository
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
+import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
@@ -152,6 +154,26 @@ class LiveViewHandoffTest {
         assertEquals("bitmaps are used again", warm, p.counters().bitmapAllocations)
         page.close(); p.show(150, 20)
         assertEquals(warm, p.counters().bitmapAllocations)
+    }
+
+    @Test fun scopesThatAreStillOnTheScreenAreNotWrittenAgain() {
+        val settings = SettingsRepository(ctx).apply { updateMonitor { it.copy(tools = 0, scopes = 7, rgbHistogram = true, hueSatPanel = true) } }
+        val p = MonitorPipeline(settings) { null }
+        val page = p.Viewer()
+        fun show(shade: Int, runs: Int) { val until = p.counters().scopeRuns + runs; while (p.counters().scopeRuns < until) p.show(shade, 3) }
+        fun ScopeData.arrays() = listOf(lumaHist, rHist, gHist, bHist, waveform!!, vectorscope!!, hueHist!!, satHist!!)
+        show(40, 3)
+        val first = page.take()!!; page.drew(first); val scopes = first.scopes!!; val before = scopes.arrays().map { it.copyOf() }
+        assertTrue("one shade, in bin 40", scopes.lumaHist[40] > 0)
+        show(200, 12)
+        before.zip(scopes.arrays()).forEach { (was, now) -> assertArrayEquals(was, now) }
+        val next = page.take()!!.scopes!!
+        assertTrue("the next ones belong to the new pictures", next.lumaHist[200] > 0 && next.lumaHist[40] == 0)
+        // A page that keeps up needs no new memory.
+        repeat(6) { page.drew(page.take()); show(60 + it, 1) }
+        val warm = p.scopeAllocations
+        repeat(20) { page.drew(page.take()); show(100 + it, 1) }
+        assertEquals("used again", warm, p.scopeAllocations)
     }
 
     @Test fun moreThanTheUsualBitmapsAreOnlyMadeForAPageThatFallsBehind() {

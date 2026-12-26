@@ -20,7 +20,8 @@ Faults found by plugging a simulated camera into Android's own USB port, in emul
 
 **Live View on a busy phone.** The upper part of the picture could be newer than the lower part, for as long as the phone was too busy to
 draw in time: SCAI already wrote the next picture into memory that was still on the screen. Pictures that are on the screen are no
-longer touched. The phone's graphics chip also gets only the pictures that are really shown.
+longer touched, and neither are the histogram and the other scopes. The phone's graphics chip also gets only the pictures that are
+really shown.
 
 **Live View while a photo arrives.** A large photo holds up the picture for a few seconds, over Wi-Fi for longer. SCAI then showed two
 messages on top of each other, and one of them offered to start Live View again, in the middle of the photo. Now one line says

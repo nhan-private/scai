@@ -50,6 +50,8 @@ class FrameAnalyzer(
      * rows; the luma plane is complete before any tool reads it (peaking reads neighbouring rows).
      */
     private val helper: java.util.concurrent.ExecutorService? = null,
+    /** True while the screen still shows this result or is about to: its arrays are then not written again. */
+    private val inUse: (ScopeData) -> Boolean = { false },
 ) {
     private var luma = IntArray(0)
     private var edgeMask = ByteArray(0)
@@ -62,9 +64,17 @@ class FrameAnalyzer(
         var wave = IntArray(0)
         val vec = IntArray(256 * 256)
         val hue = IntArray(VectorscopeTool.HUE_BINS); val sat = IntArray(VectorscopeTool.SAT_BINS)
+        var result: ScopeData? = null
     }
-    private val slots = Array(3) { Slot() }
-    private var slotIndex = 0
+    /** Used again and again, the one written longest ago first. Three do while the screen keeps up, a page that falls behind keeps more. */
+    private val slots = ArrayList<Slot>(MOST_SLOTS)
+
+    private fun nextSlot(): Slot {
+        val again = if (slots.size < USUAL_SLOTS) null else slots.firstOrNull { s -> s.result?.let(inUse) != true }
+        if (again != null) { slots.remove(again); slots.add(again); return again }
+        allocations.incrementAndGet()
+        return Slot().also { if (slots.size < MOST_SLOTS) slots.add(it) }
+    }
 
     /**
      * Runs [block] over rows [0, h): on two bands in parallel when a helper thread is available and the
@@ -131,8 +141,7 @@ class FrameAnalyzer(
         }
 
         if (!scopes || !wantsScopes(s)) return null
-        slotIndex = (slotIndex + 1) % slots.size
-        val slot = slots[slotIndex]
+        val slot = nextSlot()
         val lumaHist = s.histogram || s.exposureMeter
         if (lumaHist) HistogramTool.luma(luma, n, slot.luma)
         if (s.rgbHistogram) HistogramTool.rgb(px, n, slot.r, slot.g, slot.b)
@@ -151,13 +160,15 @@ class FrameAnalyzer(
             exposure?.meanLuma ?: 0.0, exposure?.clippedPercent ?: 0.0, exposure?.crushedPercent ?: 0.0, exposure?.evOffset ?: 0.0,
             exposure?.curve ?: "Rec.709", hasLumaHistogram = lumaHist, hasRgbHistogram = s.rgbHistogram, sequence = frame,
             hueHist = if (s.hueSatPanel) slot.hue else null, satHist = if (s.hueSatPanel) slot.sat else null, chromaSamples = chroma,
-        )
+        ).also { slot.result = it }
     }
 
     companion object {
         const val WAVEFORM_MAX_WIDTH = 360
         /** Below this height the hand-over to the helper costs more than it saves [EST]. */
         const val MIN_PARALLEL_ROWS = 96
+        private const val USUAL_SLOTS = 3
+        private const val MOST_SLOTS = 6
 
         /** True when any scope or meter is switched on. */
         fun wantsScopes(s: MonitorSettings) = s.histogram || s.rgbHistogram || s.waveform || s.vectorscope || s.exposureMeter || s.hueSatPanel

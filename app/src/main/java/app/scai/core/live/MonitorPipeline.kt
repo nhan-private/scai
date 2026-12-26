@@ -106,7 +106,7 @@ class MonitorPipeline(
     /** The newest picture. To draw it, use a [Viewer]: without one, its pixels may change while they are read. */
     val frames: StateFlow<MonitorFrame?> = _frames
 
-    /** Guards which bitmaps may be written: the newest picture and everything the pages still show may not. */
+    /** Guards which bitmaps and scopes may be written: those of the newest picture and everything the pages still show may not. */
     private val using = Any()
     private val viewers = ArrayList<Viewer>(2)
 
@@ -120,7 +120,7 @@ class MonitorPipeline(
         else null
     private val analyzer = FrameAnalyzer(helper)
     /** Scope pass; confined to the scope worker. */
-    private val scopeAnalyzer = FrameAnalyzer()
+    private val scopeAnalyzer = FrameAnalyzer(inUse = { d -> synchronized(using) { d === latestScopes || d === nextScopes || shown { it.scopes === d } } })
     private val allocations = java.util.concurrent.atomic.AtomicLong()
     private val displayPool = BitmapPool()
     private val smallPool = BitmapPool()
@@ -150,6 +150,8 @@ class MonitorPipeline(
     private var scopeSettings = MonitorSettings()
     @Volatile private var scopesWanted = false
     @Volatile private var latestScopes: ScopeData? = null
+    /** The ones that go with the picture in the making. */
+    private var nextScopes: ScopeData? = null
     private val scopeRuns = java.util.concurrent.atomic.AtomicLong()
     private val scopeSkips = java.util.concurrent.atomic.AtomicLong()
     @Volatile private var lastScopeMillis = 0f
@@ -173,7 +175,7 @@ class MonitorPipeline(
     /** Clears the display and frees the bitmap pools (live view stopped). */
     fun release() {
         clear()
-        latestScopes = null
+        synchronized(using) { latestScopes = null; nextScopes = null }
         listOf(displayPool, smallPool, overlayPool, falsePool, sharpPool).forEach { it.clear() }
     }
 
@@ -395,7 +397,8 @@ class MonitorPipeline(
         if (scopesWanted) offerScopes(px, w, h, s)
         val overlayBmp = if (wantOverlay) overlayPool.next(w, h).also { it.setPixels(overlayPx, 0, w, 0, 0, w, h) } else null
         val falseBmp = if (fc != null) falsePool.next(w, h).also { it.setPixels(falsePx, 0, w, 0, 0, w, h) } else null
-        return Analysis(if (scopesWanted) latestScopes else null, overlayBmp, falseBmp)
+        val scopes = synchronized(using) { (if (scopesWanted) latestScopes else null).also { nextScopes = it } }
+        return Analysis(scopes, overlayBmp, falseBmp)
     }
 
     private fun finish(image: Bitmap?, w: Int, h: Int, s: MonitorSettings, srcW: Int, srcH: Int, t0: Long, t1: Long, early: Analysis? = null,
@@ -409,6 +412,8 @@ class MonitorPipeline(
 
     /** Large analysis buffers allocated so far (constant in steady state). */
     val analysisAllocations: Long get() = analyzer.allocations.get()
+    /** The same for the scopes. */
+    val scopeAllocations: Long get() = scopeAnalyzer.allocations.get()
 
     private fun publish(f: MonitorFrame) {
         synchronized(using) { _frames.value = f }
@@ -458,10 +463,11 @@ class MonitorPipeline(
         /** The page is gone. */
         fun close() = synchronized(using) { closed = true; viewers.remove(this); next = null; shown = null; leaving.clear() }
 
-        internal fun has(b: Bitmap) = next.has(b) || shown.has(b) || leaving.any { it.has(b) }
+        internal fun any(test: (MonitorFrame) -> Boolean) = next?.let(test) == true || shown?.let(test) == true || leaving.any(test)
     }
 
-    private fun MonitorFrame?.has(b: Bitmap) = this != null && (image === b || original === b || overlay === b || falseColor === b)
+    /** True when the newest picture or one that a page still shows passes the [test]. */
+    private fun shown(test: (MonitorFrame) -> Boolean) = _frames.value?.let(test) == true || viewers.any { it.any(test) }
 
     /**
      * The bitmaps of one stage, used again and again. Three do while the screen keeps up: one on the screen, one that comes next,
@@ -480,7 +486,7 @@ class MonitorPipeline(
             Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888).also { if (all.size < MOST_BITMAPS) all.add(it) }
         }
 
-        private fun inUse(b: Bitmap) = _frames.value.has(b) || viewers.any { it.has(b) }
+        private fun inUse(b: Bitmap) = shown { it.image === b || it.original === b || it.overlay === b || it.falseColor === b }
 
         /** Drops references so the GC can reclaim the buffers (bitmaps may still be on screen, so no recycle()). */
         fun clear() { synchronized(using) { all.clear() } }
