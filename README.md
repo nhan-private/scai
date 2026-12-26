@@ -92,4 +92,4 @@ tools/design/        Sources of icons, tokens and the Framer boards
 * Cameras: [connections](docs/CONNECTIVITY.md) · [live view](docs/LIVE_VIEW.md) · [compatibility](docs/COMPATIBILITY.md) ·
   [plan for tests with a real camera](docs/phase17_5/PHASE_17_5_HARDWARE_VALIDATION_PLAN.md)
 * Engineering: [architecture](docs/ARCHITECTURE.md) · [testing](docs/TESTING.md) ·
-  [limits](docs/phase17_5/PHASE_17_5_KNOWN_LIMITATIONS.md) · reports of every phase in `docs/phase05` to `docs/phase17_5`
+  [limits](docs/KNOWN_LIMITATIONS.md) · reports of every phase in `docs/phase05` to `docs/phase17_5`
