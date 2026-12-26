@@ -24,7 +24,7 @@ android {
         // Application identity preserved from SCAI 0.3.0 (versionCode 3).
         applicationId = "app.scai"
         minSdk = 29
-        targetSdk = 36
+        targetSdk = 36 // 37 needs the ACCESS_LOCAL_NETWORK permission first, or Wi-Fi cameras are cut off (docs/RELEASE.md, step 5)
         // 0.5.0 = STEPs 1–10 rebuild. "beta": no feature is hardware-verified yet (docs/RELEASE.md).
         versionCode = 16
         versionName = "0.7.0-beta" // Liquid Glass interface, rewritten Vietnamese

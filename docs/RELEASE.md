@@ -20,6 +20,10 @@ every launch. So a version is released only after these steps, in this order:
      while; join it again in the phone's settings before blaming SCAI;
    * run the conditions listed in `docs/design/TEST_REPORT.md`, section 3.
 4. Store the R8 mapping file in `docs/release-mapping/`, so a crash report from this version can be read.
+5. **`targetSdk` stays at 36 until SCAI asks for `ACCESS_LOCAL_NETWORK`.** An app that targets 37 is shut out of the local
+   network on Android 17 until the user allows it, and then no camera can be reached over Wi-Fi. With 36, Android 17 gives
+   that access without a question. Source: `developer.android.com/privacy-and-security/local-network-permission`, read on
+   2026-12-26.
 
 # SCAI 0.5.0-beta — final build & test report (STEP 10)
 
