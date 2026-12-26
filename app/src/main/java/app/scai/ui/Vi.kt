@@ -263,6 +263,7 @@ internal object Vi {
             "Bật chụp từ xa trên máy ảnh, cho máy vào cùng mạng với điện thoại rồi nhấn Tìm.",
         "Phone is on Wi-Fi" to "Điện thoại đang dùng Wi-Fi",
         "Phone is not on Wi-Fi" to "Điện thoại chưa vào Wi-Fi",
+        "This phone's hotspot is on" to "Điện thoại đang phát Wi-Fi",
         "FX30 and other recent cameras ship with Access Authen. on, which only Sony's apps can open. Turn it off on the camera before connecting over Wi-Fi." to
             "FX30 và các máy mới bật sẵn Access Authen., chỉ ứng dụng của Sony mới mở được. Tắt mục này trên máy ảnh trước khi kết nối qua Wi-Fi.",
         "Connect by IP address" to "Kết nối bằng địa chỉ IP",
@@ -319,6 +320,8 @@ internal object Vi {
         "Put the phone and the camera on the same network: on the camera, open MENU → Network → Wi-Fi and turn on Wi-Fi Connect. Or join the Wi-Fi the camera creates: Remote Shoot Function → Wi-Fi Direct Info. shows its name and password." to
             "Cho điện thoại và máy ảnh vào cùng một mạng: trên máy ảnh, mở MENU → Network → Wi-Fi rồi bật Wi-Fi Connect. Hoặc vào Wi-Fi do máy ảnh phát: tên mạng và mật khẩu nằm ở Remote Shoot Function → Wi-Fi Direct Info.",
         "Come back to SCAI and choose Find camera." to "Quay lại SCAI rồi nhấn Tìm máy ảnh.",
+        "No Wi-Fi nearby? Turn on this phone's hotspot and let the camera join it: on the camera, open MENU → Network → Wi-Fi → Access Point Set." to
+            "Không có Wi-Fi gần đó? Bật phát Wi-Fi trên điện thoại rồi cho máy ảnh vào mạng này: trên máy ảnh, mở MENU → Network → Wi-Fi → Access Point Set.",
         "With Access Authen. off the connection is not encrypted. Use it only on a network you trust, or use a USB-C cable." to
             "Khi tắt Access Authen., kết nối không được mã hóa. Chỉ dùng trên mạng bạn tin cậy, hoặc dùng cáp USB-C.",
         "The camera can draw power from the phone through the cable. To spare the phone's battery, open MENU → Setup → USB on the camera and turn off USB Power Supply." to

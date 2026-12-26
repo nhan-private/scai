@@ -11,7 +11,9 @@ import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextReplacement
 import app.scai.MainActivity
 import app.scai.ScaiApplication
+import app.scai.core.connection.Hotspot
 import app.scai.core.connection.LinkState
+import app.scai.core.connection.WifiInfoSnapshot
 import app.scai.core.remoteapi.DiscoveredCamera
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.runBlocking
@@ -33,8 +35,11 @@ class FoundCameraTest {
 
     private fun settle() { compose.waitForIdle(); compose.mainClock.advanceTimeBy(1500); compose.waitForIdle() }
 
-    /** The emulated phone is on Wi-Fi unless told otherwise. */
-    private fun leaveWifi() = shadowOf(compose.activity.getSystemService(ConnectivityManager::class.java)).clearAllNetworks()
+    /** The emulated phone is on Wi-Fi unless told otherwise. The hotspot must not be the computer's own Wi-Fi. */
+    private fun leaveWifi(hotspot: Hotspot.Link? = null) {
+        shadowOf(compose.activity.getSystemService(ConnectivityManager::class.java)).clearAllNetworks()
+        (compose.activity.application as ScaiApplication).graph.connection.findHotspot = { hotspot }
+    }
 
     /**
      * The reason stays under the address until the address is changed. As a message at the top of the screen it was gone
@@ -70,6 +75,25 @@ class FoundCameraTest {
         compose.onNode(hasText("Thử lại")).performClick()
         compose.waitUntil(10_000) { graph.connection.state.value is LinkState.Failed }; settle()
         compose.onNode(hasText("Điện thoại chưa vào Wi-Fi")).assertExists("the reason after another try")
+    }
+
+    /** A phone that shares its own Wi-Fi with the camera is not "not on Wi-Fi": that would send the person looking for the wrong fault. */
+    @Test fun thePhonesOwnHotspotIsNamed() {
+        val graph = (compose.activity.application as ScaiApplication).graph
+        graph.settings.setLanguage("vi"); leaveWifi(Hotspot.Link("swlan0", "127.0.0.1")); settle()
+        val wifi = graph.connection.javaClass.getDeclaredField("_wifi").apply { isAccessible = true }.get(graph.connection)
+        @Suppress("UNCHECKED_CAST") (wifi as MutableStateFlow<WifiInfoSnapshot>).value = WifiInfoSnapshot(false, null, null, null, null, null, null)
+        compose.tab("Connect", "vi").performClick(); settle()
+        compose.onAllNodes(hasText("Wi-Fi")).onFirst().performClick(); settle()
+        compose.waitUntil(5_000) { graph.connection.hotspotOn.value }; settle()
+        compose.onNode(hasText("Điện thoại đang phát Wi-Fi")).assertExists("the hotspot")
+        compose.onNode(hasText("Điện thoại chưa vào Wi-Fi")).assertDoesNotExist()
+        val field = compose.onNode(hasSetTextAction() and hasText("192.168.122.1"))
+        field.performScrollTo().performTextReplacement(NOBODY); settle()
+        compose.onNode(hasSetTextAction() and hasText(NOBODY)).performImeAction()
+        val reason = hasText("Không có máy ảnh nào trả lời ở $NOBODY", substring = true)
+        compose.waitUntil(20_000) { compose.onAllNodes(reason).fetchSemanticsNodes().isNotEmpty() }
+        compose.onNode(reason and hasText("Kiểm tra lại địa chỉ", substring = true)).assertExists("what to check: the camera, not the phone's Wi-Fi")
     }
 
     /** "Try again" with no camera to try again with goes to the search instead of doing nothing. */

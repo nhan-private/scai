@@ -140,6 +140,9 @@ class ConnectionManager(
     }
     private val _wifi = MutableStateFlow(WifiInfoSnapshot(false, null, null, null, null, null, null))
     val wifi: StateFlow<WifiInfoSnapshot> = _wifi
+    private val _hotspotOn = MutableStateFlow(false)
+    /** The phone's own hotspot was on when SCAI last looked: see [refreshHotspot]. */
+    val hotspotOn: StateFlow<Boolean> = _hotspotOn
     private val _messages = MutableSharedFlow<String>(extraBufferCapacity = 16)
     val messages = _messages.asSharedFlow()
 
@@ -346,7 +349,7 @@ class ConnectionManager(
             wifiJoins.update { it + 1 }
         }
         override fun onLost(network: Network) {
-            if (wifiNetwork == network) wifiNetwork = null
+            forget(network)
             _wifi.value = WifiInfoSnapshot(false, null, null, null, null, null, null)
         }
         override fun onCapabilitiesChanged(network: Network, caps: NetworkCapabilities) = updateWifi(network, caps, null)
@@ -373,6 +376,12 @@ class ConnectionManager(
         )
     }
 
+    /** [network] is gone. A process that stays bound to it cannot open any connection, not even over another network. */
+    private fun forget(network: Network) {
+        if (wifiNetwork == network) wifiNetwork = null
+        if (connectivity.boundNetworkForProcess == network) connectivity.bindProcessToNetwork(null)
+    }
+
     /** Joins the camera's Wi-Fi Direct network from inside the app (Android 10+ specifier). */
     fun joinCameraWifi(ssid: String, passphrase: String?) {
         specifierCallback?.let { runCatching { connectivity.unregisterNetworkCallback(it) } }
@@ -396,20 +405,41 @@ class ConnectionManager(
                 _state.value = LinkState.Failed(ConnectionKind.WIFI_REMOTE_API, "Could not join the camera's Wi-Fi",
                     "Keep the camera on the screen that shows its network name and QR code, then check the password.")
             }
-            override fun onLost(network: Network) { log('W', "Camera Wi-Fi lost") }
+            override fun onLost(network: Network) { forget(network); log('W', "Camera Wi-Fi lost") }
         }
         specifierCallback = cb
         runCatching { connectivity.requestNetwork(req, cb, 60_000) }
             .onFailure { log('E', "Wi-Fi request failed: ${it.message}") }
     }
 
-    /** Ensures all sockets use Wi-Fi (camera networks have no internet; Android would prefer mobile data). */
-    private fun bindToWifi(): Network? {
-        val n = wifiNetwork ?: connectivity.allNetworks.firstOrNull {
+    /**
+     * Ensures all sockets use Wi-Fi (camera networks have no internet; Android would prefer mobile data). Without Wi-Fi, or
+     * when [host] is a camera on the phone's own hotspot, connections take the phone's normal way.
+     */
+    private fun bindToWifi(host: String? = null): Network? {
+        val n = if (host != null && ownHotspot()?.contains(host) == true) null else wifiNetwork ?: connectivity.allNetworks.firstOrNull {
             connectivity.getNetworkCapabilities(it)?.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) == true
         }
-        if (n != null) connectivity.bindProcessToNetwork(n)
+        connectivity.bindProcessToNetwork(n)
         return n
+    }
+
+    /** The phone's own hotspot, if it is on. */
+    private fun ownHotspot(): Hotspot.Link? =
+        findHotspot(connectivity.allNetworks.mapNotNullTo(HashSet()) { connectivity.getLinkProperties(it)?.interfaceName }).also { _hotspotOn.value = it != null }
+
+    /** Looks whether the phone's own hotspot is on. Android does not tell apps when that changes. */
+    fun refreshHotspot() { scope.launch(Dispatchers.IO) { ownHotspot() } }
+
+    /** Replaced in tests: a computer has no hotspot. */
+    @Volatile internal var findHotspot: (Set<String>) -> Hotspot.Link? = Hotspot::find
+
+    /** Cameras that joined the phone's hotspot: those that announce themselves, otherwise every address where one answers. */
+    private suspend fun searchHotspot(own: Hotspot.Link): List<DiscoveredCamera> = withContext(Dispatchers.IO) {
+        log('I', "Looking for a camera on this phone's hotspot (${own.name})")
+        connectivity.bindProcessToNetwork(null)
+        runCatching { SsdpDiscovery.search(null, via = own.itf) }.getOrDefault(emptyList())
+            .ifEmpty { Hotspot.answering(own.others(), PtpIpTransport.PORT).mapNotNull { probeHost(it) } }
     }
 
     suspend fun discoverWifi(autoConnect: Boolean = false) {
@@ -417,13 +447,14 @@ class ConnectionManager(
         _searching.value = true
         try {
             val network = bindToWifi()
-            if (network == null) {
+            val own = ownHotspot()
+            if (network == null && own == null) {
                 ConnectionPolicy.NO_WIFI.let { _state.value = LinkState.Failed(ConnectionKind.WIFI_REMOTE_API, it.title, it.message) }
                 return
             }
             val lock = wifiManager?.createMulticastLock("scai-ssdp")?.apply { setReferenceCounted(false); acquire() }
             val found = try {
-                withContext(Dispatchers.IO) { SsdpDiscovery.search(network) }
+                if (network == null) emptyList() else withContext(Dispatchers.IO) { SsdpDiscovery.search(network) }
             } finally { lock?.release() }
             val withGateway = found.toMutableList()
             val gw = _wifi.value.gateway
@@ -431,6 +462,7 @@ class ConnectionManager(
                 log('I', "SSDP found nothing; probing gateway $gw")
                 probeHost(gw)?.let { withGateway += it }
             }
+            if (withGateway.isEmpty() && own != null) withGateway += searchHotspot(own)
             _discovered.value = withGateway
             log('I', "Wi-Fi discovery found ${withGateway.size} camera(s)")
             if (autoConnect && withGateway.size == 1 && _session.value == null) connectWifi(withGateway.first())
@@ -443,7 +475,7 @@ class ConnectionManager(
 
     /** Probes a host for the Remote API (8080/10000) and PTP/IP (15740). */
     suspend fun probeHost(host: String): DiscoveredCamera? = withContext(Dispatchers.IO) {
-        val network = bindToWifi()
+        val network = bindToWifi(host)
         for (port in listOf(8080, 10000)) {
             val base = "http://$host:$port/sony"
             val ok = runCatching { RemoteApiClient(base, network).camera("getVersions", timeoutMs = 2500) }.isSuccess
@@ -470,7 +502,7 @@ class ConnectionManager(
         val epoch = connectEpoch.get()
         val before = _state.value
         settings.setLastWifiHost(cam.host)
-        val network = bindToWifi()
+        val network = bindToWifi(cam.host)
         try {
             val session: CameraSession = withContext(Dispatchers.IO) {
                 val kind = AdapterSelector.wifi(cam.remoteApiBase)
@@ -497,7 +529,7 @@ class ConnectionManager(
             attachUnlessStopped(session, epoch)
         } catch (e: Exception) {
             val kind = AdapterSelector.wifi(cam.remoteApiBase)
-            val d = if (network == null && e is java.io.IOException) ConnectionPolicy.NO_WIFI else ConnectionPolicy.diagnose(kind, e)
+            val d = if (network == null && ownHotspot() == null && e is java.io.IOException) ConnectionPolicy.NO_WIFI else ConnectionPolicy.diagnose(kind, e)
             event(LogLevel.ERROR, "connection.failed", "Wi-Fi connection failed: ${e.javaClass.simpleName}: ${e.message}",
                 "transport" to "wifi", "kind" to kind, "title" to d.title, "error" to e.javaClass.simpleName,
                 "category" to app.scai.core.error.ErrorMapper.map(e).category)

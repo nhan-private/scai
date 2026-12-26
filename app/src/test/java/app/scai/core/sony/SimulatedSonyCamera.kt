@@ -33,6 +33,8 @@ class SimulatedSonyCamera(
     videoProps: Boolean = false,
     /** 0 = any free port; 15740 lets the real ConnectionManager connect as to a real camera. */
     listenPort: Int = 0,
+    /** The one address it answers at; null = every address of this computer. */
+    listenAddress: String? = null,
     /** MTP card browsing: lists the standard storage/object operations (and DeleteObject when [cardDelete]). */
     val mtp: Boolean = false,
     /** Whether DeviceInfo lists DeleteObject (only with [mtp]). */
@@ -47,7 +49,7 @@ class SimulatedSonyCamera(
     val firmware: String = "3.00",
     val serial: String = "SIM0001",
 ) : AutoCloseable {
-    private val server = ServerSocket().apply { reuseAddress = true; bind(java.net.InetSocketAddress(listenPort)) }
+    private val server = ServerSocket().apply { reuseAddress = true; bind(if (listenAddress == null) java.net.InetSocketAddress(listenPort) else java.net.InetSocketAddress(listenAddress, listenPort)) }
     val port: Int get() = server.localPort
 
     data class StoredFile(val name: String, val bytes: ByteArray)

@@ -23,6 +23,9 @@ a glossary and an automatic check (`docs/localization/`). Error messages say wha
   Sony's advice that 5 GHz is faster and steadier there. The cable page says how to keep the camera from drawing the phone's battery.
 * When the phone was off Wi-Fi and comes back, SCAI connects to the camera again at once. Before, it gave up after about
   half a minute and stayed disconnected.
+* No Wi-Fi around? The camera can join this phone's own hotspot, and SCAI now finds it there. Before, the search ended at once
+  because the phone itself was on no Wi-Fi network.
+* After the phone's Wi-Fi had gone, SCAI could not connect over any other network until it was restarted. It can now.
 * A camera that was switched off, for example to change its battery, is found again by itself while SCAI is open
   (for at least ten minutes; after that, *Try again*).
 * Live View now says why the connection ended and offers *Try again*. Without Wi-Fi the message names the phone, not the

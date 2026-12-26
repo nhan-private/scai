@@ -24,6 +24,7 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -37,6 +38,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
@@ -284,6 +286,10 @@ private fun WifiSection(vm: AppViewModel, onSearch: () -> Unit, onGuide: () -> U
     val wifi by vm.graph.connection.wifi.collectAsState()
     val found by vm.graph.connection.discovered.collectAsState()
     val searching by vm.graph.connection.searching.collectAsState()
+    val hotspot by vm.graph.connection.hotspotOn.collectAsState()
+    // The hotspot is switched in Android's own settings: SCAI looks again when it has the screen back.
+    val focused = LocalWindowInfo.current.isWindowFocused
+    LaunchedEffect(focused) { vm.graph.connection.refreshHotspot() }
     val settings by vm.settings.collectAsState()
     val scope = rememberCoroutineScope()
     var address by rememberSaveable { mutableStateOf(settings.lastWifiHost ?: DEFAULT_CAMERA_IP) }
@@ -313,7 +319,7 @@ private fun WifiSection(vm: AppViewModel, onSearch: () -> Unit, onGuide: () -> U
             }
         }
         Hairline()
-        SettingRow(wifi.ssid ?: if (wifi.connected) t("Phone is on Wi-Fi") else t("Phone is not on Wi-Fi"),
+        SettingRow(wifi.ssid ?: if (wifi.connected) t("Phone is on Wi-Fi") else if (hotspot) t("This phone's hotspot is on") else t("Phone is not on Wi-Fi"),
             listOfNotNull(wifi.ipAddress?.let { "IP $it" }, wifi.frequencyMhz?.let { if (it > 4000) "5 GHz" else "2.4 GHz" }, wifi.rssi?.let { "$it dBm" }).joinToString(FACTS).ifBlank { null }, Glyph.Phone, Tone.Neutral)
     }
     UnavailableNote(t("FX30 and other recent cameras ship with Access Authen. on, which only Sony's apps can open. Turn it off on the camera before connecting over Wi-Fi."), icon = Glyph.Shield)
@@ -324,7 +330,7 @@ private fun WifiSection(vm: AppViewModel, onSearch: () -> Unit, onGuide: () -> U
         GlassTextField(address, { address = it; silent = null }, DEFAULT_CAMERA_IP, error = silent != null, keyboard = KeyboardOptions(keyboardType = KeyboardType.Uri, imeAction = ImeAction.Go), actions = KeyboardActions { probe() },
             trailing = { if (probing) Spinner() else GlassIconButton(Glyph.ChevronRight, t("Connect"), probe, size = 34.dp, enabled = address.isNotBlank()) })
         silent?.let { host ->
-            Text(if (wifi.connected) t("No camera answered at %s. Check the address and turn on remote shooting on the camera.", host) else t("No camera answered at %s. The phone is not on Wi-Fi.", host),
+            Text(if (wifi.connected || hotspot) t("No camera answered at %s. Check the address and turn on remote shooting on the camera.", host) else t("No camera answered at %s. The phone is not on Wi-Fi.", host),
                 style = ScaiType.caption, color = ScaiColors.Bad, modifier = Modifier.padding(horizontal = 4.dp).semantics { liveRegion = LiveRegionMode.Polite })
         }
     }

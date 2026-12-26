@@ -6,6 +6,8 @@ import java.net.DatagramSocket
 import java.net.HttpURLConnection
 import java.net.InetAddress
 import java.net.InetSocketAddress
+import java.net.MulticastSocket
+import java.net.NetworkInterface
 import java.net.SocketTimeoutException
 import java.net.URL
 
@@ -36,10 +38,10 @@ object SsdpDiscovery {
             "ST: $st\r\n\r\n"
         ).toByteArray()
 
-    /** Blocking; call from an IO dispatcher. */
-    fun search(network: Network?, timeoutMs: Int = 3500): List<DiscoveredCamera> {
+    /** Blocking; call from an IO dispatcher. [via] is the interface to ask on when the cameras are on no network Android lists, as on the phone's own hotspot. */
+    fun search(network: Network?, timeoutMs: Int = 3500, via: NetworkInterface? = null): List<DiscoveredCamera> {
         val locations = LinkedHashMap<String, MutableSet<String>>()
-        DatagramSocket(null).use { socket ->
+        (if (via == null) DatagramSocket(null) else MulticastSocket(null).apply { networkInterface = via }).use { socket ->
             socket.reuseAddress = true
             socket.bind(InetSocketAddress(0))
             network?.bindSocket(socket)

@@ -103,6 +103,7 @@ internal fun SetupGuide(initial: Int, onDismiss: () -> Unit) {
                     t("Come back to SCAI and choose Find camera."),
                 )
                 UnavailableNote(t("The Wi-Fi the camera creates uses 2.4 GHz until you change it. 5 GHz is faster and steadier: on the camera, open MENU → Network → Wi-Fi → Wi-Fi Frequency Band."), icon = Glyph.Speed)
+                UnavailableNote(t("No Wi-Fi nearby? Turn on this phone's hotspot and let the camera join it: on the camera, open MENU → Network → Wi-Fi → Access Point Set."), icon = Glyph.Wifi)
                 UnavailableNote(t("With Access Authen. off the connection is not encrypted. Use it only on a network you trust, or use a USB-C cable."), icon = Glyph.Shield)
             }
             else -> {
