@@ -43,7 +43,11 @@ interface UsbPipes {
  *  - zero-length packets left over from a previous data phase are skipped;
  *  - a response whose transaction id belongs to an earlier transaction is discarded;
  *  - after a failed/timed-out transaction the device is resynchronised with the class requests
- *    Cancel (0x64) and Get Device Status (0x67), so the next transaction does not read stale data.
+ *    Cancel (0x64) and Get Device Status (0x67), so the next transaction does not read stale data;
+ *  - only photos and videos are read in large pieces. Before every synchronous read Linux (usbfs) sets aside one unbroken
+ *    piece of memory of the size asked for, however little arrives, and refuses the read when the phone's memory is too
+ *    broken up for it. Answers, settings and live pictures use [SMALL_READ], which is not refused; [largeBulkIn] handles
+ *    a refusal in the middle of a photo.
  */
 class UsbPtpTransport(private val pipes: UsbPipes) : PtpTransport {
 
@@ -51,13 +55,14 @@ class UsbPtpTransport(private val pipes: UsbPipes) : PtpTransport {
 
     override val linkSpeed: LinkSpeed get() = LinkSpeed.fromUsbPacketSize(pipes.inPacketSize)
     override val linkInfo: String get() = "bulk-in max packet ${pipes.inPacketSize} B → ${usbSpeedLabel(pipes.inPacketSize)}" +
-        (if (mergedResponses > 0) "; responses merged into data transfers: $mergedResponses" else "")
+        (if (mergedResponses > 0) "; responses merged into data transfers: $mergedResponses" else "") +
+        (if (refusedReads > 0) "; large reads refused by Android: $refusedReads (then at least ${smallestRead / 1024} KB at a time)" else "")
 
     @Volatile private var open = true
     override val isOpen: Boolean get() = open
 
     private var tid = 1
-    private val inBuf = ByteArray(IN_CHUNK)
+    private val inBuf = ByteArray(LARGE_READ)
     /**
      * Bytes read past the end of a data phase in the same USB transfer. A device that does not send
      * the zero-length packet after a data phase that fills whole packets lets the following RESPONSE
@@ -73,6 +78,12 @@ class UsbPtpTransport(private val pipes: UsbPipes) : PtpTransport {
 
     /** Transfers in which a RESPONSE followed the data phase without a zero-length packet (diagnostics). */
     @Volatile var mergedResponses = 0L; private set
+
+    /** What one read of the photo or video on its way asks for; smaller once Android has refused a read of it. */
+    private var largeRead = LARGE_READ
+    /** Times Android refused a read because of its size, and the smallest size it then accepted (diagnostics). */
+    @Volatile var refusedReads = 0L; private set
+    @Volatile var smallestRead = LARGE_READ; private set
 
     override fun transaction(op: Int, params: LongArray, dataOut: ByteArray?, sink: PtpDataSink?, timeoutMs: Int): PtpResponse {
         check(open) { "USB transport closed" }
@@ -126,10 +137,13 @@ class UsbPtpTransport(private val pipes: UsbPipes) : PtpTransport {
         var received = firstPayload.toLong()
         var lastWasShort = firstRead % packetSize != 0
         var emptyReads = 0
+        val large = unknownLength || payloadTotal >= LARGE_OBJECT
+        largeRead = LARGE_READ // memory that was short for the last photo may be there again
+        val refusedBefore = refusedReads
         // Known length: stop at the announced size. Unknown length: stop at a short packet.
         while (if (unknownLength) !lastWasShort else received < payloadTotal) {
-            val want = if (unknownLength) IN_CHUNK else roundUp(minOf(IN_CHUNK.toLong(), payloadTotal - received).toInt())
-            val r = pipes.bulkIn(inBuf, want, timeoutMs)
+            val left = if (unknownLength) Long.MAX_VALUE else payloadTotal - received
+            val r = if (large) largeBulkIn(left, timeoutMs) else pipes.bulkIn(inBuf, wholePackets(left, SMALL_READ), timeoutMs)
             if (r < 0) throw PtpException("USB read failed during data phase of 0x%04X after %d bytes".format(op, received))
             if (r == 0) {
                 if (unknownLength) break
@@ -138,18 +152,46 @@ class UsbPtpTransport(private val pipes: UsbPipes) : PtpTransport {
                 continue
             }
             emptyReads = 0
-            val use = if (unknownLength) r else minOf(r.toLong(), payloadTotal - received).toInt()
+            val use = minOf(r.toLong(), left).toInt()
+            lastWasShort = r % packetSize != 0
+            // After a repeated read the data must still add up: an early end means that the failed read had taken some of it.
+            if (lastWasShort && r < left && refusedReads != refusedBefore && !unknownLength) {
+                throw PtpException("USB data phase of 0x%04X ended after %d of %d bytes".format(op, received + r, payloadTotal))
+            }
             sink?.write(inBuf, 0, use)
             if (!unknownLength) keepExcess(use, r)
             received += use
-            lastWasShort = r % packetSize != 0
         }
     }
 
-    private fun roundUp(n: Int): Int {
-        // Read in whole packets so a short final packet cannot overflow our buffer.
-        val r = ((n + packetSize - 1) / packetSize) * packetSize
-        return r.coerceAtMost(IN_CHUNK)
+    /** Reads are made in whole packets, so that a short final packet cannot overflow the buffer. */
+    private fun wholePackets(left: Long, most: Int): Int = ((minOf(left, most.toLong()).toInt() + packetSize - 1) / packetSize * packetSize).coerceAtMost(inBuf.size)
+
+    /**
+     * One large read of a photo or video. Android's driver first sets aside one unbroken piece of memory of the size asked for
+     * (`kmalloc` in `do_proc_bulk`, Linux drivers/usb/core/devio.c). Above 32 KB the kernel does not insist on finding it: the
+     * read then fails at once, before anything was taken from the camera. Such a read is repeated with a smaller size, and the
+     * size that works is kept for the rest of the file. A time-out is no refusal. If the camera is gone, the smaller reads
+     * fail just as fast.
+     */
+    private fun largeBulkIn(left: Long, timeoutMs: Int): Int {
+        var most = largeRead
+        while (true) {
+            val size = wholePackets(left, most)
+            val started = System.nanoTime()
+            val n = pipes.bulkIn(inBuf, size, timeoutMs)
+            if (n >= 0) {
+                if (most < largeRead) { // the same read worked with a smaller size, so the size was the reason
+                    if (refusedReads == 0L) ScaiLog.w(TAG, "Android refused a large USB read; the rest of this file comes in pieces of ${most / 1024} KB")
+                    refusedReads++; largeRead = most; smallestRead = minOf(smallestRead, most)
+                }
+                return n
+            }
+            val waited = (System.nanoTime() - started) / 1_000_000
+            if (size <= SMALL_READ || waited > REFUSAL_MAX_MS || waited >= timeoutMs / 2) return n
+            most = SMALL_READ
+            while (most * 2 < size) most *= 2 // the kernel hands out memory in powers of two
+        }
     }
 
     /** Keeps inBuf[from until to) (bytes past the data phase in the same transfer) for [readNonEmpty]. */
@@ -170,7 +212,7 @@ class UsbPtpTransport(private val pipes: UsbPipes) : PtpTransport {
             carryLen = 0
             if (n >= PtpContainer.HEADER) return n
             // A partial container: complete it with the next transfer (rare; allocation is fine here).
-            val more = ByteArray(IN_CHUNK - n)
+            val more = ByteArray(SMALL_READ)
             val m = pipes.bulkIn(more, more.size, timeoutMs)
             if (m < 0) throw PtpException("USB read timed out or failed")
             System.arraycopy(more, 0, inBuf, n, m)
@@ -178,7 +220,7 @@ class UsbPtpTransport(private val pipes: UsbPipes) : PtpTransport {
             throw PtpException("USB device returned an incomplete container")
         }
         repeat(4) {
-            val n = pipes.bulkIn(inBuf, IN_CHUNK, timeoutMs)
+            val n = pipes.bulkIn(inBuf, SMALL_READ, timeoutMs)
             if (n < 0) throw PtpException("USB read timed out or failed")
             if (n >= PtpContainer.HEADER) return n
         }
@@ -212,8 +254,8 @@ class UsbPtpTransport(private val pipes: UsbPipes) : PtpTransport {
             ScaiLog.w(TAG, "Resynchronising USB after failed op 0x%04X (transaction %d)".format(op, id))
             val cancel = ByteBuffer.allocate(6).order(ByteOrder.LITTLE_ENDIAN).putShort(CANCEL_CODE.toShort()).putInt(id).array()
             pipes.control(REQ_TYPE_CLASS_OUT, REQ_CANCEL, 0, pipes.interfaceNumber, cancel, cancel.size, 1000)
-            val drain = ByteArray(IN_CHUNK)
-            for (i in 0 until 16) if (pipes.bulkIn(drain, drain.size, 50) <= 0) break
+            val drain = ByteArray(SMALL_READ)
+            for (i in 0 until DRAIN_READS) if (pipes.bulkIn(drain, drain.size, 50) <= 0) break
             val status = ByteArray(32)
             val deadline = System.currentTimeMillis() + 2000
             while (System.currentTimeMillis() < deadline) {
@@ -245,7 +287,19 @@ class UsbPtpTransport(private val pipes: UsbPipes) : PtpTransport {
 
     companion object {
         private const val TAG = "UsbPtp"
-        internal const val IN_CHUNK = 512 * 1024
+        /**
+         * One read of an answer, of settings or of a live picture (a few reads per picture). Up to 32 KB (order 3) the kernel
+         * keeps looking for memory instead of refusing (PAGE_ALLOC_COSTLY_ORDER, Linux mm/page_alloc.c).
+         */
+        internal const val SMALL_READ = 32 * 1024
+        /** One read of a photo or video: fewer pauses between the reads. */
+        internal const val LARGE_READ = 512 * 1024
+        /** Data from this size on is read in [LARGE_READ] pieces. */
+        internal const val LARGE_OBJECT = 1024 * 1024
+        /** A refused read fails at once, even if the kernel tidies up its memory first; later failures have another reason. */
+        private const val REFUSAL_MAX_MS = 250
+        /** 8 MB: what may still be on its way when a transfer is given up. */
+        private const val DRAIN_READS = 256
         private const val OUT_CHUNK = 256 * 1024
         private const val MAX_STALE_RESPONSES = 3
         private const val MAX_EMPTY_READS = 16

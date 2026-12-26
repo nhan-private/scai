@@ -140,7 +140,9 @@ class UsbPtpTransportTest {
 
     @Test fun dataPhasesOfEveryAlignmentAreReceivedExactly() {
         // 0 bytes, < 1 packet, exact packet multiples (ZLP), and multi-chunk payloads.
-        for (size in listOf(0, 1, 499, 500, 512 - 12, 1024 - 12, 4096, 512 * 1024 - 12, 512 * 1024, 1_300_001)) {
+        val small = UsbPtpTransport.SMALL_READ; val large = UsbPtpTransport.LARGE_OBJECT
+        for (size in listOf(0, 1, 499, 500, 512 - 12, 1024 - 12, 4096, small - 13, small - 12, small - 11, small, 2 * small - 12, 2 * small - 11, 512 * 1024 - 12,
+            512 * 1024, large - 1, large, large + small - 12, large + 1, 1_300_001)) {
             val payload = bytes(size)
             val t = UsbPtpTransport(ScriptedDevice { _, _, _ -> Reply(payload) })
             val sink = ByteArraySink()
@@ -154,7 +156,7 @@ class UsbPtpTransportTest {
 
     /** A device without ZLPs: the RESPONSE arrives in the same transfer as a whole-packet data phase. */
     @Test fun responseMergedIntoDataTransferIsNotLost() {
-        for (size in listOf(512 - 12, 1024 - 12, 4096 - 12, 300_000 - 12 - (300_000 - 12) % 512 + 500, 512 * 1024 - 12, 1_048_576 - 12)) {
+        for (size in listOf(512 - 12, 1024 - 12, 4096 - 12, 32 * 1024 - 12, 64 * 1024 - 12, 300_000 - 12 - (300_000 - 12) % 512 + 500, 512 * 1024 - 12, 1_048_576 - 12, 1_572_864 - 12, 2_000_384 - 12)) {
             val payload = bytes(size)
             val dev = ScriptedDevice(sendsZlp = false) { _, _, _ -> Reply(payload) }
             val t = UsbPtpTransport(dev)
@@ -185,6 +187,110 @@ class UsbPtpTransportTest {
         assertTrue(r.exceptionOrNull()?.message, r.exceptionOrNull()?.message?.contains("stalled") == true)
     }
 
+    /** Reads larger than [most] are refused at once, as Android does when its memory is too broken up; nothing is lost then. */
+    private class ShortOfMemory(val base: ScriptedDevice, val most: () -> Int) : UsbPipes by base {
+        val asked = mutableListOf<Int>()
+        override fun bulkIn(buf: ByteArray, length: Int, timeoutMs: Int): Int {
+            asked += length
+            return if (length > most()) -1 else base.bulkIn(buf, length, timeoutMs)
+        }
+    }
+
+    @Test fun aPhoneThatRefusesLargeReadsIsReadInSmallerPieces() {
+        for (most in listOf(256, 128, 64, 32)) for (unknown in listOf(false, true)) {
+            val payloads = listOf(bytes(3_000_000), bytes(180_000), bytes(20_000), bytes(1_048_576), bytes(1_100_000))
+            var n = 0
+            val base = ScriptedDevice { _, _, _ -> Reply(payloads[n], unknownLength = unknown) }
+            val phone = ShortOfMemory(base) { most * 1024 }
+            val t = UsbPtpTransport(phone)
+            for (i in payloads.indices) {
+                n = i
+                val sink = ByteArraySink()
+                assertEquals("$most KB, object $i", PtpRc.OK, t.transaction(PtpOp.GetObject, longArrayOf(1), null, sink, 3000).code)
+                assertArrayEquals("$most KB, object $i", payloads[i], sink.bytes())
+            }
+            assertEquals(most * 1024, t.smallestRead)
+            assertEquals("no failed transaction, so nothing is cancelled", emptyList<Int>(), base.controlRequests)
+            // Per file: the sizes above the limit are tried once each, then the size that works is kept.
+            val files = if (unknown) 4 else 3
+            assertEquals("$most KB, length unknown: $unknown", files.toLong(), t.refusedReads)
+            assertTrue(t.linkInfo, t.linkInfo.contains("large reads refused by Android: $files (then at least $most KB at a time)"))
+            assertTrue("few refused tries", phone.asked.count { it > most * 1024 } <= files * Integer.numberOfTrailingZeros(512 / most))
+        }
+    }
+
+    /** Memory that was short for one photo is asked for again with the next one. */
+    @Test fun theNextPhotoIsReadInLargePiecesAgain() {
+        var most = 64 * 1024
+        val phone = ShortOfMemory(ScriptedDevice { _, _, _ -> Reply(bytes(2_000_000)) }) { most }
+        val t = UsbPtpTransport(phone)
+        assertEquals(PtpRc.OK, t.transaction(PtpOp.GetObject, longArrayOf(1), null, ByteArraySink(), 1000).code)
+        most = Int.MAX_VALUE; phone.asked.clear()
+        assertEquals(PtpRc.OK, t.transaction(PtpOp.GetObject, longArrayOf(1), null, ByteArraySink(), 1000).code)
+        assertEquals(UsbPtpTransport.LARGE_READ, phone.asked.max())
+        assertEquals(1L, t.refusedReads)
+    }
+
+    /** Answers, settings and live pictures never ask for more than the kernel always finds; only photos and videos do. */
+    @Test fun readsAskForNoMoreThanTheyNeed() {
+        fun largest(size: Int): Int {
+            val phone = ShortOfMemory(ScriptedDevice { _, _, _ -> Reply(bytes(size)) }) { Int.MAX_VALUE }
+            val t = UsbPtpTransport(phone)
+            assertEquals(PtpRc.OK, t.transaction(PtpOp.GetObject, longArrayOf(1), null, ByteArraySink(), 1000).code)
+            assertEquals(0L, t.refusedReads)
+            return phone.asked.max()
+        }
+        assertEquals("a list of settings", UsbPtpTransport.SMALL_READ, largest(20_000))
+        assertEquals("a live picture", UsbPtpTransport.SMALL_READ, largest(250_000))
+        assertEquals("a photo", UsbPtpTransport.LARGE_READ, largest(5_000_000))
+    }
+
+    /** A camera that does not answer is waited for once: a read that ran out of time is not repeated in smaller pieces. */
+    @Test fun aTimedOutReadIsNotRepeated() {
+        var reads = 0
+        val base = ScriptedDevice { _, _, _ -> Reply(bytes(2_000_000)) }
+        val t = UsbPtpTransport(object : UsbPipes by base {
+            override fun bulkIn(buf: ByteArray, length: Int, timeoutMs: Int): Int {
+                if (length <= UsbPtpTransport.SMALL_READ) return base.bulkIn(buf, length, timeoutMs)
+                reads++; Thread.sleep(timeoutMs.toLong()); return -1
+            }
+        })
+        assertTrue(runCatching { t.transaction(PtpOp.GetObject, longArrayOf(1), null, ByteArraySink(), 120) }.exceptionOrNull() is PtpException)
+        assertEquals(1, reads)
+        assertEquals(0L, t.refusedReads)
+    }
+
+    /** The cable is out: every read fails at once. The transaction ends quickly instead of trying for long. */
+    @Test fun aReadThatAlwaysFailsEndsTheTransactionAtOnce() {
+        val base = ScriptedDevice { _, _, _ -> Reply(bytes(5_000_000)) }
+        var reads = 0
+        val t = UsbPtpTransport(object : UsbPipes by base {
+            override fun bulkIn(buf: ByteArray, length: Int, timeoutMs: Int): Int = if (reads++ == 0) base.bulkIn(buf, length, timeoutMs) else -1
+        })
+        val started = System.nanoTime()
+        assertTrue(runCatching { t.transaction(PtpOp.GetObject, longArrayOf(1), null, ByteArraySink(), 3000) }.exceptionOrNull() is PtpException)
+        assertTrue("few tries", reads < 10)
+        assertTrue("no waiting", (System.nanoTime() - started) / 1_000_000 < 1000)
+        assertEquals("the size was not the reason", 0L, t.refusedReads)
+    }
+
+    /** A bad cable: a read fails after it has taken data from the camera. The repeated read must not turn that into a shorter "good" file. */
+    @Test fun dataLostInAFailedReadIsNoticed() {
+        for (failAt in listOf(2, 3, 5)) {
+            val base = ScriptedDevice { _, _, _ -> Reply(bytes(3_000_000)) }
+            var reads = 0
+            val t = UsbPtpTransport(object : UsbPipes by base {
+                override fun bulkIn(buf: ByteArray, length: Int, timeoutMs: Int): Int {
+                    val n = base.bulkIn(buf, length, timeoutMs)
+                    return if (++reads == failAt) -1 else n
+                }
+            })
+            val e = runCatching { t.transaction(PtpOp.GetObject, longArrayOf(1), null, ByteArraySink(), 3000) }.exceptionOrNull()
+            assertTrue("read $failAt: $e", e is PtpException && e.message!!.contains("ended after"))
+            assertTrue("the camera is told to stop", UsbPtpTransport.REQ_CANCEL in base.controlRequests)
+        }
+    }
+
     @Test fun superSpeedPacketSizeWorks() {
         val payload = bytes(1024 * 3 - 12)
         val t = UsbPtpTransport(ScriptedDevice(inPacketSize = 1024) { _, _, _ -> Reply(payload) })
@@ -195,7 +301,7 @@ class UsbPtpTransportTest {
 
     @Test fun unknownLengthDataPhaseForObjectsOver4GB() {
         // Container length 0xFFFFFFFF: the data phase ends at the short packet / ZLP.
-        for (size in listOf(100, 512 - 12, 700_000, 1024 * 1024 - 12)) {
+        for (size in listOf(100, 512 - 12, 32 * 1024 - 12, 32 * 1024, 700_000, 1024 * 1024 - 12)) {
             val payload = bytes(size)
             val t = UsbPtpTransport(ScriptedDevice { _, _, _ -> Reply(payload, unknownLength = true) })
             val sink = StreamSink(java.io.ByteArrayOutputStream())
