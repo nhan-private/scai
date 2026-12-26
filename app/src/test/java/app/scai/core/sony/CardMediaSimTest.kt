@@ -97,6 +97,22 @@ class CardMediaSimTest {
         assertEquals("DSC09999.JPG", sim.card.single().name)
     }
 
+    /** ObjectInfo has 32 bits for the size. The real one is asked for only where the camera lists the operation, and only for such files. */
+    @Test fun theRealSizeOfAMovieFrom4GBOnIsAskedFor() {
+        val real = 5_368_709_120L
+        for (offered in listOf(true, false)) SimulatedSonyCamera(mtp = true, cardDelete = true, objectProps = offered).use { sim ->
+            sim.card += SimulatedSonyCamera.CardFile(300, "C0001.MP4", ByteArray(64), statedSize = real)
+            sim.card += SimulatedSonyCamera.CardFile(301, "C0002.MP4", ByteArray(64))
+            val s = connect(sim)
+            val items = runBlocking { s.listMedia() }.associateBy { it.name }
+            assertEquals(if (offered) real else 0xFFFFFFFFL, items.getValue("C0001.MP4").size)
+            assertEquals(64L, items.getValue("C0002.MP4").size)
+            // Deleting compares the size again, so it must see the same one.
+            runBlocking { s.deleteMedia(items.getValue("C0001.MP4")) }
+            assertEquals(listOf("C0002.MP4"), sim.card.map { it.name })
+        }
+    }
+
     /** A large movie streams to its destination in chunks; SCAI never holds the file in memory. */
     @Test fun largeFileStreamsByteForByteWithoutBufferingTheWholeFile() = SimulatedSonyCamera(mtp = true).use { sim ->
         val size = 96 * 1024 * 1024

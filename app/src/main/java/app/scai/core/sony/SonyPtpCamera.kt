@@ -28,6 +28,7 @@ import app.scai.core.log.ScaiLog
 import app.scai.core.ptp.ByteArraySink
 import app.scai.core.ptp.JpegLocator
 import app.scai.core.ptp.PtpException
+import app.scai.core.ptp.PtpObjectInfo
 import app.scai.core.ptp.PtpOp
 import app.scai.core.ptp.PtpPropDesc
 import app.scai.core.ptp.PtpRc
@@ -655,12 +656,13 @@ class SonyPtpCamera(
             val small = MediaKind.fromName(name) == MediaKind.PHOTO && wantedFiles()?.original == true &&
                 SonySaving.sendsSmallCopies(destination, descs[SonyCode.PcSaveImageSize]?.current?.asLong)
             if (small && !smallCopyTold) { smallCopyTold = true; _events.tryEmit(SessionEvent.Message(SMALL_COPIES)) }
+            val size = info.compressedSize.takeIf { it != PtpObjectInfo.SIZE_4GB_OR_MORE } ?: 0L // here that value can only mean "not known"
             val handle = receiver.open(
-                IncomingFile(name, info.compressedSize, MediaKind.fromName(name), origin, identity,
+                IncomingFile(name, size, MediaKind.fromName(name), origin, identity,
                     "ptp:$IN_MEMORY_HANDLE:$name:${info.captureDate}", reducedPostview = small, onlyCopy = onlyCopy, connection = kind)
             )
             val out = if (handle.keep) handle.output else NullOutput
-            val sink = StreamSink(out, onProgress = { w, t -> handle.progress(w, if (t > 0) t else info.compressedSize) })
+            val sink = StreamSink(out, onProgress = { w, t -> handle.progress(w, if (t > 0) t else size) })
             try {
                 getObject(IN_MEMORY_HANDLE, sink, timeoutMs = 60_000)
                 handle.complete(sink.written)

@@ -240,7 +240,7 @@ class TransferManager(
      */
     private fun storageShortfall(s: TransferSettings, expected: Long, forceOriginal: Boolean = false): String? {
         val free = freeSpace(s) ?: return null
-        val size = if (expected in 1 until 0xFFFFFFFFL) expected else 0L
+        val size = expected.coerceAtLeast(0) // "4 GB or more" counts as 4 GB
         // Optimized preview keeps a temporary original in cache plus a small JPEG: same need.
         val need = size + STORAGE_RESERVE_BYTES
         if (free >= need) return null
@@ -349,8 +349,12 @@ class TransferManager(
         try {
             v.flush(); v.close()
             val expected = record.expectedSize
-            if (expected in 1 until 0xFFFFFFFFL && v.count != expected) {
+            if (!SizeCheck.complete(v.count, expected)) {
                 ScaiLog.w(TAG, "Incomplete ${record.name}: ${v.count} of $expected bytes")
+                throw UserFacingException(INCOMPLETE)
+            }
+            if (!SizeCheck.exact(expected)) v.missingMovieBytes(record.name)?.let { missing ->
+                ScaiLog.w(TAG, "Incomplete ${record.name}: its own structure names $missing bytes more than the ${v.count} that came")
                 throw UserFacingException(INCOMPLETE)
             }
             FormatCheck.check(record.name, v.head, v.tail(), v.count)?.let { why ->

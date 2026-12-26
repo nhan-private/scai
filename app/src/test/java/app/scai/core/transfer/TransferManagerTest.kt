@@ -84,6 +84,16 @@ class TransferManagerTest {
         assertTrue(writer.privateDir.listFiles()!!.isEmpty())
     }
 
+    /** The camera gave no exact size (4 GB or more), and the movie ends before its own structure does. */
+    @Test fun movieThatEndsTooEarlyIsNeverMarkedSaved() {
+        fun box(type: String, body: Int) = java.nio.ByteBuffer.allocate(8 + body).putInt(8 + body).put(type.toByteArray()).array()
+        val movie = box("ftyp", 20) + box("mdat", 90_000) + box("moov", 700)
+        val cut = send("C0010.MP4", movie.copyOf(80_000), expected = 0)
+        assertEquals(TransferState.FAILED, cut.state); assertEquals(TransferManager.INCOMPLETE, cut.error)
+        assertEquals("nothing is left behind", 0, writer.privateDir.listFiles()?.count { it.name.startsWith("C0010") } ?: 0)
+        assertEquals(TransferState.SAVED, send("C0011.MP4", movie, expected = 0).state)
+    }
+
     @Test fun truncatedJpegFailsFormatCheck() {
         val jpeg = SimulatedSonyCamera.fakeJpeg(50_000).copyOf(40_000)
         val r = send("DSC00003.JPG", jpeg) // size "matches" what the camera claimed, but EOI is missing

@@ -9,6 +9,7 @@ import android.provider.DocumentsContract
 import android.provider.MediaStore
 import androidx.core.content.FileProvider
 import androidx.documentfile.provider.DocumentFile
+import app.scai.core.ptp.PtpObjectInfo
 import app.scai.core.camera.MediaKind
 import app.scai.core.error.UserFacingException
 import app.scai.settings.StorageDestination
@@ -27,6 +28,7 @@ class VerifyingOutputStream(
     private val digest = MessageDigest.getInstance("SHA-256")
     val head = ByteArray(32)
     private val tailRing = ByteArray(32)
+    private val boxes = BoxChain()
     var count = 0L; private set
 
     override fun write(b: Int) = write(byteArrayOf(b.toByte()), 0, 1)
@@ -35,6 +37,7 @@ class VerifyingOutputStream(
         if (cancelled()) throw IOException("Cancelled")
         delegate.write(b, off, len)
         digest.update(b, off, len)
+        boxes.add(b, off, len)
         for (i in 0 until len) {
             val pos = count + i
             if (pos < head.size) head[pos.toInt()] = b[off + i]
@@ -49,10 +52,68 @@ class VerifyingOutputStream(
         return ByteArray(n) { i -> tailRing[((count - n + i) % tailRing.size).toInt()] }
     }
 
+    /** For an MP4 or MOV file called [name]: how many bytes it lacks by its own structure, or null when nothing is known to be missing. */
+    fun missingMovieBytes(name: String): Long? =
+        if (name.substringAfterLast('.', "").lowercase() in setOf("mp4", "mov", "m4v")) boxes.missing() else null
+
     fun sha256(): String = digest.digest().joinToString("") { "%02x".format(it) }
 
     override fun flush() = delegate.flush()
     override fun close() = delegate.close()
+}
+
+/** Compares what arrived with the size that the camera gave. */
+object SizeCheck {
+    /** The camera gave the exact size; "4 GB or more" is none. */
+    fun exact(expected: Long): Boolean = expected > 0 && expected != PtpObjectInfo.SIZE_4GB_OR_MORE
+
+    fun complete(count: Long, expected: Long): Boolean = when {
+        expected <= 0 -> true // no size given
+        expected == PtpObjectInfo.SIZE_4GB_OR_MORE -> count >= expected
+        // A camera that only gives the lower 32 bits of a larger file's size is not wrong about the file.
+        else -> count == expected || (expected < PtpObjectInfo.SIZE_4GB_OR_MORE && count > expected && (count and PtpObjectInfo.SIZE_4GB_OR_MORE) == expected)
+    }
+}
+
+/**
+ * Follows the outermost boxes of an MP4 or MOV file while it is written. Each box says how long it is, so a box that reaches
+ * beyond the end of the file shows that data is missing: the only sign of it when the camera cannot tell the size (4 GB or more).
+ */
+class BoxChain {
+    private val header = ByteArray(16)
+    private var have = 0
+    private var next = 0L // where the box starts whose header is awaited or being read
+    private var pos = 0L
+    private var following = true
+
+    fun add(b: ByteArray, off: Int, len: Int) {
+        var i = 0
+        while (following && i < len) {
+            if (have == 0 && pos + i < next) { // inside a box
+                i += minOf(next - (pos + i), (len - i).toLong()).toInt()
+                continue
+            }
+            header[have++] = b[off + i++]
+            if (have == 8) {
+                val size = number(0, 4)
+                when {
+                    (4..7).any { header[it] < 0x20 } -> following = false // no box: something else that the camera put behind the movie
+                    size == 1L -> Unit // the size follows in 64 bits
+                    size < 8 -> following = false // 0: up to the end of the file
+                    else -> { next += size; have = 0 }
+                }
+            } else if (have == 16) {
+                val size = number(8, 8)
+                if (size < 16) following = false else { next += size; have = 0 }
+            }
+        }
+        pos += len
+    }
+
+    private fun number(at: Int, bytes: Int) = (at until at + bytes).fold(0L) { n, i -> (n shl 8) or (header[i].toLong() and 0xFF) }
+
+    /** Bytes that the last box promises and that never came; null when there are none or the structure could not be followed. */
+    fun missing(): Long? = (next - pos).takeIf { following && it > 0 }
 }
 
 object FormatCheck {

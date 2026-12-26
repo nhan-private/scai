@@ -108,7 +108,7 @@ class PtpCardSession(
                 val added = now.filter { it !in knownHandles }
                 knownHandles = now.toSet()
                 for (h in added) {
-                    val item = runCatching { session.exclusive { toItem(h, objectInfo(h)) } }.getOrNull() ?: continue
+                    val item = runCatching { session.exclusive { toItem(h, objectInfoWithSize(h)) } }.getOrNull() ?: continue
                     if (item.kind != MediaKind.OTHER) _events.tryEmit(SessionEvent.NewRemoteMedia(item))
                 }
                 if (added.isNotEmpty()) refreshStorage()
@@ -140,7 +140,7 @@ class PtpCardSession(
     override suspend fun listMedia(): List<RemoteMediaItem> = session.exclusive {
         val out = ArrayList<RemoteMediaItem>()
         for (h in allHandles()) {
-            val info = infoCache[h] ?: runCatching { objectInfo(h) }.getOrNull() ?: continue
+            val info = infoCache[h] ?: runCatching { objectInfoWithSize(h) }.getOrNull() ?: continue
             if (info.isFolder) continue
             val item = toItem(h, info)
             if (item.kind != MediaKind.OTHER) out += item
@@ -169,7 +169,7 @@ class PtpCardSession(
         if (Capability.CONTENT_DELETE !in _caps.value) throw UnsupportedByCameraException("The camera does not offer this on the current connection.")
         val handle = item.id.toLongOrNull() ?: throw UserFacingException("This file is not on the memory card.", ErrorCategory.CAMERA_REFUSED)
         session.exclusive {
-            val info = runCatching { objectInfo(handle) }.getOrNull()
+            val info = runCatching { objectInfoWithSize(handle) }.getOrNull()
                 ?: throw UserFacingException("The file is no longer on the memory card.", ErrorCategory.CAMERA_REFUSED)
             if (info.filename != item.name || (item.size > 0 && info.compressedSize != item.size)) {
                 throw UserFacingException("The memory card has changed. Read it again, then try once more.", ErrorCategory.CAMERA_REFUSED)

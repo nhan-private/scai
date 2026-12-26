@@ -4,6 +4,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.ReadOnlyComposable
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.staticCompositionLocalOf
+import app.scai.core.ptp.PtpObjectInfo
 import app.scai.core.media.LocalMediaRepository
 import java.text.DateFormat
 import java.util.Date
@@ -132,7 +133,7 @@ const val FACTS = "\u00A0· "
 /** File sizes and dates written the way the app's language writes them. */
 @Composable
 @ReadOnlyComposable
-fun fileSize(bytes: Long): String = LocalMediaRepository.formatBytes(bytes, I18n.locale(LocalLanguage.current))
+fun fileSize(bytes: Long): String = if (bytes == PtpObjectInfo.SIZE_4GB_OR_MORE) "> 4 GB" else LocalMediaRepository.formatBytes(bytes, I18n.locale(LocalLanguage.current))
 
 @Composable
 fun dateTime(millis: Long, short: Boolean = false): String {

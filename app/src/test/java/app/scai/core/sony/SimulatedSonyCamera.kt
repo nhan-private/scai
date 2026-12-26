@@ -39,6 +39,8 @@ class SimulatedSonyCamera(
     val mtp: Boolean = false,
     /** Whether DeviceInfo lists DeleteObject (only with [mtp]). */
     val cardDelete: Boolean = false,
+    /** Whether DeviceInfo lists the MTP operation GetObjectPropValue, which gives sizes in 64 bits (only with [mtp]). */
+    val objectProps: Boolean = false,
     /** Lists the focus-magnifier controls 0xD2CB/0xD2CC (libgphoto2-documented) in the SDIO control list. */
     val magnifier: Boolean = false,
     /** With [magnifier]: also lists the remote arrow keys 0xD2CD–0xD2D0. */
@@ -55,7 +57,9 @@ class SimulatedSonyCamera(
     data class StoredFile(val name: String, val bytes: ByteArray)
 
     /** A file on the simulated memory card (MTP mode). */
-    class CardFile(val handle: Int, val name: String, val bytes: ByteArray, val date: String = "20261201T101500", @Volatile var protected: Boolean = false)
+    class CardFile(val handle: Int, val name: String, val bytes: ByteArray, val date: String = "20261201T101500", @Volatile var protected: Boolean = false,
+        /** The size that the camera states; from 4 GB on ObjectInfo only has room for 0xFFFFFFFF. */
+        val statedSize: Long = bytes.size.toLong())
     val card = CopyOnWriteArrayList<CardFile>()
     /** DeleteObject answers OK but the file stays (a camera that does not really delete). */
     @Volatile var deleteKeepsFile = false
@@ -341,10 +345,15 @@ class SimulatedSonyCamera(
                 if (f.protected) return respond(out, tid, OBJECT_WRITE_PROTECTED)
                 if (!deleteKeepsFile) card.remove(f)
             }
+            PtpOp.GetObjectPropValue -> {
+                if (!objectProps || p[1] != 0xDC04) return respond(out, tid, PtpRc.OperationNotSupported)
+                val f = card.firstOrNull { it.handle == p[0] } ?: return respond(out, tid, PtpRc.InvalidObjectHandle)
+                sendData(out, tid, PtpWriter().u64(f.statedSize).toByteArray())
+            }
             PtpOp.GetObjectInfo -> {
                 card.firstOrNull { it.handle == p[0] }?.let { f ->
                     sendData(out, tid, PtpWriter().u32(0x00010001).u16(if (f.name.endsWith("ARW")) PtpFormat.SonyRaw else PtpFormat.ExifJpeg)
-                        .u16(if (f.protected) 1 else 0).u32(f.bytes.size.toLong()).u16(PtpFormat.ExifJpeg).u32(2000).u32(160).u32(120)
+                        .u16(if (f.protected) 1 else 0).u32(minOf(f.statedSize, 0xFFFFFFFFL)).u16(PtpFormat.ExifJpeg).u32(2000).u32(160).u32(120)
                         .u32(6000).u32(4000).u32(0).u32(0).u16(0).u32(0).u32(0).string(f.name).string(f.date).string(f.date).toByteArray())
                     return respond(out, tid, PtpRc.OK)
                 }
@@ -481,7 +490,8 @@ class SimulatedSonyCamera(
         val ops = listOf(PtpOp.GetDeviceInfo, PtpOp.OpenSession, PtpOp.GetObjectInfo, PtpOp.GetObject,
             PtpOp.SonySdioConnect, PtpOp.SonyGetSdioExtDeviceInfo, PtpOp.SonySetControlDeviceA, PtpOp.SonySetControlDeviceB) +
             (if (mtp) listOf(PtpOp.GetStorageIDs, PtpOp.GetStorageInfo, PtpOp.GetObjectHandles, PtpOp.GetThumb) else emptyList()) +
-            (if (mtp && cardDelete) listOf(PtpOp.DeleteObject) else emptyList())
+            (if (mtp && cardDelete) listOf(PtpOp.DeleteObject) else emptyList()) +
+            (if (mtp && objectProps) listOf(PtpOp.GetObjectPropValue) else emptyList())
         return PtpWriter().u16(100).u32(0x11).u16(100).string("").u16(0)
         .u32(ops.size.toLong()).apply { ops.forEach { u16(it) } }
         .u32(1).u16(0xC201).u32(1).u16(SonyCode.MovieButton).u32(0).u32(0)

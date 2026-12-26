@@ -44,6 +44,61 @@ class VerificationTest {
         assertNotNull(FormatCheck.check("X.JPG", ByteArray(0), ByteArray(0), 0))
     }
 
+    private fun box(type: String, body: Int, wide: Boolean = false): ByteArray {
+        val total = body + if (wide) 16 else 8
+        val b = java.nio.ByteBuffer.allocate(total).putInt(if (wide) 1 else total).put(type.toByteArray(Charsets.ISO_8859_1))
+        if (wide) b.putLong(total.toLong())
+        while (b.hasRemaining()) b.put((b.position() * 31).toByte())
+        return b.array()
+    }
+
+    private fun missing(file: ByteArray, piece: Int): Long? = BoxChain().run {
+        var off = 0
+        while (off < file.size) { val n = minOf(piece, file.size - off); add(file, off, n); off += n }
+        missing()
+    }
+
+    /** The camera cannot tell the size of a movie from 4 GB on; the movie's own structure still shows whether all of it came. */
+    @Test fun aMovieThatLacksDataIsNoticedWithoutItsSize() {
+        val movie = box("ftyp", 20) + box("uuid", 140) + box("mdat", 70_000, wide = true) + box("moov", 900)
+        for (piece in listOf(1, 7, 8, 9, 512, 4096, 100_000)) {
+            assertNull("complete, pieces of $piece", missing(movie, piece))
+            assertEquals("cut off, pieces of $piece", 500L, missing(movie.copyOf(movie.size - 500), piece))
+            assertEquals("cut off inside the pictures", movie.size - 50_000L - 908, missing(movie.copyOf(50_000), piece))
+        }
+        // Pieces lost in the middle: the box behind the pictures is not where it should be.
+        val hole = movie.copyOfRange(0, 30_000) + movie.copyOfRange(35_120, movie.size)
+        assertNotNull(missing(hole, 4096))
+        // Nothing can be said about these, so nothing is claimed.
+        assertNull("a last box without a size reaches to the end", missing(box("ftyp", 20) + byteArrayOf(0, 0, 0, 0) + "mdat".toByteArray() + ByteArray(5000), 512))
+        assertNull("something behind the movie that is no box", missing(movie + ByteArray(700), 512))
+        assertNull(missing(ByteArray(0), 512))
+    }
+
+    @Test fun aMovieBeyond4GBIsFollowedToItsEnd() {
+        val pictures = 5_000_000_000L
+        fun feed(bytes: Long): Long? = BoxChain().run {
+            val start = box("ftyp", 20) + java.nio.ByteBuffer.allocate(16).putInt(1).put("mdat".toByteArray()).putLong(pictures + 16).array()
+            add(start, 0, start.size)
+            val piece = ByteArray(1 shl 20); var left = bytes
+            while (left > 0) { val n = minOf(left, piece.size.toLong()).toInt(); add(piece, 0, n); left -= n }
+            if (bytes == pictures) box("moov", 5000).let { add(it, 0, it.size) }
+            missing()
+        }
+        assertNull(feed(pictures))
+        assertEquals(1_000_000L, feed(pictures - 1_000_000))
+    }
+
+    @Test fun whatArrivedIsComparedWithTheSizeTheCameraGave() {
+        val more = 0xFFFFFFFFL
+        assertTrue(SizeCheck.complete(1000, 1000)); assertTrue(!SizeCheck.complete(999, 1000)); assertTrue(!SizeCheck.complete(1001, 1000))
+        assertTrue("no size given", SizeCheck.complete(1000, 0))
+        assertTrue("4 GB or more", SizeCheck.complete(5_000_000_000, more)); assertTrue(!SizeCheck.complete(3_000_000_000, more))
+        assertTrue("exact beyond 4 GB", SizeCheck.complete(5_000_000_000, 5_000_000_000)); assertTrue(!SizeCheck.complete(4_999_999_999, 5_000_000_000))
+        assertTrue("only the lower 32 bits were given", SizeCheck.complete(5_000_000_000, 5_000_000_000 and more))
+        assertTrue(SizeCheck.exact(1000)); assertTrue(!SizeCheck.exact(0)); assertTrue(!SizeCheck.exact(more)); assertTrue(SizeCheck.exact(more + 1))
+    }
+
     @Test fun mimeTypes() {
         assertEquals("image/x-sony-arw", FormatCheck.mime("DSC1.ARW", MediaKind.RAW))
         assertEquals("image/heif", FormatCheck.mime("DSC1.HIF", MediaKind.PHOTO))

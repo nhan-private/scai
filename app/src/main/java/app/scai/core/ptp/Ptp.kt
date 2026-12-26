@@ -22,6 +22,8 @@ object PtpOp {
     const val GetDevicePropValue = 0x1015
     const val SetDevicePropValue = 0x1016
     const val GetPartialObject = 0x101B
+    /** MTP: one property of an object, such as its size in 64 bits. */
+    const val GetObjectPropValue = 0x9803
 
     // Sony SDIO extensions (documented by libgphoto2 and Sony Camera Remote SDK behaviour).
     const val SonySdioConnect = 0x9201
@@ -287,6 +289,11 @@ data class PtpObjectInfo(
     val isFolder: Boolean get() = format == PtpFormat.Association
 
     companion object {
+        /** The size field has 32 bits; this value stands for "4 GB or more" (MTP) or "not known" (PTP). */
+        const val SIZE_4GB_OR_MORE = 0xFFFFFFFFL
+        /** MTP object property with the size in 64 bits. */
+        const val PROP_OBJECT_SIZE = 0xDC04
+
         fun parse(data: ByteArray): PtpObjectInfo {
             val r = PtpReader(data)
             return PtpObjectInfo(
