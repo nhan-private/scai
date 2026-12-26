@@ -1,3 +1,19 @@
+# SCAI 0.7.1-beta (versionCode 17) — 2026-12-26
+
+Faults found by plugging a simulated camera into Android's own USB port, in emulators. Updates in place over any 0.6.x and
+0.7.0 (same signing key). **Not yet tested on a real phone or with a real camera.**
+
+**USB cable.**
+* Plugging in the camera while SCAI was closed opened SCAI and connected, but on a phone that was still busy with the first
+  screen Android could then close SCAI ("did not then call Service.startForeground()", seen on Android 17). Fixed.
+* SCAI asked Android for a 512 KB piece of memory for every read, even for an answer of a few bytes. A phone whose memory is
+  broken up into small pieces can refuse that, and connecting or live view then fails. Answers and live pictures now use
+  32 KB. Photos and videos still use large reads, and go on with smaller ones when Android refuses.
+
+**Videos of 4 GB and more.** The standard field for a file's size ends at 4 GB, so SCAI could not check that such a video had
+arrived completely. It now asks the camera for the exact size where the camera offers that, and otherwise checks the video's own
+structure. The size shown and the check for free space are right as well.
+
 # SCAI 0.7.0-beta (versionCode 16) — 2026-12-26
 
 A new interface, every text rewritten, and a check of the whole app on Android itself, in emulators. Updates in place over
