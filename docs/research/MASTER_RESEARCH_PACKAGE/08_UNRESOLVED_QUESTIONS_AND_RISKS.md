@@ -12,7 +12,7 @@ Detail:
 | # | Question | Decides | Evidence needed |
 |---|---|---|---|
 | Q1 | Why is FX30 live view ~4 fps? Is it R1 (250 ms retry), R2 (GetObjectInfo), R3 (readiness), R4 (lock), R5 (camera period) or R6 (phone)? | All live-view work | FX30 diagnostics export (0.5.1+): request time, reply codes, non-JPEG count, lock wait, link speed |
-| Q2 | Does the FX30 accept SDIO 0xC8 (200), or does it need 300? Which opcodes are "PTP 2"? | Handshake, 2027 risk | Export + device info; Sony Command reference |
+| Q2 | Does the FX30 accept SDIO 0xC8 (200), or does it need 300? Which opcodes are "PTP 2"? | Handshake, 2027 risk | Export + device info; Sony Command reference **Since 0.8.0 SCAI asks for 3.00 first and falls back to 2.00; see [PROTOCOL_LEVELS](../../PROTOCOL_LEVELS.md). NOT VERIFIED on hardware.** |
 | Q3 | FX30 live-view frame size, quality options (0xD26A values), 0xD221 values | Profile, targets | Export |
 | Q4 | Camera pull rate of Creators'-era bodies (U1) | Absolute targets | Export per body |
 | Q5 | 0xD21D movie-state values on the FX30 | REC reliability | Hardware REC test (H6) |

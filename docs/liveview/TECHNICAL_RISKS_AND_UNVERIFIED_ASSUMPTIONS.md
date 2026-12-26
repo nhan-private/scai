@@ -29,7 +29,7 @@ Labels/sources: [README.md](README.md).
 
 | # | Risk | Severity | Mitigation |
 |---|---|---|---|
-| K1 | **PTP 2 deprecation**: Sony says "Camera Control PTP 2 commands may become unusable on some models from 2027"; SCAI handshakes at SDIO 0xC8 (200) (`SonyPtpCamera.kt:118`) | **High** (long-term) | Negotiate 300 where the camera reports it; needs protocol knowledge from Camera Remote Command (corporate-only) [OFF S2] |
+| K1 | **PTP 2 deprecation**: Sony says "Camera Control PTP 2 commands may become unusable on some models from 2027"; SCAI handshakes at SDIO 0xC8 (200) (`SonyPtpCamera.kt:118`) | **High** (long-term) | Negotiate 300 where the camera reports it; needs protocol knowledge from Camera Remote Command (corporate-only) [OFF S2] **Since 0.8.0 SCAI asks for 3.00 first and falls back to 2.00; see [PROTOCOL_LEVELS](../PROTOCOL_LEVELS.md). NOT VERIFIED on hardware.** |
 | K2 | Sending the wrong op can stall a body (C6: 0x9205 stalls a6300's bulk OUT); SCAI uses 0x9205 for settings | High for affected bodies | Per-model deny list from evidence; resync already exists |
 | K3 | Licences forbid reverse engineering (S1b/S2b) | Legal | No undocumented stream work without documentation |
 | K4 | Changing the request sequence (R2) regresses bodies that work today | Medium | Switchable probe, default unchanged until data |

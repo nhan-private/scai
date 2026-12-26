@@ -64,7 +64,7 @@ All statements here come from reading the code: **VERIFIED** at commit `9a7512f`
 | F2/G3/G3b | High | One lock for live view, 700 ms 0x9209 polls, the 120–250 ms capture drain (the full table each time) and buttons | `PtpSession.exclusive`, `pendingObjects()` |
 | G13 | Structural | No Sony SDK/Command integration: no Android SDK (S1), Command is corporate-only (S2) | – |
 | G14 | Medium | UVC exists only as a separate source. The documented pro pattern (HDMI→UVC + Wi-Fi/USB control, S5) is not guided | `ExternalVideoSource` |
-| F4/G1/G8/K1 | High (unverified risk) | SDIO host version fixed at 0xC8 (200). PTP 2 may stop working from 2027 | `SonyPtpCamera.kt:118` |
+| F4/G1/G8/K1 | High (unverified risk) | SDIO host version fixed at 0xC8 (200). PTP 2 may stop working from 2027 | `SonyPtpCamera.kt:118` **Since 0.8.0 SCAI asks for 3.00 first and falls back to 2.00; see [PROTOCOL_LEVELS](../../PROTOCOL_LEVELS.md). NOT VERIFIED on hardware.** |
 | K2 | High for affected bodies | Settings use 0x9205, which stalls the a6300 (C6) | `SonyPtpCamera` |
 | G4 | Medium | 0xD221 / 0xD26A shown only as raw codes; readiness never checked | `SonyProps.kt` |
 | G5 | Low | Synchronous 512 KB `bulkTransfer` | `UsbPtpTransport` |

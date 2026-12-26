@@ -1,3 +1,35 @@
+# SCAI 0.8.0-beta (versionCode 19) — 2026-12-26
+
+Three wishes of SCAI's owner, and the reason why SCAI could read so little from newer cameras. Contains everything of 0.7.2, which was
+built but never handed over. Updates in place over any 0.6.x and 0.7.x (same signing key). **Not yet tested on a real phone or with a
+real camera.**
+
+**Newer Sony cameras report far more.** SCAI asked every camera for Sony's protocol 2.00. Cameras since about 2020 then show only a small
+part: in recordings an α7 IV reports 36 settings that way, while an α7S III reports 320 in protocol 3.00. SCAI now asks for 3.00 and goes
+back to 2.00 when the camera does not know it. *Settings → Connection → Newest Sony protocol* switches it off.
+[Details](docs/PROTOCOL_LEVELS.md).
+* Lists of values are read the right way round, and settings that the camera decides itself are shown as locked.
+* Shutter speed, aperture and ISO of older cameras are now changed step by step until the wanted value is reached.
+* Values whose meaning is unknown are folded away under *Unexplained values* and never changed.
+
+**Live View, new arrangement.** The button for the current mode is large and in the middle: white for photos, red for video; the other one is
+smaller beside it, the last photo on the left.
+
+**Mode switch.** Photo, video, S&Q, automatic, scenes, HFR … on Sony cameras without a mode dial, each with the modes of that model in Sony's
+Help Guide: FX30, FX3, FX3A, FX2, ZV-E1, ZV-E10, ZV-E10 II, ZV-1, ZV-1A, ZV-1F, ZV-1 II, RX0, RX0 II, ILX-LR1, α5000, α5100, NEX-5R, NEX-5T, QX and
+Action Cam. Cameras with a dial do not get it. [Table](docs/SHOOTING_MODES.md).
+
+**Photo frames.** Library → Frames: 62 frames with camera, lens, logo and shooting details, made for Sony and ZEISS.
+[Details](docs/PHOTO_FRAMES.md).
+
+**Owner.** Settings → About names Trần Đắc Nhân as author and owner.
+
+**Fixed.**
+* Rows that scroll sideways could be shown empty (seen in tests with the row of exposure modes in Capture).
+* Cameras on Wi-Fi were called "SonyImagingDevice" instead of their name.
+* Action Cams in loop or interval recording were switched to an ordinary movie.
+* ZV-1F, α5000 and α5100 were described wrongly in SCAI's list of cameras.
+
 # SCAI 0.7.2-beta (versionCode 18) — 2026-12-26
 
 Faults found in another round on emulated phones: one of them was overloaded on purpose, and every picture taken was looked at.

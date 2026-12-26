@@ -259,7 +259,7 @@ data class AppSettings(
     val lastWifiHost: String? = null,
     val lastBleAddress: String? = null,
     val onboardingDone: Boolean = false,
-    /** Asks Sony cameras for their newest protocol (3.00). Off: always 2.00, as before SCAI 0.7.3. */
+    /** Asks Sony cameras for their newest protocol (3.00). Off: always 2.00, as before SCAI 0.8.0. */
     val newestProtocol: Boolean = true,
     /** Photo frames may fetch product pictures from Sony's site; null until the person was asked. */
     val gearPictures: Boolean? = null,

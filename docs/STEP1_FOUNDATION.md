@@ -79,7 +79,7 @@ first FX30 session produces actionable data.
 | R2 | PTP recording state is still inferred from the command, not read from the camera: the Sony recording-state property code is not confirmed for the FX30, and SCAI does not guess codes. It is now marked `recordingConfirmed = false`. | STEP 5 (from an FX30 trace) |
 | R3 | MediaStore pending-item size check may fail on some devices (audit B3). | Device test, STEP 7 |
 | R4 | MTP card re-enumeration every 3 s holding the PTP lock; files over 4 GB lack a 64-bit size check (audit B8). | STEP 7 |
-| R5 | The SDIO ext-info request uses version 0xC8; Creators-generation bodies may expect 0x12C. Unverified. | STEP 2 (trace) |
+| R5 | The SDIO ext-info request uses version 0xC8; Creators-generation bodies may expect 0x12C. Unverified. | STEP 2 (trace) **Since 0.8.0 SCAI asks for 3.00 first and falls back to 2.00; see [PROTOCOL_LEVELS](PROTOCOL_LEVELS.md). NOT VERIFIED on hardware.** |
 | R6 | Lint: `ACCESS_FINE_LOCATION` without `ACCESS_COARSE_LOCATION` (Android 12 scanning), BLE `writeCharacteristic` return-code check, `StateFlow.value` read in composition (MonitorScreen), BOM character in `Lut.kt`. | STEP 2 / STEP 8 |
 | R7 | Screens still reach some services directly through `vm.graph` (connection, library, transfers, settings). This is acceptable for now; it will be cleaned up with the UI redesign. | STEP 8 |
 | R8 | BLE remote, UVC source and audio meter are not `CameraSession` backends (separate APIs). | STEP 2 / STEP 6 |

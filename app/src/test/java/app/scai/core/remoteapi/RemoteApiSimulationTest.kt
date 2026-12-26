@@ -28,7 +28,7 @@ class RemoteApiSimulationTest {
     @After fun tearDown() = scope.cancel()
 
     /** Minimal Camera Remote API responder (camera service + postview + liveview). */
-    private class Sim(val originalPostview: Boolean) : AutoCloseable {
+    private class Sim(val originalPostview: Boolean, @Volatile var shootMode: String = "still", val shootModes: List<String> = listOf("still", "movie")) : AutoCloseable {
         val jpeg = SimulatedSonyCamera.fakeJpeg(150_000)
         val liveFrame = SimulatedSonyCamera.fakeJpeg(4000)
         val calls = mutableListOf<String>()
@@ -53,11 +53,12 @@ class RemoteApiSimulationTest {
                             JSONArray().put(JSONObject().put("type", "availableApiList").put("names", JSONArray(listOf("actTakePicture", "setIsoSpeedRate", "startLiveview", "setShootMode", "startMovieRec", "stopMovieRec"))))
                                 .put(JSONObject().put("type", "cameraStatus").put("cameraStatus", "IDLE"))
                                 .put(JSONObject().put("type", "isoSpeedRate").put("currentIsoSpeedRate", "200").put("isoSpeedRateCandidates", JSONArray(listOf("AUTO", "100", "200", "400"))))
-                                .put(JSONObject().put("type", "shootMode").put("currentShootMode", "still").put("shootModeCandidates", JSONArray(listOf("still", "movie"))))
+                                .put(JSONObject().put("type", "shootMode").put("currentShootMode", shootMode).put("shootModeCandidates", JSONArray(shootModes)))
                                 .put(JSONObject().put("type", "postviewImageSize").put("currentPostviewImageSize", postviewSize).put("postviewImageSizeCandidates", JSONArray()))
                                 .put(JSONArray().put(JSONObject().put("type", "batteryInfo").put("levelNumer", 3).put("levelDenom", 4)))
                                 .put(JSONArray().put(JSONObject().put("type", "storageInformation").put("numberOfRecordableImages", 812).put("recordableTime", 95)))
                         }
+                        "setShootMode" -> { shootMode = req.getJSONArray("params").getString(0); JSONArray().put(0) }
                         "actTakePicture" -> JSONArray().put(JSONArray().put("$base/postview/pict20261130_120000_0.JPG"))
                         "startLiveview" -> JSONArray().put("$base/liveview/liveviewstream")
                         else -> JSONArray().put(0)
@@ -100,6 +101,25 @@ class RemoteApiSimulationTest {
             assertTrue(rx.files.single().req.reducedPostview)
             runBlocking { cam.close() }
         }
+    }
+
+    /**
+     * An Action Cam records loops and takes photos at intervals with commands of their own. Until 0.7.2 SCAI switched it to
+     * "movie" and started an ordinary recording, whatever was set on the camera.
+     */
+    @Test fun everyWayOfRecordingHasItsOwnCommand() {
+        val modes = listOf("movie", "still", "intervalstill", "looprec")
+        for ((mode, start, stop) in listOf(Triple("movie", "startMovieRec", "stopMovieRec"), Triple("looprec", "startLoopRec", "stopLoopRec"), Triple("intervalstill", "startIntervalStillRec", "stopIntervalStillRec")))
+            Sim(originalPostview = false, shootMode = mode, shootModes = modes).use { sim ->
+                val cam = RemoteApiCamera(RemoteApiClient("${sim.base}/sony", null), DiscoveredCamera("127.0.0.1", "HDR-AS50", "HDR-AS50", "${sim.base}/sony", false, ""), RecordingReceiver(), scope)
+                runBlocking { cam.start(); cam.startRecording() }
+                assertTrue(mode, cam.status.value.recording); assertEquals(mode, sim.shootMode)
+                runBlocking { cam.stopRecording() }
+                assertFalse(mode, cam.status.value.recording)
+                val sent = synchronized(sim.calls) { sim.calls.filter { it.endsWith("Rec") } }
+                assertEquals(listOf(start, stop), sent)
+                runBlocking { cam.close() }
+            }
     }
 
     @Test fun liveViewStreamYieldsFrames() {

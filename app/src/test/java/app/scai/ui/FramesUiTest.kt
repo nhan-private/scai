@@ -11,6 +11,7 @@ import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.test.hasScrollToNodeAction
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isDialog
@@ -22,6 +23,7 @@ import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onLast
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.performTouchInput
 import androidx.exifinterface.media.ExifInterface
@@ -91,9 +93,10 @@ class FramesUiTest {
 
     @Test fun theGallery() {
         start("vi"); tap("Frames")
-        compose.waitUntil(20_000) { compose.onAllNodes(hasText(s("Old ticket"))).fetchSemanticsNodes().isNotEmpty() }
         settle(2500); shot("gallery_vi")
-        button(s("Favourite: %s").format(s("Old ticket"))); assertEquals(setOf("ticket_classic"), frames.memory.value.favorites)
+        compose.onAllNodes(hasScrollToNodeAction()).onLast().performScrollToNode(hasText(s("Old ticket"))); settle(900); shot("gallery_down_vi")
+        button(s("Favourite: %s").format(s("Old ticket"))); shot("gallery_marked_vi"); compose.waitUntil(5_000) { "ticket_classic" in frames.memory.value.favorites }
+        compose.onAllNodes(hasScrollToNodeAction()).onLast().performScrollToNode(hasText(s("Favourites"))); settle()
         tap("Favourites"); settle(600); shot("gallery_liked_vi")
         tap("Travel tickets"); settle(1500); shot("gallery_tickets_vi")
     }

@@ -295,7 +295,11 @@ private fun PhotoStrip(vm: AppViewModel, draft: FrameDraft) {
     Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         LazyRow(Modifier.weight(1f), state, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             itemsIndexed(draft.photos, key = { _, p -> p.uri }) { i, p ->
-                val small by produceState<Bitmap?>(null, p.uri) { value = vm.thumbnail(Uri.parse(p.uri), null) }
+                val small by produceState<Bitmap?>(null, p.uri) {
+                    value = vm.thumbnail(Uri.parse(p.uri), null)
+                        // Android keeps no small picture of it: take the opened photo.
+                        ?: try { frames.photo(p).small } catch (e: CancellationException) { throw e } catch (_: Exception) { null }
+                }
                 val on = i == draft.current
                 Box(Modifier.size(50.dp)) {
                     Box(Modifier.fillMaxSize().clip(RoundedCornerShape(12.dp)).background(Color.White.copy(alpha = .12f)).then(if (on) Modifier.border(2.dp, Color.White, RoundedCornerShape(12.dp)) else Modifier)

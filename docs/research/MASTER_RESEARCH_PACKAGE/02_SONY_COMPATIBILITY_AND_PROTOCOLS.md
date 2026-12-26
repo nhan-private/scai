@@ -87,7 +87,7 @@ There is no Android SDK.
 
 | Item | Value |
 |---|---|
-| SDIO handshake | `SonySdioConnect` 0x9201 (phases 1–3, phase 3 retried 10×). `GetSdioExtDeviceInfo` 0x9202 sent with **0xC8 (200)** for every camera (`SonyPtpCamera.kt:118`) |
+| SDIO handshake | `SonySdioConnect` 0x9201 (phases 1–3, phase 3 retried 10×). `GetSdioExtDeviceInfo` 0x9202 sent with **0xC8 (200)** for every camera (`SonyPtpCamera.kt:118`) **Since 0.8.0 SCAI asks for 3.00 first and falls back to 2.00; see [PROTOCOL_LEVELS](../../PROTOCOL_LEVELS.md). NOT VERIFIED on hardware.** |
 | Settings | `SetControlDeviceA` 0x9205 (property set), `SetControlDeviceB` 0x9207 (buttons), `GetAllDevicePropData` 0x9209 (property table) |
 | Live view | GetObject 0xFFFFC002 (no GetObjectInfo); in-memory capture object 0xFFFFC001; 0xD215 ObjectInMemory |
 | Properties | 0xD221 LV status, 0xD26A LV quality (both read-only), 0xD21D movie state (values learned at runtime), 0xD2C8 movie button (2 = on, 1 = off), 0xD2C1/0xD2C2 half/full press, 0xD2DC touch AF (640×480 grid), 0xD2D1 MF drive |

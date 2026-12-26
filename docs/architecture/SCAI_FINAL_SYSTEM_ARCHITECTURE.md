@@ -178,7 +178,7 @@ Each entry lists responsibilities, internal architecture, public interfaces, inp
   - Keep the three adapters.
   - Split `SonyPtpCamera` along existing seams into `SonyPtpCamera` (façade) + `SonyPropertyService` (table, set/step, event-driven refresh) + `SonyCaptureService` (capture/drain) + `PtpPullSource` (live view, M07).
   - All of them submit work through the `PtpArbiter` (M04/M05 shared).
-  - Add a `SdioHandshake` strategy that records the camera-reported protocol level. The host level stays 0xC8 until evidence decides D2.
+  - Add a `SdioHandshake` strategy that records the camera-reported protocol level. The host level stays 0xC8 until evidence decides D2. **Since 0.8.0 SCAI asks for 3.00 first and falls back to 2.00; see [PROTOCOL_LEVELS](../PROTOCOL_LEVELS.md). NOT VERIFIED on hardware.**
   - Add a per-profile **operation deny/allow list** (e.g. avoid 0x9205 on bodies proven to stall: K2).
 - **Interface:** `CameraSession` (unchanged surface, plus `profile`, `liveViewSource()`).
 - **Dependencies:** M04/M05 transports, M02, M14 (`CaptureReceiver`), M16, M17.

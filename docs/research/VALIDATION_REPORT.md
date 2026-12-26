@@ -57,7 +57,7 @@ control working with an FX30 (sony-alpha-python), the BLE GATT protocol (freemot
 
 | Gap | Claim | Verdict | Code evidence |
 |---|---|---|---|
-| G1 | Fixed host version 0xC8 sent to `GetSDIOExtDeviceInfo` | **Confirmed** | `SonyPtpCamera.start()`: `txData(PtpOp.SonyGetSdioExtDeviceInfo, 0xC8L)`; then `SonySdioConnect` phase 3 retried 10× |
+| G1 | Fixed host version 0xC8 sent to `GetSDIOExtDeviceInfo` | **Confirmed** | `SonyPtpCamera.start()`: `txData(PtpOp.SonyGetSdioExtDeviceInfo, 0xC8L)`; then `SonySdioConnect` phase 3 retried 10× **Since 0.8.0 SCAI asks for 3.00 first and falls back to 2.00; see [PROTOCOL_LEVELS](../PROTOCOL_LEVELS.md). NOT VERIFIED on hardware.** |
 | G2 | Plain PTP/IP, no authentication | **Confirmed** | `PtpIpTransport`; the class comment says authenticated cameras reject the handshake |
 | G3 | Live view shares one lock with polls, captures and buttons | **Confirmed** | `PtpSession.exclusive` = one `Mutex` + `withContext(IO)`; `liveView()` takes it per frame; `refreshProperties()` (0x9209) takes it every 0.7 s in the foreground |
 | G3b | **New:** during a capture drain, `pendingObjects()` downloads the **whole property table** (0x9209) every 120–250 ms through the same lock | **Confirmed** | `pendingObjects()` → `txData(PtpOp.SonyGetAllDevicePropData)`; called in `capture()`, `holdUntilSetComplete()`, `drain()` |

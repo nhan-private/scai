@@ -67,3 +67,8 @@ added.
 | Value tables decode the documented numbers | SOFTWARE VERIFIED (`SonyNamedValuesTest`) |
 | An FX30 actually reports these codes, with these values | NOT VERIFIED (needs hardware plan step 3) |
 | Sony Camera Remote Command contents | NOT ACCESSED (needs your application) |
+
+## Correction, 0.8.0
+
+This research missed the version negotiation of `0x9202` in libgphoto2 (commit `c1d16bd`, 2026-04-04): SCAI kept asking for 2.00, in which
+cameras since about 2020 report only some 36 properties. See [PROTOCOL_LEVELS](../PROTOCOL_LEVELS.md).

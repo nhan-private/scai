@@ -26,8 +26,8 @@ android {
         minSdk = 29
         targetSdk = 36 // 37 needs the ACCESS_LOCAL_NETWORK permission first, or Wi-Fi cameras are cut off (docs/RELEASE.md, step 5)
         // 0.5.0 = STEPs 1–10 rebuild. "beta": no feature is hardware-verified yet (docs/RELEASE.md).
-        versionCode = 18
-        versionName = "0.7.2-beta" // Android 10: a live view that stood still until the phone was turned
+        versionCode = 19
+        versionName = "0.8.0-beta" // Shooting modes, photo frames, Sony protocol 3.00
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         vectorDrawables.useSupportLibrary = true
     }

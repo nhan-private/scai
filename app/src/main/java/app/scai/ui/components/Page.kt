@@ -40,6 +40,9 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.graphics.Paint
+import androidx.compose.ui.graphics.withSaveLayer
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.graphicsLayer
@@ -131,14 +134,23 @@ fun Modifier.fadeUnderBars(top: Dp, bars: PaddingValues): Modifier {
     }
 }
 
-/** A row that scrolls sideways fades out where more of it is hidden, instead of being cut off. */
-fun Modifier.fadeEnds(state: ScrollState, width: Dp = 18.dp): Modifier =
-    graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }.drawWithContent {
+/**
+ * A row that scrolls sideways fades out where more of it is hidden, instead of being cut off. Drawn aside and put back in one go
+ * ([androidx.compose.ui.graphics.Canvas.saveLayer]) only while something is hidden: a layer of its own for every row costs
+ * memory, and one inside another was at times shown empty.
+ */
+fun Modifier.fadeEnds(state: ScrollState, width: Dp = 18.dp): Modifier = drawWithContent {
+    val before = state.value > 0; val after = state.canScrollForward
+    if (!before && !after) { drawContent(); return@drawWithContent }
+    val w = width.toPx().coerceAtMost(size.width / 2)
+    // Shadows reach a little above and below the row.
+    val room = 24.dp.toPx(); val tall = size.height + 2 * room
+    drawContext.canvas.withSaveLayer(Rect(0f, -room, size.width, size.height + room), Paint()) {
         drawContent()
-        val w = width.toPx().coerceAtMost(size.width / 2)
-        if (state.value > 0) drawRect(Brush.horizontalGradient(listOf(Color.Transparent, Color.Black), 0f, w), size = Size(w, size.height), blendMode = BlendMode.DstIn)
-        if (state.canScrollForward) drawRect(Brush.horizontalGradient(listOf(Color.Black, Color.Transparent), size.width - w, size.width), Offset(size.width - w, 0f), Size(w, size.height), blendMode = BlendMode.DstIn)
+        if (before) drawRect(Brush.horizontalGradient(listOf(Color.Transparent, Color.Black), 0f, w), Offset(0f, -room), Size(w, tall), blendMode = BlendMode.DstIn)
+        if (after) drawRect(Brush.horizontalGradient(listOf(Color.Black, Color.Transparent), size.width - w, size.width), Offset(size.width - w, -room), Size(w, tall), blendMode = BlendMode.DstIn)
     }
+}
 
 /** First appearance of a page block: fades in and rises a little, each block slightly after the one above. */
 fun Modifier.rise(index: Int): Modifier = composed {

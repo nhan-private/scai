@@ -110,6 +110,6 @@ Send the exported diagnostics report (Connect → Info → Export) after each st
 | C2 | Wi-Fi with Access Authen. On (FX30 default) is not possible without Sony's Camera Remote SDK. A future option is an Android port of the SDK's Linux ARMv8 build: licence, native-code and USB-access questions would need investigating first. |
 | C3 | Whether the FX30 advertises itself over SSDP in Remote Shooting mode is unknown. Manual address and gateway probing cover the case where it does not. |
 | C4 | Bluetooth commands are community-documented, not Sony-documented; they are behind the "experimental" label. |
-| C5 | The SDIO ext-info request version (0xC8) may need 0x12C on Creators-generation bodies. To be checked from the first FX30 trace. |
+| C5 | The SDIO ext-info request version (0xC8) may need 0x12C on Creators-generation bodies. To be checked from the first FX30 trace. **Since 0.8.0 SCAI asks for 3.00 first and falls back to 2.00; see [PROTOCOL_LEVELS](PROTOCOL_LEVELS.md). NOT VERIFIED on hardware.** |
 | C6 | Remaining lint items from STEP 1: `StateFlow.value` in composition, BOM character in `Lut.kt` (STEP 8). |
 | C7 | Only the new short labels were translated to Vietnamese. The new long explanatory texts fall back to English. |

@@ -81,7 +81,7 @@ questions for the FX30.
 |---|---|---|
 | USB PTP transport (`UsbPtpTransport`) | Impl, **never executed** | Simulators use PTP/IP only, so the USB bulk/interrupt code path has no test. It is the most important path for the FX30. |
 | PTP/IP transport | Impl, Sim | Standard CIPA DC-005 handshake. Sony "Access Authentication" is not supported. |
-| Sony SDIO handshake (0x9201 phases 1-3, 0x9202 with 0xC8) | Impl, Sim | The ext-info version argument (0xC8 = 2.00) may need to be 0x12C (3.00) on Creators-generation bodies such as the FX30. **Unverified.** |
+| Sony SDIO handshake (0x9201 phases 1-3, 0x9202 with 0xC8) | Impl, Sim | The ext-info version argument (0xC8 = 2.00) may need to be 0x12C (3.00) on Creators-generation bodies such as the FX30. **Unverified.** **Since 0.8.0 SCAI asks for 3.00 first and falls back to 2.00; see [PROTOCOL_LEVELS](PROTOCOL_LEVELS.md). NOT VERIFIED on hardware.** |
 | Property read (0x9209 GetAllDevicePropData) | Impl, Sim | Self-correcting parser for v2/v3 enum layouts. Polled every 700 ms and every 120 ms during capture. |
 | Property write (0x9205 absolute, 0x9207 step) | Impl, Sim | Value labels come from libgphoto2 tables, and unknown values are shown as hex. |
 | Shutter / half-press (0xD2C1/0xD2C2) | Impl, Sim | |
