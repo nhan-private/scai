@@ -23,7 +23,7 @@ Tra nhanh khi cần viết một câu tương tự. Mọi câu ở đây đang c
 
 | Chuyện gì xảy ra | Làm gì tiếp |
 |---|---|
-| Cáp USB đã bị rút. | Cắm lại để tiếp tục. |
+| Cáp USB đã bị rút hoặc máy ảnh đã tắt. | Cắm lại cáp hoặc bật máy ảnh để tiếp tục. |
 | Máy ảnh chưa trả lời | Nhấn nửa nút chụp để đánh thức máy ảnh. Dùng cáp truyền được dữ liệu, cắm thẳng vào điện thoại, rồi thử lại. |
 | Ứng dụng khác đang dùng máy ảnh | Đóng ứng dụng đó (thường là Files hoặc ứng dụng ảnh), rồi rút cáp và cắm lại. |
 | Điện thoại đã đầy. | Giải phóng bớt dung lượng rồi thử lại. |

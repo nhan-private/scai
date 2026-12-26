@@ -194,7 +194,9 @@ class ConnectionManager(
 
     /** USB devices that were unplugged; the session for them must not try to reconnect. */
     private val detachedUsb = java.util.Collections.synchronizedSet(HashSet<String>())
-    private val unplugged = LinkState.Failed(ConnectionKind.USB_PTP_REMOTE, "Camera disconnected", "The USB cable was unplugged. Plug it back in to continue.")
+    private val unplugged = LinkState.Failed(ConnectionKind.USB_PTP_REMOTE, "Camera disconnected",
+        // Android only says that the device is gone, and a camera that is switched off is gone as well.
+        "The USB cable was unplugged or the camera was switched off. Plug it back in, or switch the camera on, to continue.")
 
     // ------------------------------------------------------------------ USB
 

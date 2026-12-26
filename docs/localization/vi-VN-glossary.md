@@ -114,6 +114,7 @@ Bảng này cũng là danh sách các từ tiếng Anh được phép có mặt 
 | RAW; JPEG; HEIF; ARW; cRAW; MXF; AVCHD; XAVC; codec; bitrate; bit; video; album; GPS; SHA; SHA-256; MP; MB; GB; px; mm; GHz; fps; Full HD; HD; 4K; UAC; SD | tệp | Định dạng, đơn vị, từ đã Việt hóa trong dùng hằng ngày | S1 A1 |
 | menu; pin; internet; QR; micrô; firmware; vlog; full-frame; α7 IV | chung | Từ mượn đã quen, ký hiệu dòng máy | A1 SP |
 | OK | nút của Android | Tên nút trong hộp thoại của Android; Android tiếng Việt cũng viết “OK” | A1 |
+| OTG | cài đặt của điện thoại | Công tắc để điện thoại nhận thiết bị cắm cáp. Trang hỗ trợ của vivo, realme và Xiaomi đều gọi như vậy; mới thấy qua kết quả tìm kiếm ngày 2026-12-26, chưa mở được trang | SP |
 | Inter; SIL Open Font License; Apache License; AndroidX; Jetpack Compose; Kotlin; kotlinx.coroutines | giấy phép | Tên giấy phép và thư viện | SP |
 
 ## Mã nguồn

@@ -12,7 +12,7 @@ Quy tắc ngắn, dùng khi viết hoặc sửa một câu. Giọng văn và lý
 | Tiêu đề màn hình | Danh từ ngắn | Thư viện | Quản lý thư viện |
 | Trạng thái đang chạy | “Đang …”, kết thúc bằng “…” | Đang chép 3 tệp | Tiến trình sao chép đang được thực hiện |
 | Làm xong | “Đã …” | Đã lưu 3 tệp vào thư viện ảnh | Lưu thành công |
-| Lỗi | Chuyện gì xảy ra. Làm gì tiếp theo. | Cáp USB đã bị rút. Cắm lại để tiếp tục. | Lỗi kết nối! |
+| Lỗi | Chuyện gì xảy ra. Làm gì tiếp theo. | Cáp USB đã bị rút hoặc máy ảnh đã tắt. Cắm lại cáp hoặc bật máy ảnh để tiếp tục. | Lỗi kết nối! |
 | Lỗi chưa chắc | “Chưa …” thay cho “không thể …” | Chưa đọc được thẻ nhớ | Không thể truy xuất dữ liệu |
 | Màn hình trống | “Chưa có …”, rồi cách bắt đầu | Chưa có ảnh hoặc video | Không có dữ liệu |
 | Hỏi trước khi xóa | Câu hỏi ngắn, hậu quả, tên hành động | Xóa 3 tệp khỏi thẻ nhớ? | Bạn có chắc chắn muốn tiếp tục? |

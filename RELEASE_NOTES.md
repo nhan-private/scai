@@ -11,6 +11,8 @@ Faults found by plugging a simulated camera into Android's own USB port, in emul
   32 KB. Photos and videos still use large reads, and go on with smaller ones when Android refuses.
 * Opening SCAI with the camera already on the cable now goes on by itself: SCAI connects, or has Android ask for permission. Before,
   you had to press *Connect* or *Allow*. That is the usual first time: with SCAI closed, Android only shows a quiet notification.
+* When the camera disappears from the cable, SCAI no longer claims that the cable was unplugged: the camera may have been switched off.
+* The setup guide for the cable mentions OTG: some phones find USB devices only after it is turned on in their settings.
 * Unplugging the cable while Android asks is no longer reported as a refusal. Changing the language no longer connects a camera again
   that you had disconnected.
 * The cable page says what Android will ask and what to tick, and what to try when the phone does not see the camera: Sony names
@@ -23,6 +25,8 @@ that the picture waits for the photo, and no message on the picture covers anoth
 **Videos of 4 GB and more.** The standard field for a file's size ends at 4 GB, so SCAI could not check that such a video had
 arrived completely. It now asks the camera for the exact size where the camera offers that, and otherwise checks the video's own
 structure. The size shown and the check for free space are right as well.
+
+**Player.** A video pauses when headphones are unplugged, instead of going on through the loudspeaker.
 
 # SCAI 0.7.0-beta (versionCode 16) — 2026-12-26
 

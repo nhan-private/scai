@@ -1,6 +1,8 @@
 package app.scai.ui
 
 import android.app.Application
+import android.content.Intent
+import android.media.AudioManager
 import android.media.MediaPlayer
 import android.net.Uri
 import android.view.SurfaceView
@@ -19,6 +21,7 @@ import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.shadows.ShadowLooper
 import org.robolectric.shadows.ShadowMediaPlayer
@@ -67,6 +70,15 @@ class VideoPageTest {
         video.surfaceCreated(holder); idle()
         assertFalse("it does not start by itself", video.playing)
         assertEquals(2500, players.last().currentPositionRaw)
+    }
+
+    @Test fun unpluggedHeadphonesPauseTheVideo() {
+        val video = started()
+        app.sendBroadcast(Intent(AudioManager.ACTION_AUDIO_BECOMING_NOISY)); idle()
+        assertFalse(video.playing); assertEquals(ShadowMediaPlayer.State.PAUSED, players.single().state)
+        video.toggle(); assertTrue(video.playing)
+        video.surfaceDestroyed(holder)
+        assertEquals("nothing listens any more", 0, shadowOf(app).registeredReceivers.count { it.intentFilter.hasAction(AudioManager.ACTION_AUDIO_BECOMING_NOISY) })
     }
 
     @Test fun afterTheEndItStartsAgainFromTheBeginning() {

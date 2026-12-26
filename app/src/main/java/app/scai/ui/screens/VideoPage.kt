@@ -1,6 +1,9 @@
 package app.scai.ui.screens
 
+import android.content.BroadcastReceiver
 import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
 import android.graphics.Bitmap
 import android.media.AudioAttributes
 import android.media.AudioFocusRequest
@@ -49,6 +52,7 @@ import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
+import androidx.core.content.ContextCompat
 import app.scai.core.media.LocalMedia
 import app.scai.core.media.LocalMediaRepository
 import app.scai.core.media.M2tsDataSource
@@ -126,6 +130,9 @@ internal class Playback(private val context: Context, private val m: LocalMedia)
     private val sound = AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA).setContentType(AudioAttributes.CONTENT_TYPE_MOVIE).build()
     private val audio = context.getSystemService(AudioManager::class.java)
     private val focus = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN).setAudioAttributes(sound).setOnAudioFocusChangeListener { if (it < 0) pause() }.build()
+    /** Headphones unplugged: the video pauses instead of going on through the loudspeaker. */
+    private val headphonesOut = object : BroadcastReceiver() { override fun onReceive(c: Context, i: Intent) = pause() }
+    private var listening = false
     private var player: MediaPlayer? = null
     private var file: ParcelFileDescriptor? = null
     private var ready = false
@@ -158,7 +165,10 @@ internal class Playback(private val context: Context, private val m: LocalMedia)
     /** Reads the current position. */
     fun look() { if (ready && !seeking) player?.let { position = it.currentPosition.coerceIn(0, duration) } }
 
-    private fun play() { audio?.requestAudioFocus(focus); player?.start(); playing = true }
+    private fun play() {
+        if (!listening) { ContextCompat.registerReceiver(context, headphonesOut, IntentFilter(AudioManager.ACTION_AUDIO_BECOMING_NOISY), ContextCompat.RECEIVER_NOT_EXPORTED); listening = true }
+        audio?.requestAudioFocus(focus); player?.start(); playing = true
+    }
 
     private fun pause() { look(); wanted = false; if (playing) player?.pause(); playing = false }
 
@@ -194,6 +204,7 @@ internal class Playback(private val context: Context, private val m: LocalMedia)
         runCatching { player?.release() }; player = null
         runCatching { file?.close() }; file = null
         audio?.abandonAudioFocusRequest(focus)
+        if (listening) { context.unregisterReceiver(headphonesOut); listening = false }
     }
 }
 
