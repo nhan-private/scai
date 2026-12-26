@@ -169,11 +169,9 @@ class LiveViewHandoffTest {
         before.zip(scopes.arrays()).forEach { (was, now) -> assertArrayEquals(was, now) }
         val next = page.take()!!.scopes!!
         assertTrue("the next ones belong to the new pictures", next.lumaHist[200] > 0 && next.lumaHist[40] == 0)
-        // A page that keeps up needs no new memory.
-        repeat(6) { page.drew(page.take()); show(60 + it, 1) }
-        val warm = p.scopeAllocations
-        repeat(20) { page.drew(page.take()); show(100 + it, 1) }
-        assertEquals("used again", warm, p.scopeAllocations)
+        // While the page keeps up, one brightness plane and six sets of scopes (each with its waveform) are all there ever is.
+        repeat(40) { page.drew(page.take()); show(60 + it, 1) }
+        assertTrue("used again: ${p.scopeAllocations}", p.scopeAllocations <= 1 + 2 * 6)
     }
 
     @Test fun moreThanTheUsualBitmapsAreOnlyMadeForAPageThatFallsBehind() {

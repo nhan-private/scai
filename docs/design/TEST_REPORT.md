@@ -10,7 +10,7 @@
 
 | Area | Result |
 |---|---|
-| Unit, integration and UI tests | 683 run: 680 pass, 3 skipped on purpose (a tool, a timing helper and one test that cannot end on this computer), 0 fail. One test failed at first, because two test classes that use the same network port ran at the same time; run one after the other, both pass |
+| Unit, integration and UI tests | 713 run: 709 pass, 3 skipped on purpose (a tool, a timing helper and one test that cannot end on this computer), 1 fail. The one that failed was new and too strict about a number that depends on how busy the computer is. Corrected, it passed 25 times in a row with four other programs keeping the computer busy |
 | Android lint | 0 errors, 44 warnings |
 | Release file | signed with the same key as 0.6.x, `apksigner` and `zipalign` pass |
 | Opens on Android 10, 12, 13, 14, 15, 16 (emulators) | 10, 13 and 15: pass. 12 and 14: checked with 0.6.7-beta only so far. 16: the emulator did not finish starting on this computer, not checked |
@@ -78,16 +78,32 @@ Until 0.7.0 the cable had only been tried with a scripted device in unit tests. 
 one on a cable. It reads its descriptors, asks its questions, opens SCAI by itself and hands it the USB functions a real camera would
 get. The camera behind it is a simulation (vendor 054C, "ILME-FX30"), so this checks SCAI and Android, **not a real FX30**.
 
-| Step | Android 17 |
+**What Android asks** (Android 12, a complete phone in Vietnamese, with an earlier build of 0.7.1):
+
+| Step | Result |
 |---|---|
-| SCAI closed, camera plugged in ("always open SCAI" chosen earlier) | SCAI opens and connects by itself, live view runs. 0.7.0: Android closed the app at this point (section 6) |
-| SCAI open, camera plugged in | connects by itself |
-| Largest single read while the live view runs | 32 KB (0.7.0: 512 KB) |
-| Photo with the app: the shutter is held until the camera has focused | RAW and JPEG arrive and are saved |
-| Photo with the camera's own button | the original arrives, every byte the same (SHA-256) |
-| Cable pulled out while the live view runs | SCAI says that the cable is out; plugged in again, it connects by itself |
-| 45 seconds in the background, 45 seconds with the screen off | the connection stays, the live view goes on |
-| The camera stops answering; refuses a transfer; leaves out the empty packet at the end of a transfer | SCAI recovers by itself each time |
+| First time, SCAI closed, camera plugged in | Android opens nothing. It only shows a quiet notification: "Đã kết nối với ILME-FX30 / Nhấn để xem tệp" |
+| SCAI opened after that | Android's question comes by itself: "Cho phép SCAI truy cập ILME-FX30?" (0.7.0: nothing happened until *Allow* was pressed) |
+| Question refused, or left with the Home button | SCAI says what to do; *Allow* brings the question back |
+| "Luôn mở SCAI khi kết nối ILME-FX30" ticked, then OK | SCAI connects and the live view runs |
+| Cable out, SCAI closed, cable in again | SCAI opens by itself and connects, without another question |
+
+**The connection** (Android 17; ¹ = with an earlier build of 0.7.1, ² = with the file handed over. The builds after ¹ changed how live
+pictures are kept in memory, some texts, and the player, but not the connection):
+
+| Step | USB 2 speed | USB 3 speed |
+|---|---|---|
+| SCAI closed, camera plugged in ("always open SCAI" chosen earlier) | SCAI opens and connects by itself, live view runs ¹. 0.7.0: Android closed the app at this point (section 6) | the same ¹ |
+| SCAI open, camera plugged in | connects by itself, 5 seconds after it was plugged in ² | – |
+| Largest single read while the live view runs | 32 KB ² (0.7.0: 512 KB) | 32 KB ¹ |
+| Photo with the app: the shutter is held until the camera has focused | RAW and JPEG arrive and are saved ². A second photo with exactly the same bytes is recognised and not saved twice ² | saved ¹ |
+| Photo with the camera's own button | the original arrives, every byte the same (SHA-256) ¹ | arrives ¹ |
+| Cable pulled out while the live view runs | SCAI says that the cable is out; plugged in again, it connects by itself ¹ | the same ¹ |
+| The live view while the phone is overloaded: every picture has one plain colour, another one every 40 ms, so a screen with two colours was put together from two pictures | none of 11 screens ¹. 0.7.0's way of drawing: 3 of 7 | – |
+| Memory, just after the live view | 75 MB, 208 MB with everything shared ². Android 17 allows an app 2 GB while it is on the screen | – |
+| 45 seconds in the background, 45 seconds with the screen off | the connection stays, the live view goes on ¹ | – |
+| The camera stops answering; refuses a transfer; leaves out the empty packet at the end of a transfer | SCAI recovers by itself each time ¹ | – |
+| The memory card over the cable (USB mode MTP): list, then *Copy all* | 4 photos and 3 videos (9.7 MB) in the gallery, every byte the same (SHA-256) ¹ | – |
 
 ## 5. Live view speed
 
@@ -97,19 +113,19 @@ Measured with this version's code on a computer (4 cores, no graphics chip), not
 
 | Tools switched on | Shown per second | Time per picture (middle / slowest 5 %) | Most it could show per second |
 |---|---|---|---|
-| none | 30.0 | 2.5 / 3.2 ms | 475 |
-| focus peaking | 30.0 | 7.0 / 7.9 ms | 180 |
-| sharpening | 30.0 | 7.6 / 8.9 ms | 150 |
-| S-Log3 view and sharpening | 30.0 | 9.9 / 10.7 ms | 112 |
-| LUT and sharpening | 30.0 | 14.9 / 18.7 ms | 68 |
-| peaking, zebra and sharpening | 30.0 | 10.6 / 12.1 ms | 104 |
-| all tools and scopes | 30.0 | 14.9 / 16.9 ms | 69 |
-| all tools, scopes and a LUT | 30.0 | 18.9 / 20.2 ms | 54 |
+| none | 30.0 | 2.7 / 3.7 ms | 309 |
+| focus peaking | 30.0 | 9.3 / 10.8 ms | 117 |
+| sharpening | 30.0 | 8.6 / 11.7 ms | 106 |
+| S-Log3 view and sharpening | 30.0 | 10.2 / 11.5 ms | 95 |
+| LUT and sharpening | 30.0 | 16.9 / 22.4 ms | 54 |
+| peaking, zebra and sharpening | 30.0 | 11.1 / 12.3 ms | 86 |
+| all tools and scopes | 30.0 | 15.5 / 16.9 ms | 59 |
+| all tools, scopes and a LUT | 30.0 | 23.9 / 31.1 ms | 41 |
 
 **Against the simulated camera** (`LiveViewEngineBenchmark`): a camera with a new picture every 33 ms gives 28.8 to 29.6
 pictures a second on the screen, no picture is dropped, and a picture is shown about 3 ms after it has arrived. While SCAI also
-reads the camera's settings it is 28.4, and 23.4 when a setting changes on the camera ten times a second. A camera with a new
-picture every 66 ms gives 14.8. 25 connections in a row leave memory, threads and open files where they were
+reads the camera's settings it is 28.4, and 22.8 when a setting changes on the camera ten times a second. A camera with a new
+picture every 66 ms gives 14.6. 25 connections in a row leave memory, threads and open files where they were
 (`LongSessionSoakTest`).
 
 ## 6. Problems found by these checks, and fixed
@@ -119,6 +135,7 @@ picture every 66 ms gives 14.8. 25 connections in a row leave memory, threads an
 | 0.7.0: a camera plugged in while SCAI was closed opened SCAI, connected, and then Android could close it ("did not then call Service.startForeground()") | Android 17 emulator with the virtual USB port | SCAI starts its background service in the way that has no deadline while SCAI is on the screen (`CameraSessionServiceStarterTest`) |
 | 0.7.0: every read over USB asked the kernel for 512 KB in one piece, also for an answer of a few bytes. A phone whose memory is broken up can refuse that | the same, reading the kernel's code | 32 KB for answers and live pictures; larger reads only for photos and videos, and smaller ones when Android refuses (`UsbPtpTransportTest`). No refusal was seen on an emulator |
 | 0.7.0: a video of 4 GB or more was saved without checking its length, because the standard field for the size ends there | reading the code for the point above | SCAI asks the camera for the exact size, or checks the video's own structure (`VerificationTest`). Whether a Sony camera offers the exact size over USB is not verified |
+| 0.7.0 and before: on a busy phone the live picture could be put together from two pictures, the upper part newer than the lower one. The bitmaps were used again in turn, also one that Android had not finished drawing | Android 17 emulator, pictures of every step: one showed the upper half of second 22 and the lower half of second 17 | a bitmap is written again only when no page shows it any more, and the data behind the scopes likewise (`LiveViewHandoffTest`; counted on the emulator, section 4) |
 | 0.7.0: while a large photo arrived, two messages lay on top of each other, and the lower one offered to start the live view again in the middle of the photo | Android 17 emulator with the virtual USB port, pictures of every step | the wait for a photo is a state of its own, and all notes stand below each other (`LiveViewHealthTest`, `LiveViewPipelineTest`, `MonitorWithCameraTest`) |
 | Every version from 0.6.0 to 0.6.6 closed on opening | opening the released file on an emulator | 0.6.7: text pattern corrected; `AndroidRegexTest`; opening on an emulator is a release step |
 | A Wi-Fi search asked for the location permission without needing it | reading the permission list against each Android version | the question is gone; Bluetooth on Android 10 and 11 still needs it, and SCAI now says why first |
