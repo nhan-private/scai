@@ -1,6 +1,6 @@
 # SCAI 0.7.0-beta: test report
 
-2026-12-25. What was checked before this version was handed over, how, and what is still unknown.
+2026-12-26. What was checked before this version was handed over, how, and what is still unknown.
 
 > **No real camera and no physical phone was available.** Everything below ran on a computer: unit and UI tests, a
 > simulated Sony camera, and Android emulators running the signed release file. Hardware results stay
@@ -10,11 +10,11 @@
 
 | Area | Result |
 |---|---|
-| Unit, integration and UI tests | 642 run: 639 pass, 3 skipped on purpose (a tool, a timing helper and one test that cannot end on this computer), 0 fail |
+| Unit, integration and UI tests | 683 run: 680 pass, 3 skipped on purpose (a tool, a timing helper and one test that cannot end on this computer), 0 fail. One test failed at first, because two test classes that use the same network port ran at the same time; run one after the other, both pass |
 | Android lint | 0 errors, 44 warnings |
 | Release file | signed with the same key as 0.6.x, `apksigner` and `zipalign` pass |
-| Opens on Android 10, 12, 13, 14, 15, 16 (emulators) | @LAUNCH@ |
-| Different usage conditions (section 3) | @COND@ |
+| Opens on Android 10, 12, 13, 14, 15, 16 (emulators) | 10, 13 and 15: pass. 12 and 14: checked with 0.6.7-beta only so far. 16: the emulator did not finish starting on this computer, not checked |
+| Different usage conditions (section 3) | every condition that was tried passes; which ones, and with which build, is in section 3 |
 | Live view speed after the redesign (section 4) | 30.0 frames per second in all 8 combinations of tools, on a computer |
 | Text contrast, both appearances | at least 4.56 : 1 on every surface, also over a pure white picture (required: 4.5 : 1) |
 | Touch area of every control | at least 44 × 44 dp |
@@ -24,11 +24,52 @@
 The signed release APK is installed on a wiped emulator, opened, taken through all six tabs, turned sideways, sent to
 the background while Android asks for memory, killed by Android and opened again.
 
-@MATRIX@
+| Android | Build | Opens, all six tabs | Sideways, background, killed and reopened | English and Vietnamese |
+|---|---|---|---|---|
+| 10 | the file handed over | pass | pass | pass |
+| 12 | 0.6.7-beta, not yet this version | pass | pass | pass |
+| 13 | an earlier build of this version | pass | pass | pass |
+| 14 | 0.6.7-beta, not yet this version | pass | pass | pass |
+| 15 | the file handed over | pass | pass | pass |
+| 16 | none | the emulator did not finish starting within 25 minutes | | |
 
 ## 3. Usage conditions
 
-@CONDITIONS@
+Checked on the emulators with the signed release build. ¹ = with an earlier build of this version. The builds after it
+changed how SCAI finds and keeps the connection, how it takes and saves photos, and the look of the buttons on a picture. ² = with
+the build before the last one, which differs from the file handed over only in the search by address and in one message. "–" = not
+tried on that Android version.
+
+| Condition | Android 10 | Android 13 | Android 15 |
+|---|---|---|---|
+| Light appearance on all six tabs; light to dark while SCAI is open | pass ¹ | – | pass ¹ |
+| Text at 200 % | pass ¹ | pass ¹ | pass ¹ |
+| Small phone (320 dp), tablet upright and sideways, split-screen size | pass ¹ | – | pass ¹ |
+| Keyboard only; the Menu key, which once froze the app on Android 10 | pass ¹ | – | pass ¹ |
+| 900 random taps, swipes and keys | no crash ¹ | no crash ¹ | no crash ¹ |
+| Permissions refused once and twice; only some photos allowed | – | – | pass ¹ |
+| Airplane mode with a search | pass ¹ | – | – |
+| Battery saver on all tabs; screen off and deep sleep | pass ¹ | – | – |
+| Phone almost full (160 MB left) | pass ¹ | – | – |
+| Screen destroyed in the background (developer option) | pass ¹ | – | – |
+| Library with sample files: a JPEG, an MP4 and an AVCHD video opened, both videos played | pass ¹ | JPEG and MP4 opened ¹ | pass ¹ |
+| Update over 0.6.7: installs, opens, keeps the settings | pass (settings ²) | – | installs and opens |
+| Nothing is drawn while a page is at rest, so that the battery is not used for nothing | – | – | pass ¹ |
+
+**With the simulated camera over Wi-Fi**, on Android 10 and on Android 15:
+
+| Step | Result on both |
+|---|---|
+| Connect by address; the camera's saving settings are changed to SCAI's and the user is told | pass ² |
+| Live view; phone turned while it runs; upright again | pass ² |
+| Full screen and Back | pass (Android 10 ², Android 15 with the file handed over) |
+| Photo with the app: shutter kept until the camera has focused (755 and 552 ms), RAW and JPEG arrive | pass ² |
+| Photo with the camera's own button: the original arrives, not the small copy (509,652 bytes) | pass ² |
+| All three files are in the phone's gallery; the notification says so | pass ² |
+| 26 seconds in the background; screen off and on: the live view goes on | pass ² |
+| The phone loses its network, then has it again: SCAI connects again by itself | pass ² |
+| Phone and camera on the same router, the camera does not announce itself | found by its address, connects, live view runs |
+| Camera on the phone's own hotspot (built from virtual network cards) | found, connects, live view runs; when the hotspot goes off, the page says that the phone has no Wi-Fi |
 
 ## 4. Live view speed
 
@@ -38,18 +79,19 @@ Measured with this version's code on a computer (4 cores, no graphics chip), not
 
 | Tools switched on | Shown per second | Time per picture (middle / slowest 5 %) | Most it could show per second |
 |---|---|---|---|
-| none | 30.0 | 2.6 / 3.1 ms | 473 |
-| focus peaking | 30.0 | 7.2 / 8.2 ms | 170 |
-| sharpening | 30.0 | 7.6 / 9.2 ms | 146 |
-| S-Log3 view and sharpening | 30.0 | 10.5 / 12.4 ms | 110 |
-| LUT and sharpening | 30.0 | 14.8 / 17.7 ms | 70 |
-| peaking, zebra and sharpening | 30.0 | 10.4 / 11.6 ms | 103 |
-| all tools and scopes | 30.0 | 14.5 / 15.6 ms | 67 |
-| all tools, scopes and a LUT | 30.0 | 19.0 / 20.6 ms | 53 |
+| none | 30.0 | 2.5 / 3.2 ms | 475 |
+| focus peaking | 30.0 | 7.0 / 7.9 ms | 180 |
+| sharpening | 30.0 | 7.6 / 8.9 ms | 150 |
+| S-Log3 view and sharpening | 30.0 | 9.9 / 10.7 ms | 112 |
+| LUT and sharpening | 30.0 | 14.9 / 18.7 ms | 68 |
+| peaking, zebra and sharpening | 30.0 | 10.6 / 12.1 ms | 104 |
+| all tools and scopes | 30.0 | 14.9 / 16.9 ms | 69 |
+| all tools, scopes and a LUT | 30.0 | 18.9 / 20.2 ms | 54 |
 
 **Against the simulated camera** (`LiveViewEngineBenchmark`): a camera with a new picture every 33 ms gives 28.8 to 29.6
-pictures a second on the screen, no picture is dropped, and a picture is shown about 3 ms after it has arrived. A camera with a
-new picture every 66 ms gives 14.8. 25 connections in a row leave memory, threads and open files where they were
+pictures a second on the screen, no picture is dropped, and a picture is shown about 3 ms after it has arrived. While SCAI also
+reads the camera's settings it is 28.4, and 23.4 when a setting changes on the camera ten times a second. A camera with a new
+picture every 66 ms gives 14.8. 25 connections in a row leave memory, threads and open files where they were
 (`LongSessionSoakTest`).
 
 ## 5. Problems found by these checks, and fixed
@@ -64,13 +106,13 @@ new picture every 66 ms gives 14.8. 25 connections in a row leave memory, thread
 | The diagnostic report could be too long to share as text, which closes the app | the same | shared as a file; *Save report* added (`ReportFileTest`) |
 | In split screen the picture became very small | emulator at split-screen size | tab bar at the side, scopes over a corner of the picture |
 | Android 13 and later: the question about notifications covered the first screen, before it meant anything | emulator, Android 13 | asked once a camera is connected (`NotificationPermissionTest`) |
-| Android 10 and 11: while a video played in the library, the black background vanished and the page behind showed through | emulator, Android 10 | the video layer no longer clears the window around it; SCAI has its own player with the buttons of the new design |
+| Android 10 (11 draws video the same way, not tried): while a video played in the library, the black background vanished and the page behind showed through | emulator, Android 10 | the video layer no longer clears the window around it; SCAI has its own player with the buttons of the new design |
 | An AVCHD video was stretched to the shape of the screen | reading the player's code | every video keeps its own shape |
 | A burst or autofocus could keep running when the phone was turned while the button was held | reading the code of the held buttons | the release is always sent (`HeldButtonsTest`, `BurstOrderingTest`) |
 | A long press on the shutter did nothing with a camera that has no burst; a long press on the record button never did anything | the same | both now act when the finger lifts (`HeldButtonsTest`) |
 | With a keyboard, the tab bar did not show where the focus was, and rows and switches hardly did | keyboard check on the emulator | one clear ring for every control; its picture is measured in both appearances (`HeldButtonsTest`) |
 | Shutter, autofocus and the locked screen could not be used with a keyboard, and autofocus not with a screen reader | the same | Enter, Space and the screen reader's double tap work |
-| A video without a thumbnail showed two signs on top of each other | emulator, library with sample files | one sign; private videos now have a thumbnail |
+| A video without a thumbnail showed two signs on top of each other | emulator, library with sample files | one sign; SCAI makes the thumbnail of a private video itself, because Android has none |
 | Android 14 and later, only some photos allowed: the library said that access was refused and showed none of them | reading the code against Android's rules | the chosen files are shown, and *Choose more* adds others (`MediaAccessTest`, `LibraryUiTest`) |
 | A file that arrived in the first moment after opening could be taken for a leftover of the last run and deleted while it was being written | a test that failed once in 500 runs | leftovers must be older than the start of the app (`TransferManagerTest`) |
 | The notification could stay at "Files left: 1" after the last file was saved: Android drops updates that come too fast | reading the code against Android's rules | never more than three updates a second, and the last one is always shown (`NotificationPermissionTest`) |

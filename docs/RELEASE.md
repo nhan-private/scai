@@ -15,6 +15,9 @@ every launch. So a version is released only after these steps, in this order:
    * connect the simulated camera, turn the phone sideways and back while its picture runs, and look at every step. A
      page without a picture looks right where a page with one does not (0.7.0);
    * switch the phone's Wi-Fi off for a minute and on again, then the camera: both must come back without a tap (0.7.0);
+   * let the simulated camera stay silent at an address of its own on the phone's network, then on the phone's own hotspot:
+     the search must find it both times (0.7.0). An emulator's Wi-Fi without internet is given up by Android 10 after a
+     while; join it again in the phone's settings before blaming SCAI;
    * run the conditions listed in `docs/design/TEST_REPORT.md`, section 3.
 4. Store the R8 mapping file in `docs/release-mapping/`, so a crash report from this version can be read.
 

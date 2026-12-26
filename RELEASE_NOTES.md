@@ -1,7 +1,7 @@
-# SCAI 0.7.0-beta (versionCode 16) — 2026-12-25
+# SCAI 0.7.0-beta (versionCode 16) — 2026-12-26
 
-A new interface, every text rewritten, and a check of the whole app on real Android systems. Updates in place over any
-0.6.x (same signing key). **Still not tested with a real camera.**
+A new interface, every text rewritten, and a check of the whole app on Android itself, in emulators. Updates in place over
+any 0.6.x (same signing key). **Not yet tested on a real phone or with a real camera.**
 
 **Interface.** New design in the style of layered glass, with SCAI's own set of 109 icons, light and dark
 appearance, new type and motion. Every function is where it was. Design documents: `docs/design/`.
