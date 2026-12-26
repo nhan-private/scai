@@ -53,6 +53,18 @@ class HotspotTest {
         assertFalse("the phone itself", "192.168.43.1" in own.others())
     }
 
+    @Test fun theAddressesNearThePhonesOwn() {
+        val home = Hotspot.neighbours("192.168.1.20", 24)
+        assertEquals(253, home.size)
+        assertEquals("192.168.1.1", home.first())
+        assertEquals("192.168.1.254", home.last())
+        assertFalse("192.168.1.20" in home)
+        assertEquals("a larger network", home, Hotspot.neighbours("192.168.1.20", 16))
+        assertEquals("a small one", listOf("172.20.10.1") + (3..14).map { "172.20.10.$it" }, Hotspot.neighbours("172.20.10.2", 28))
+        assertEquals("over 127 in the first number", "192.168.255.254", Hotspot.neighbours("192.168.255.1", 24).last())
+        assertTrue("alone", Hotspot.neighbours("10.0.0.7", 32).isEmpty())
+    }
+
     @Test fun onlyAddressesThatAnswerAreReported() = ServerSocket(0, 5, InetAddress.getByName("127.0.0.77")).use { server ->
         assertEquals(listOf("127.0.0.77"), runBlocking { Hotspot.answering(Link("lo", "127.0.0.1").others(), server.localPort) })
     }

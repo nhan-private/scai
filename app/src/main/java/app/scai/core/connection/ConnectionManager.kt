@@ -469,6 +469,9 @@ class ConnectionManager(
     private fun ownHotspot(): Hotspot.Link? =
         findHotspot(connectivity.allNetworks.mapNotNullTo(HashSet()) { connectivity.getLinkProperties(it)?.interfaceName }).also { _hotspotOn.value = it != null }
 
+    /** A camera on Wi-Fi can be reached at all: the phone has joined a network or is one itself. */
+    private fun onWifi() = joinedWifi() != null || ownHotspot() != null
+
     /** Looks whether the phone's own hotspot is on. Android does not tell apps when that changes. */
     fun refreshHotspot() { scope.launch(Dispatchers.IO) { ownHotspot() } }
 
@@ -479,9 +482,29 @@ class ConnectionManager(
     private suspend fun searchHotspot(own: Hotspot.Link): List<DiscoveredCamera> = withContext(Dispatchers.IO) {
         log('I', "Looking for a camera on this phone's hotspot (${own.name})")
         bindProcess(null)
-        runCatching { SsdpDiscovery.search(null, via = own.itf) }.getOrDefault(emptyList())
-            .ifEmpty { Hotspot.answering(own.others(), PtpIpTransport.PORT).mapNotNull { probeHost(it) } }
+        runCatching { SsdpDiscovery.search(null, via = own.itf) }.getOrDefault(emptyList()).ifEmpty { remoteShootingAt(own.others()) }
     }
+
+    /** The phone's private address in a Wi-Fi network, and how many of its bits belong to the network. Replaced in tests: a computer is on no Wi-Fi. */
+    @Volatile internal var addressIn: (Network) -> Pair<String, Int>? = { n ->
+        connectivity.getLinkProperties(n)?.linkAddresses?.firstOrNull { it.address is Inet4Address && it.address.isSiteLocalAddress }
+            ?.let { it.address.hostAddress!! to it.prefixLength }
+    }
+
+    /**
+     * Cameras that do not announce themselves, or whose router does not pass that on: every address near the phone's own is tried.
+     * Only while connections are bound to the Wi-Fi network; otherwise a VPN could lead them to somebody else's network.
+     */
+    private suspend fun searchNeighbours(network: Network): List<DiscoveredCamera> {
+        val (own, prefix) = addressIn(network) ?: return emptyList()
+        log('I', "No camera announced itself; trying the addresses near the phone's own")
+        return remoteShootingAt(Hotspot.neighbours(own, prefix))
+    }
+
+    /** The addresses of [hosts] where remote shooting (PTP/IP) answers. */
+    private suspend fun remoteShootingAt(hosts: List<String>): List<DiscoveredCamera> = Hotspot.answering(hosts, PtpIpTransport.PORT).map(::remoteShooting)
+
+    private fun remoteShooting(host: String) = DiscoveredCamera(host, "Sony camera (PC Remote)", "", null, true, "ptpip://$host")
 
     suspend fun discoverWifi(autoConnect: Boolean = false) {
         if (_searching.value) return
@@ -508,6 +531,7 @@ class ConnectionManager(
                 probeHost(gw)?.let { withGateway += it }
             }
             if (withGateway.isEmpty() && own != null) withGateway += searchHotspot(own)
+            if (withGateway.isEmpty() && network != null) withGateway += searchNeighbours(network)
             _discovered.value = withGateway
             log('I', "Wi-Fi discovery found ${withGateway.size} camera(s)")
             if (withGateway.isEmpty() && vpnOn()) ConnectionPolicy.VPN.let { notPossible(ConnectionKind.WIFI_PTP_IP, it.title, it.message) }
@@ -530,7 +554,7 @@ class ConnectionManager(
         val ptp = runCatching {
             (network?.socketFactory?.createSocket() ?: Socket()).use { it.connect(InetSocketAddress(host, PtpIpTransport.PORT), 2500) }
         }.isSuccess
-        if (ptp) DiscoveredCamera(host, "Sony camera (PC Remote)", "", null, true, "ptpip://$host") else null
+        if (ptp) remoteShooting(host) else null
     }
 
     suspend fun connectWifi(cam: DiscoveredCamera, reconnectEpoch: Int? = null) = connectMutex.withLock {
@@ -575,7 +599,7 @@ class ConnectionManager(
             attachUnlessStopped(session, epoch)
         } catch (e: Exception) {
             val kind = AdapterSelector.wifi(cam.remoteApiBase)
-            val d = ConnectionPolicy.diagnoseWifi(kind, e, onWifi = joinedWifi() != null || ownHotspot() != null, vpn = network == null && vpnOn())
+            val d = ConnectionPolicy.diagnoseWifi(kind, e, onWifi(), vpn = network == null && vpnOn())
             event(LogLevel.ERROR, "connection.failed", "Wi-Fi connection failed: ${e.javaClass.simpleName}: ${e.message}",
                 "transport" to "wifi", "kind" to kind, "title" to d.title, "error" to e.javaClass.simpleName,
                 "category" to app.scai.core.error.ErrorMapper.map(e).category)
@@ -726,7 +750,7 @@ class ConnectionManager(
         }
         event(LogLevel.WARN, "connection.reconnect_gave_up", "Reconnect gave up after $max attempts", "attempts" to max, "reason" to reason)
         if (target is ConnectionTarget.Wifi) {
-            _state.value = LinkState.Failed(kind, "Connection lost", "$reason. SCAI tried to reconnect $max times and keeps looking for the camera while it is open. Check the camera, or press Try again.")
+            _state.value = ConnectionPolicy.lostOverWifi(reason, onWifi()).let { LinkState.Failed(kind, it.title, it.message) }
             if (lookAgain(target, epoch, joins)) return
         }
         _state.value = LinkState.Failed(kind, "Connection lost", "$reason. SCAI tried to reconnect $max times. Check the camera and connect again.")

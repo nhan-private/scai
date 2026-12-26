@@ -56,7 +56,7 @@ camera actually reports (capability detection, STEP 1).
 
 | Requirement | Implementation |
 |---|---|
-| Detect Sony cameras | USB attach/detach broadcasts plus launch-on-attach (vendor 0x054C). The USB mode is read from interface descriptors: Remote Shooting/MTP, USB Streaming or MSC. Wi-Fi: SSDP (`ScalarWebAPI`, `MtpNullService`), plus a fallback probe of the gateway on ports 8080/10000/15740. Bluetooth: LE scan filtered on Sony manufacturer data |
+| Detect Sony cameras | USB attach/detach broadcasts plus launch-on-attach (vendor 0x054C). The USB mode is read from interface descriptors: Remote Shooting/MTP, USB Streaming or MSC. Wi-Fi: SSDP (`ScalarWebAPI`, `MtpNullService`), plus a fallback probe of the gateway on ports 8080/10000/15740. Since 0.7.0, when no camera has answered: the addresses near the phone's own on port 15740 (at most 253, private networks only, not while a VPN is on), and the same on the phone's own hotspot. Bluetooth: LE scan filtered on Sony manufacturer data |
 | Identify models | The USB product string and PTP DeviceInfo model are matched against `CameraDatabase` (for example `ILME-FX30` → FX30). The list shows the model, VID:PID and USB mode |
 | Establish and maintain | `UsbPtpTransport` (rewritten on a testable `UsbPipes` interface) and `PtpIpTransport` (TCP keep-alive added). The Sony session polls properties every 0.7 s; MTP sessions now run a heartbeat even with auto-import off |
 | Connection status | Connect tab: state, model, connection type, firmware, signal (Wi-Fi), battery, transfer speed, **time connected**, **reconnect count**; "Connected" badge on the USB device |

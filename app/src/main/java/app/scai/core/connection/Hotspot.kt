@@ -23,7 +23,15 @@ object Hotspot {
         fun contains(host: String): Boolean = host.startsWith(subnet) && host.removePrefix(subnet).toIntOrNull() in 1..254
 
         /** Every address a device in the hotspot can have (Android gives out addresses of one /24 network). */
-        fun others(): List<String> = (1..254).map { subnet + it } - address
+        fun others(): List<String> = neighbours(address, 24)
+    }
+
+    /** The other addresses in the network of [address], whose first [prefix] bits are the same for all. Of a larger network only the nearest 253. */
+    fun neighbours(address: String, prefix: Int): List<String> {
+        val own = address.split('.').fold(0) { n, part -> (n shl 8) or part.toInt() }
+        val size = 1 shl (32 - prefix.coerceIn(24, 32))
+        val first = own and -size
+        return (first + 1 until first + size - 1).filter { it != own }.map { n -> listOf(24, 16, 8, 0).joinToString(".") { ((n ushr it) and 255).toString() } }
     }
 
     /** Interfaces phones use for their hotspot: wlan0/1/2, ap0, swlan0, softap0, wigig0, ap_br_wlan2. Not mobile data, USB, Bluetooth, VPN or Wi-Fi Direct. */
@@ -38,10 +46,10 @@ object Hotspot {
 
     internal fun pick(links: List<Link>, listed: Set<String>): Link? = links.firstOrNull { it.name !in listed && names.matches(it.name) }
 
-    /** The addresses of [hosts] where something answers on [port]: about four seconds for a whole hotspot. */
+    /** The addresses of [hosts] where something answers on [port]: about five seconds for 253. A question that got lost is asked again after one second. */
     @OptIn(ExperimentalCoroutinesApi::class)
-    suspend fun answering(hosts: List<String>, port: Int, timeoutMs: Int = 700): List<String> = coroutineScope {
-        val io = Dispatchers.IO.limitedParallelism(48)
+    suspend fun answering(hosts: List<String>, port: Int, timeoutMs: Int = 1200): List<String> = coroutineScope {
+        val io = Dispatchers.IO.limitedParallelism(64)
         hosts.map { h -> async(io) { h.takeIf { runCatching { Socket().use { s -> s.connect(InetSocketAddress(h, port), timeoutMs) } }.isSuccess } } }.awaitAll().filterNotNull()
     }
 }

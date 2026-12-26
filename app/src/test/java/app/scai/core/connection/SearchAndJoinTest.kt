@@ -95,6 +95,28 @@ class SearchAndJoinTest {
         }
     }
 
+    /** Phone and camera on the same router, and the camera does not announce itself: it had to be typed in as an IP address. */
+    @Test fun aSilentCameraOnTheSameNetworkIsFound() {
+        conn.addressIn = { "127.0.0.1" to 24 }
+        SimulatedSonyCamera(listenPort = 15740, listenAddress = "127.0.0.9").use {
+            runBlocking { conn.discoverWifi() }
+            assertEquals(listOf("127.0.0.9"), conn.discovered.value.map { c -> c.host })
+            assertTrue("found with a button to connect, not connected on its own", conn.state.value !is LinkState.Connected)
+            runBlocking { conn.connectWifi(conn.discovered.value.single()) }
+            assertTrue("${conn.state.value}", conn.state.value is LinkState.Connected)
+        }
+    }
+
+    /** Then the addresses could belong to the network at the other end of the VPN. */
+    @Test fun nobodyIsAskedByAddressWhileAVpnTakesTheConnections() {
+        conn.addressIn = { "127.0.0.1" to 24 }
+        conn.bindProcess = { it == null }
+        SimulatedSonyCamera(listenPort = 15740, listenAddress = "127.0.0.9").use {
+            runBlocking { conn.discoverWifi() }
+            assertEquals(emptyList<DiscoveredCamera>(), conn.discovered.value)
+        }
+    }
+
     /** The second time with the same camera: "Joining" was taken for an attempt that is already running, and nothing followed. */
     @Test fun theSameCameraCanBeJoinedAgain() {
         conn.findHotspot = { Link("swlan0", "127.0.0.1") }

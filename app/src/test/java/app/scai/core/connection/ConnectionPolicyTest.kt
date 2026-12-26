@@ -98,6 +98,12 @@ class ConnectionPolicyTest {
         assertTrue(ConnectionPolicy.diagnose(ConnectionKind.WIFI_REMOTE_API, Exception("x")).message.contains("FX30"))
     }
 
+    /** Found on the emulator with Wi-Fi switched off: the page said to check the camera. */
+    @Test fun aPhoneWithoutWifiIsNamedAfterTheLastAttempt() {
+        assertEquals(ConnectionPolicy.NO_WIFI, ConnectionPolicy.lostOverWifi("Lost contact with the camera", onWifi = false))
+        assertTrue(ConnectionPolicy.lostOverWifi("Lost contact with the camera", onWifi = true).message.contains("6 times"))
+    }
+
     @Test fun permissionsPerAndroidVersion() {
         assertTrue(ConnectionPermissions.usb(36).isEmpty())
         for (sdk in 29..32) assertTrue("no location question for a Wi-Fi search", ConnectionPermissions.wifi(sdk).isEmpty())

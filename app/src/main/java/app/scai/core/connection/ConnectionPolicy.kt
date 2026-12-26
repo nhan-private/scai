@@ -86,6 +86,10 @@ object ConnectionPolicy {
     /** By default a VPN takes every connection of every app (Android: VpnService.Builder.allowBypass), so also those meant for the camera. */
     val VPN = Diagnosis("The phone is using a VPN", "A VPN can keep SCAI from reaching the camera over Wi-Fi. Turn it off, then try again.")
 
+    /** After the last attempt. As long as the phone is on no Wi-Fi network, that comes first, whatever the camera does. */
+    fun lostOverWifi(reason: String, onWifi: Boolean): Diagnosis = if (!onWifi) NO_WIFI else Diagnosis("Connection lost",
+        "$reason. SCAI tried to reconnect $MAX_RECONNECT_ATTEMPTS times and keeps looking for the camera while it is open. Check the camera, or press Try again.")
+
     /** The phone is on the camera's own network, but no camera answers there. */
     val NO_ANSWER = Diagnosis("The camera did not answer", WIFI_PTPIP_HINT)
 
