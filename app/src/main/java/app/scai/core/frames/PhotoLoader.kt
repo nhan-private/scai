@@ -1,0 +1,125 @@
+package app.scai.core.frames
+
+import android.content.ContentResolver
+import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.graphics.BitmapRegionDecoder
+import android.graphics.Canvas
+import android.graphics.ColorSpace
+import android.graphics.ImageDecoder
+import android.graphics.Matrix
+import android.graphics.Paint
+import android.graphics.Rect
+import android.graphics.RectF
+import android.net.Uri
+import android.provider.OpenableColumns
+import androidx.exifinterface.media.ExifInterface
+import app.scai.core.error.UserFacingException
+import app.scai.core.media.LocalMediaRepository
+import java.io.Closeable
+import kotlin.math.max
+import kotlin.math.min
+import kotlin.math.roundToInt
+
+/** Opens photos for framing: a small copy for the screen, the whole file for saving. The file itself is only ever read. */
+class PhotoLoader(context: Context) {
+    private val resolver: ContentResolver = context.contentResolver
+
+    fun name(uri: Uri): String = runCatching {
+        resolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { if (it.moveToFirst()) it.getString(0) else null }
+    }.getOrNull()?.takeIf { it.isNotBlank() } ?: uri.lastPathSegment?.substringAfterLast('/')?.takeIf { it.isNotBlank() } ?: "photo.jpg"
+
+    private fun exif(uri: Uri): ExifInterface? = runCatching { resolver.openInputStream(uri)?.use { ExifInterface(it) } }.getOrNull()
+
+    fun open(uri: Uri, name: String = name(uri), long: Int = FramePhoto.SMALL): FramePhoto {
+        val e = exif(uri); val info = e?.let { runCatching { PhotoInfo.of(it) }.getOrNull() } ?: PhotoInfo()
+        if (isRaw(name)) {
+            // Android cannot develop Sony's RAW files; the camera puts a finished JPEG into each of them.
+            val b = LocalMediaRepository.rawPreview(resolver, uri) ?: throw UserFacingException(UNREADABLE)
+            return FramePhoto(uri.toString(), name, small(b, long), b.width, b.height, info)
+        }
+        var w = 0; var h = 0
+        val b = runCatching {
+            ImageDecoder.decodeBitmap(ImageDecoder.createSource(resolver, uri)) { d, i, _ ->
+                w = i.size.width; h = i.size.height // already upright
+                val f = FramePhoto.fits(w, h, long)
+                if (f < 1f) d.setTargetSize(max(1, (w * f).roundToInt()), max(1, (h * f).roundToInt()))
+                d.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
+                d.setTargetColorSpace(ColorSpace.get(ColorSpace.Named.SRGB))
+            }
+        }.getOrElse { throw UserFacingException(UNREADABLE) }
+        return FramePhoto(uri.toString(), name, small(b, long), w, h, info)
+    }
+
+    private fun small(b: Bitmap, long: Int): Bitmap = FramePhoto.fits(b.width, b.height, long).let { f ->
+        if (f >= 1f && b.config == Bitmap.Config.ARGB_8888) b else Raster.scaled(b, max(1, (b.width * f).roundToInt()), max(1, (b.height * f).roundToInt()))
+    }
+
+    /** The photo in full size, handed to a frame in strips so that it never lies in the memory as a whole beside the finished picture. */
+    internal fun full(photo: FramePhoto, scale: Float): FullPhoto {
+        val uri = Uri.parse(photo.key)
+        if (isRaw(photo.name)) return Whole(LocalMediaRepository.rawPreview(resolver, uri) ?: throw UserFacingException(UNREADABLE))
+        val turn = exif(uri)?.getAttributeInt(ExifInterface.TAG_ORIENTATION, ExifInterface.ORIENTATION_NORMAL) ?: ExifInterface.ORIENTATION_NORMAL
+        val stream = resolver.openInputStream(uri) ?: throw UserFacingException(UNREADABLE)
+        val regions = stream.use { s -> runCatching { @Suppress("DEPRECATION") BitmapRegionDecoder.newInstance(s, false) }.getOrNull() }
+        // The decoder does not turn the photo; its size tells whether it counts the same way as ImageDecoder did.
+        val matrix = LocalMediaRepository.orientationMatrix(turn)
+        if (regions != null) {
+            val swapped = turn >= ExifInterface.ORIENTATION_TRANSPOSE && turn <= ExifInterface.ORIENTATION_ROTATE_270
+            if (regions.width == (if (swapped) photo.height else photo.width) && regions.height == (if (swapped) photo.width else photo.height)) return Strips(regions, matrix, scale)
+            regions.recycle()
+        }
+        val b = runCatching {
+            ImageDecoder.decodeBitmap(ImageDecoder.createSource(resolver, uri)) { d, i, _ ->
+                val f = min(1f, scale); if (f < 1f) d.setTargetSize(max(1, (i.size.width * f).roundToInt()), max(1, (i.size.height * f).roundToInt()))
+                d.allocator = ImageDecoder.ALLOCATOR_SOFTWARE; d.setTargetColorSpace(ColorSpace.get(ColorSpace.Named.SRGB))
+            }
+        }.getOrElse { if (it is OutOfMemoryError) throw it else throw UserFacingException(UNREADABLE) }
+        return Whole(b)
+    }
+
+    internal interface FullPhoto : PhotoPainter, Closeable
+
+    private class Whole(private val b: Bitmap) : FullPhoto {
+        override fun draw(c: Canvas, to: RectF, crop: RectF) = c.drawBitmap(b, Rect((crop.left * b.width).roundToInt(), (crop.top * b.height).roundToInt(), (crop.right * b.width).roundToInt(), (crop.bottom * b.height).roundToInt()), to, PAINT)
+        override fun close() {}
+    }
+
+    private class Strips(private val d: BitmapRegionDecoder, private val turn: Matrix?, private val scale: Float) : FullPhoto {
+        override fun draw(c: Canvas, to: RectF, crop: RectF) {
+            val w = d.width; val h = d.height
+            // From the file's own pixels to the upright photo, 0..1 in both directions, and from there to its place in the frame.
+            val m = Matrix(turn ?: Matrix())
+            val box = RectF(0f, 0f, w.toFloat(), h.toFloat()).also { m.mapRect(it) }
+            m.postTranslate(-box.left, -box.top); m.postScale(1 / box.width(), 1 / box.height())
+            m.postTranslate(-crop.left, -crop.top); m.postScale(to.width() / crop.width(), to.height() / crop.height()); m.postTranslate(to.left, to.top)
+            // On the small screen of a drawn camera the photo needs only a part of its pixels.
+            val drawn = max(to.width(), to.height()) * c.density1() / max(crop.width(), crop.height()) / max(w, h)
+            var sample = 1; while (drawn * sample * 2 <= 1.02f) sample *= 2
+            c.save(); c.clipRect(to); c.concat(m)
+            val step = max(256, STRIP / w * sample) / 16 * 16
+            var y = 0
+            while (y < h) {
+                // One line more on each side, so that the smoothing meets the same pixels on both sides of a joint.
+                val top = max(0, y - 2 * sample); val bottom = min(h, y + step + 2 * sample)
+                val part = Rect(0, top, w, bottom)
+                val b = d.decodeRegion(part, BitmapFactory.Options().apply { inSampleSize = sample; inPreferredConfig = Bitmap.Config.ARGB_8888; inPreferredColorSpace = ColorSpace.get(ColorSpace.Named.SRGB) })
+                    ?: throw UserFacingException(UNREADABLE)
+                c.save(); c.clipRect(0f, y.toFloat(), w.toFloat(), min(h, y + step).toFloat()); c.drawBitmap(b, null, RectF(part), PAINT); c.restore()
+                b.recycle(); y += step
+            }
+            c.restore()
+        }
+        /** Pixels per unit of the frame. */
+        private fun Canvas.density1(): Float = scale
+        override fun close() = d.recycle()
+    }
+
+    companion object {
+        const val UNREADABLE = "SCAI cannot open this photo. The file may be damaged or in a format that this phone does not know."
+        private const val STRIP = 6_000_000
+        private val PAINT = Paint(Paint.FILTER_BITMAP_FLAG or Paint.DITHER_FLAG)
+        fun isRaw(name: String) = name.substringAfterLast('.', "").lowercase() in setOf("arw", "sr2", "srf", "dng")
+    }
+}
