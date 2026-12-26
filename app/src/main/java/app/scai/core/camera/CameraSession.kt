@@ -42,11 +42,11 @@ enum class Capability {
     CONTENT_DELETE,
     ZOOM,
     /**
-     * The camera lists its focus-magnifier controls (Sony 0xD2CB/0xD2CC). The camera itself
-     * magnifies its live view; SCAI only presses its magnifier keys.
+     * The camera offers its focus magnifier: as keys (Sony 0xD2CB/0xD2CC), or as one value with ratio and position (0xD254,
+     * bodies from 2020 on). The camera itself magnifies its live view; SCAI only asks it to.
      */
     FOCUS_MAGNIFY,
-    /** The camera also lists the remote arrow keys that move the magnified area (0xD2CD–0xD2D0). */
+    /** The magnified area can be moved: with the remote arrow keys (0xD2CD–0xD2D0) or through the position in 0xD254. */
     FOCUS_MAGNIFY_MOVE,
     CONTINUOUS_SHOOTING,
     BATTERY_INFO,
@@ -58,7 +58,7 @@ enum class PropId {
     SHOOT_MODE, EXPOSURE_MODE, ISO, SHUTTER, APERTURE, EXPOSURE_COMP, EXPOSURE_INDEX, WHITE_BALANCE, COLOR_TEMP,
     WB_SHIFT_AB, WB_SHIFT_GM, METERING, FOCUS_MODE, FOCUS_AREA, AF_TRACKING, DRIVE_MODE, SELF_TIMER, IMAGE_QUALITY, IMAGE_SIZE,
     ASPECT_RATIO, MOVIE_FORMAT, MOVIE_QUALITY, PICTURE_PROFILE, CREATIVE_LOOK, SAVE_DESTINATION,
-    POSTVIEW_SIZE, DRO, FLASH_MODE, ZOOM, OTHER;
+    POSTVIEW_SIZE, DRO, FLASH_MODE, ZOOM, CONTROL_PRIORITY, OTHER;
 
     val group: PropGroup
         get() = when (this) {
@@ -67,7 +67,7 @@ enum class PropId {
             FOCUS_MODE, FOCUS_AREA, AF_TRACKING -> PropGroup.FOCUS
             SHOOT_MODE, DRIVE_MODE, SELF_TIMER -> PropGroup.SHOOTING
             IMAGE_QUALITY, IMAGE_SIZE, ASPECT_RATIO, MOVIE_FORMAT, MOVIE_QUALITY, SAVE_DESTINATION, POSTVIEW_SIZE -> PropGroup.FILE
-            ZOOM, OTHER -> PropGroup.ADVANCED
+            ZOOM, CONTROL_PRIORITY, OTHER -> PropGroup.ADVANCED
         }
 
     /** Whether the setting belongs to stills, movies, or both (exposure, colour, focus…). */
@@ -89,7 +89,12 @@ enum class PropGroup { EXPOSURE, COLOR, FOCUS, SHOOTING, FILE, ADVANCED }
  * value is known (e.g. [ValueTag.ISO_AUTO], [ValueTag.WB_COLOR_TEMP]); null when unknown. Tags
  * never add values: only what the camera reports is listed.
  */
-data class PropOption(val key: String, val label: String, val tag: String? = null)
+data class PropOption(val key: String, val label: String, val tag: String? = null) {
+    /** Shown as the camera's own number, because its name is not known. */
+    val isCode: Boolean get() = NUMBER.matches(label)
+
+    private companion object { val NUMBER = Regex("(Code )?0x[0-9A-F]+") }
+}
 
 /** Protocol-independent meanings of camera values (used for Auto toggles, Kelvin, groupings). */
 object ValueTag {
@@ -118,6 +123,8 @@ object ValueTag {
     const val DRIVE_SINGLE = "drive.single"; const val DRIVE_CONTINUOUS = "drive.continuous"; const val DRIVE_SELF_TIMER = "drive.selftimer"
     const val DRIVE_BRACKET_EXPOSURE = "drive.bracket.exposure"; const val DRIVE_BRACKET_WB = "drive.bracket.wb"
     const val DRIVE_BRACKET_DRO = "drive.bracket.dro"
+    /** Who decides the settings that have a dial or a switch on the camera. */
+    const val PRIORITY_CAMERA = "priority.camera"; const val PRIORITY_PHONE = "priority.phone"
 }
 
 /**
@@ -137,6 +144,8 @@ data class CameraProp(
     val numericRange: IntRange? = null,
     /** Tag of the current value (see [ValueTag]); null when unknown. */
     val currentTag: String? = null,
+    /** False for entries SCAI has no name for: shown with their number, and never changed. */
+    val known: Boolean = true,
 )
 
 enum class FocusState { IDLE, FOCUSING, FOCUSED, FAILED }

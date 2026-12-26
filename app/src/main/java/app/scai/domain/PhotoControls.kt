@@ -7,7 +7,7 @@ import app.scai.core.camera.ValueTag
 
 enum class PhotoSection(val title: String) {
     MODE("Exposure mode"), EXPOSURE("Exposure"), FOCUS("Focus"), WHITE_BALANCE("White balance"),
-    METERING_DRO("Metering and dynamic range"), DRIVE("Drive"), RECORDING("Recording settings"),
+    LOOK("Colour and tone"), METERING_DRO("Metering and dynamic range"), DRIVE("Drive"), RECORDING("Recording settings"),
 }
 
 /** Which panel the controls are built for. */
@@ -31,19 +31,20 @@ enum class PhotoSetting(val propId: PropId, val title: String, val section: Phot
     COLOR_TEMP(PropId.COLOR_TEMP, "Colour temperature", PhotoSection.WHITE_BALANCE, ControlKind.SCALE),
     WB_SHIFT_AB(PropId.WB_SHIFT_AB, "WB shift A–B", PhotoSection.WHITE_BALANCE, ControlKind.SCALE),
     WB_SHIFT_GM(PropId.WB_SHIFT_GM, "WB shift G–M", PhotoSection.WHITE_BALANCE, ControlKind.SCALE),
+    CREATIVE_LOOK(PropId.CREATIVE_LOOK, "Creative Look", PhotoSection.LOOK, ControlKind.CHOICE),
     METERING(PropId.METERING, "Metering mode", PhotoSection.METERING_DRO, ControlKind.CHOICE),
     DRO(PropId.DRO, "DRO / Auto HDR", PhotoSection.METERING_DRO, ControlKind.CHOICE),
     DRIVE_MODE(PropId.DRIVE_MODE, "Drive mode", PhotoSection.DRIVE, ControlKind.CHOICE),
     MOVIE_FORMAT(PropId.MOVIE_FORMAT, "Movie file format", PhotoSection.RECORDING, ControlKind.CHOICE),
     MOVIE_RECORDING(PropId.MOVIE_QUALITY, "Recording quality", PhotoSection.RECORDING, ControlKind.CHOICE),
-    PICTURE_PROFILE(PropId.PICTURE_PROFILE, "Picture profile", PhotoSection.RECORDING, ControlKind.CHOICE),
+    PICTURE_PROFILE(PropId.PICTURE_PROFILE, "Picture profile", PhotoSection.LOOK, ControlKind.CHOICE),
     ;
 
     companion object {
         val photo = listOf(EXPOSURE_MODE, ISO, APERTURE, SHUTTER, EXPOSURE_COMP, EXPOSURE_INDEX, FOCUS_MODE, FOCUS_AREA, AF_TRACKING,
-            WHITE_BALANCE, COLOR_TEMP, WB_SHIFT_AB, WB_SHIFT_GM, METERING, DRO, DRIVE_MODE)
+            WHITE_BALANCE, COLOR_TEMP, WB_SHIFT_AB, WB_SHIFT_GM, CREATIVE_LOOK, METERING, DRO, DRIVE_MODE)
         val video = listOf(EXPOSURE_MODE, ISO, APERTURE, SHUTTER, EXPOSURE_COMP, EXPOSURE_INDEX, FOCUS_MODE, FOCUS_AREA, AF_TRACKING,
-            WHITE_BALANCE, COLOR_TEMP, WB_SHIFT_AB, WB_SHIFT_GM, MOVIE_FORMAT, MOVIE_RECORDING, PICTURE_PROFILE)
+            WHITE_BALANCE, COLOR_TEMP, WB_SHIFT_AB, WB_SHIFT_GM, PICTURE_PROFILE, CREATIVE_LOOK, MOVIE_FORMAT, MOVIE_RECORDING)
     }
 }
 
@@ -94,17 +95,15 @@ object PhotoControls {
         val byId = props.groupBy { it.id }
         val expo = byId[PropId.EXPOSURE_MODE]?.firstOrNull()?.currentTag
         val wb = byId[PropId.WHITE_BALANCE]?.firstOrNull()
+        val dials = DialPriority.of(props)?.takeIf { !it.phoneDecides }?.locked ?: emptyList()
         val settings = if (mode == ControlsMode.VIDEO) PhotoSetting.video else PhotoSetting.photo
         return settings.mapNotNull { s ->
             val p = byId[s.propId]?.firstOrNull() ?: return@mapNotNull null
-            control(s, p, expo, wb, mode)
+            control(s, p, expo, wb, mode, s in dials)
         }
     }
 
-    /** Settings whose values Sony does not document: shown as the camera's codes. */
-    private val rawValueSettings = setOf(PhotoSetting.AF_TRACKING, PhotoSetting.MOVIE_FORMAT, PhotoSetting.MOVIE_RECORDING, PhotoSetting.PICTURE_PROFILE)
-
-    private fun control(s: PhotoSetting, p: CameraProp, expoTag: String?, wb: CameraProp?, mode: ControlsMode): PhotoControl {
+    private fun control(s: PhotoSetting, p: CameraProp, expoTag: String?, wb: CameraProp?, mode: ControlsMode, dialDecides: Boolean): PhotoControl {
         val auto = when (s) {
             PhotoSetting.ISO -> p.options.firstOrNull { it.tag == ValueTag.ISO_AUTO }
             PhotoSetting.WHITE_BALANCE -> p.options.firstOrNull { it.tag == ValueTag.WB_AUTO }
@@ -120,9 +119,9 @@ object PhotoControls {
             else -> Availability.ADJUSTABLE
         }
         var note: String? = when (availability) {
-            Availability.INACTIVE -> "Not used in the camera's current mode"
-            Availability.READ_ONLY -> readOnlyReason(s, expoTag)
             Availability.ADJUSTABLE -> null
+            Availability.INACTIVE -> setByMode(s, expoTag) ?: "Not used in the camera's current mode"
+            Availability.READ_ONLY -> setByMode(s, expoTag) ?: readOnlyReason(s, dialDecides)
         }
         // Kelvin only applies with colour-temperature white balance (when the WB value is known).
         if (s == PhotoSetting.COLOR_TEMP && wb?.currentTag != null && wb.currentTag != ValueTag.WB_COLOR_TEMP) {
@@ -130,8 +129,8 @@ object PhotoControls {
             note = "Set white balance to colour temperature to choose a Kelvin value"
         }
         if (availability == Availability.ADJUSTABLE && isAuto && s.kind == ControlKind.SCALE) note = "Turn Auto off to choose a value"
-        if (s in rawValueSettings && p.options.all { it.tag == null } && (note == null || availability == Availability.ADJUSTABLE)) {
-            note = listOfNotNull(note, "These are the camera's own codes, because Sony does not publish their names. Compare them with the menu on the camera.").joinToString(" ")
+        if (availability == Availability.ADJUSTABLE && p.options.any { it.isCode }) {
+            note = listOfNotNull(note, "Some values are shown as the camera's own codes, because SCAI does not know their names. Compare them with the menu on the camera.").joinToString(" ")
         }
 
         val steppable = availability == Availability.ADJUSTABLE && (!isAuto || s.kind == ControlKind.CHOICE)
@@ -147,17 +146,24 @@ object PhotoControls {
         )
     }
 
-    private fun readOnlyReason(s: PhotoSetting, expo: String?): String {
+    /** What the camera works out by itself in this exposure mode: certain, so it comes before every other reason. */
+    private fun setByMode(s: PhotoSetting, expo: String?): String? {
         val letter = ValueTag.exposureLetter(expo)
         val auto = expo == ValueTag.EXPO_AUTO
-        return when {
-            s == PhotoSetting.APERTURE && (letter == "P" || letter == "S" || auto) -> "Set by the camera in ${modeName(expo)} mode"
-            s == PhotoSetting.SHUTTER && (letter == "P" || letter == "A" || auto) -> "Set by the camera in ${modeName(expo)} mode"
-            s == PhotoSetting.EXPOSURE_MODE -> "Change it on the camera, with the mode dial or MENU"
-            s in setOf(PhotoSetting.MOVIE_FORMAT, PhotoSetting.MOVIE_RECORDING, PhotoSetting.PICTURE_PROFILE) ->
-                "It cannot be changed from the phone now. Use the menu on the camera."
-            else -> "The camera does not allow this change right now."
+        val chosen = when (s) {
+            PhotoSetting.APERTURE -> letter == "P" || letter == "S" || auto
+            PhotoSetting.SHUTTER -> letter == "P" || letter == "A" || auto
+            else -> false
         }
+        return if (chosen) "Set by the camera in ${modeName(expo)} mode" else null
+    }
+
+    private fun readOnlyReason(s: PhotoSetting, dialDecides: Boolean): String = when {
+        dialDecides -> "The camera decides this now. To change it from the phone, open Control and choose “Change from the phone”."
+        s == PhotoSetting.EXPOSURE_MODE -> "Change it on the camera, with the mode dial or MENU"
+        s in setOf(PhotoSetting.MOVIE_FORMAT, PhotoSetting.MOVIE_RECORDING, PhotoSetting.PICTURE_PROFILE, PhotoSetting.CREATIVE_LOOK) ->
+            "It cannot be changed from the phone now. Use the menu on the camera."
+        else -> "The camera does not allow this change right now."
     }
 
     private fun modeName(tag: String?): String {

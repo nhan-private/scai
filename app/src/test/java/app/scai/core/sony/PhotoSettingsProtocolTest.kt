@@ -43,7 +43,7 @@ import java.util.concurrent.CopyOnWriteArrayList
  */
 class PhotoSettingsProtocolTest {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
-    private val sim = SimulatedSonyCamera(photoProps = true)
+    private var sim = SimulatedSonyCamera(photoProps = true)
     private val reported = CopyOnWriteArrayList<ScaiError>()
     private lateinit var cam: SonyPtpCamera
     private lateinit var controls: CameraControlsController
@@ -131,7 +131,7 @@ class PhotoSettingsProtocolTest {
         assertEquals(0x8004L, lastSet(SonyCode.FocusMode))
         await(PhotoSetting.FOCUS_MODE) { it.prop.currentTag == ValueTag.FOCUS_AFC }
         val area = c(PhotoSetting.FOCUS_AREA)
-        assertEquals(listOf("Wide", "Zone", "Center", "Flexible Spot S", "Flexible Spot M", "Flexible Spot L"), area.prop.options.map { it.label })
+        assertEquals(listOf("Wide", "Zone", "Center Fix", "Spot S", "Spot M", "Spot L"), area.prop.options.map { it.label })
         run(controls.select(area, area.prop.options[4].key))
         assertEquals(0x0102L, lastSet(SonyCode.FocusArea))
     }
@@ -241,6 +241,7 @@ class PhotoSettingsProtocolTest {
     }
 
     @Test fun stepOnlyBodyUsesRelativeSteps() {
+        sim.close(); sim = SimulatedSonyCamera(photoProps = true, knowsNewest = false) // only bodies in protocol 2.00 step
         val idx = sim.props.indexOfFirst { it.code == SonyCode.Iso }
         sim.props[idx] = SimulatedSonyCamera.SimProp(SonyCode.Iso, app.scai.core.ptp.PtpType.UINT32, 400, stepList = listOf(100L, 200L, 400L, 800L))
         start()

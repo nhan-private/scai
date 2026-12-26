@@ -57,6 +57,7 @@ import app.scai.ui.HoldLiveView
 import app.scai.ui.components.ButtonKind
 import app.scai.ui.components.CameraPicture
 import app.scai.ui.components.EmptyState
+import app.scai.domain.DialPriority
 import app.scai.ui.components.FocusClearOfBars
 import app.scai.ui.components.GlassButton
 import app.scai.ui.components.GlassCard
@@ -112,6 +113,9 @@ fun ControlScreen(vm: AppViewModel, bars: PaddingValues, onConnect: () -> Unit) 
     var picking by remember { mutableStateOf<CameraProp?>(null) }
     var view by rememberSaveable { mutableIntStateOf(0) }
     var filter by rememberSaveable { mutableIntStateOf(0) }
+    var showUnnamed by rememberSaveable { mutableStateOf(false) }
+    val dials = remember(props) { DialPriority.of(props) }
+    val (named, unnamed) = remember(props) { props.partition { it.known } }
 
     if (link !is LinkState.Connected || Capability.PROPERTY_CONTROL !in caps) {
         Page(bars) {
@@ -143,6 +147,7 @@ fun ControlScreen(vm: AppViewModel, bars: PaddingValues, onConnect: () -> Unit) 
                         GlassSegmented(listOf(t("Photo"), t("Video"), t("All settings")), view, { view = it })
                     }
                 }
+                dials?.let { d -> wide("dials") { DialPriorityCard(d) { vm.setProperty(d.prop, d.target.key) } } }
                 if (view < 2) {
                     val workflow = if (view == 1) Workflow.VIDEO else Workflow.PHOTO
                     wide("workflow$view") { WorkflowCard(vm, workflow) }
@@ -160,11 +165,21 @@ fun ControlScreen(vm: AppViewModel, bars: PaddingValues, onConnect: () -> Unit) 
                         }
                     }
                     for (g in filters[filter].second) {
-                        val list = props.filter { it.id.group == g }
+                        val list = named.filter { it.id.group == g }
                         if (list.isEmpty() && g != PropGroup.FOCUS) continue
                         wide("title$g") { SectionHeader(t(groupLabel(g)), Modifier.padding(top = 0.dp)) }
                         if (g == PropGroup.FOCUS) wide("focus") { FocusPanel(vm, caps) }
                         items(list, key = { it.code + it.id }) { p -> PropTile(p, onPick = { picking = p }, onStep = { d -> vm.stepProperty(p, d) }) }
+                    }
+                    if (filter == 0 && unnamed.isNotEmpty()) {
+                        wide("unnamed") {
+                            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                                SectionHeader(t("Without a name"), Modifier.padding(top = 0.dp))
+                                Text(t("The camera also reports %d values that SCAI has no name for. They are only shown here and never changed.", unnamed.size), style = ScaiType.body, color = ScaiColors.TextSecondary)
+                                GlassButton(t(if (showUnnamed) "Hide them" else "Show them"), { showUnnamed = !showUnnamed }, icon = if (showUnnamed) Glyph.ChevronUp else Glyph.ChevronDown)
+                            }
+                        }
+                        if (showUnnamed) items(unnamed, key = { it.code + it.id }) { p -> PropTile(p, onPick = {}, onStep = {}) }
                     }
                 }
                 wide("note") {
@@ -181,6 +196,16 @@ fun ControlScreen(vm: AppViewModel, bars: PaddingValues, onConnect: () -> Unit) 
 
 /** Grid row across all columns. */
 private fun LazyGridScope.wide(key: String, content: @Composable () -> Unit) = item(key = key, span = { GridItemSpan(maxLineSpan) }) { content() }
+
+/** Lets the user move settings that have a dial on the camera to the phone, and back ([DialPriority]). */
+@Composable
+internal fun DialPriorityCard(d: DialPriority, onSwitch: () -> Unit) = GlassCard(padding = PaddingValues(16.dp), gap = 10.dp) {
+    Text(t(if (d.phoneDecides) "SCAI decides the camera's settings" else "The camera decides some settings"), style = ScaiType.headline, color = ScaiColors.TextPrimary)
+    Text(if (d.phoneDecides) t("Dials and switches on the camera may have no effect now. The camera gets this back when you disconnect.")
+        else t("%s: these can only be changed on the camera now. SCAI can take over until you disconnect. Dials and switches on the camera may then have no effect.", d.locked.map { t(it.title) }.joinToString()),
+        style = ScaiType.body, color = ScaiColors.TextSecondary)
+    GlassButton(t(if (d.phoneDecides) "Give it back to the camera" else "Change from the phone"), onSwitch, icon = if (d.phoneDecides) Glyph.Camera else Glyph.Sliders)
+}
 
 /** Shown only while the camera's settings could not be read: the values are the last ones read. */
 @Composable

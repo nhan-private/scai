@@ -288,7 +288,7 @@ class RemoteApiCamera(
         state["movieQuality"]?.let { add(PropId.MOVIE_QUALITY, "movieQuality", "Movie quality", it.optString("currentMovieQuality"), strings(it.optJSONArray("movieQualityCandidates")), "setMovieQuality") }
         state["movieFileFormat"]?.let { add(PropId.MOVIE_FORMAT, "movieFileFormat", "Movie file format", it.optString("movieFileFormat"), strings(it.optJSONArray("candidate")), "setMovieFileFormat") }
         state["flashMode"]?.let { add(PropId.FLASH_MODE, "flashMode", "Flash mode", it.optString("currentFlashMode"), strings(it.optJSONArray("flashModeCandidates")), "setFlashMode") }
-        state["sceneSelection"]?.let { add(PropId.CREATIVE_LOOK, "sceneSelection", "Scene", it.optString("scene"), strings(it.optJSONArray("candidate")), "setSceneSelection") }
+        state["sceneSelection"]?.let { add(PropId.OTHER, "sceneSelection", "Scene", it.optString("scene"), strings(it.optJSONArray("candidate")), "setSceneSelection") }
         _props.value = props
         postviewOriginal = state["postviewImageSize"]?.optString("currentPostviewImageSize")?.let { it == "Original" } ?: postviewOriginal
     }

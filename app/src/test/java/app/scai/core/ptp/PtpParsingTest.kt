@@ -66,24 +66,50 @@ class PtpParsingTest {
     }
 
     @Test fun parsesSonyPropertiesV200() {
-        val m = SonyPropParser.parseAll(allProps(false), preferTwoLists = false)
-        assertEquals(3, m.size)
+        val table = SonyPropParser.parse(allProps(false), SonyAccess.LEVEL_2)
+        val m = table.entries
+        assertEquals(3, m.size); assertEquals(3, table.announced); assertNull(table.error)
         assertEquals(400L, m[SonyCode.Iso]!!.current.asLong)
         assertEquals(4, m[SonyCode.Iso]!!.enumValues.size)
         assertEquals(5600L, m[SonyCode.ColorTemp]!!.current.asLong)
         assertEquals(9900L, m[SonyCode.ColorTemp]!!.rangeMax!!.asLong)
     }
 
-    @Test fun parsesSonyPropertiesV300WithSettableList() {
-        val m = SonyPropParser.parseAll(allProps(true), preferTwoLists = true)
-        assertEquals(listOf(100L, 400L), m[SonyCode.Iso]!!.choices.map { it.asLong })
+    /** 3.00 sends two lists: first what can be set right now, then everything the camera knows. */
+    @Test fun theFirstListIsWhatCanBeSetNow() {
+        val iso = SonyPropParser.parse(allProps(true), SonyAccess.LEVEL_3).entries[SonyCode.Iso]!!
+        assertEquals(listOf(100L, 200L, 400L, 0x00FFFFFFL), iso.choices.map { it.asLong })
+        assertEquals(listOf(100L, 400L), iso.knownValues.map { it.asLong })
     }
 
-    @Test fun recoversWhenProtocolLayoutGuessIsWrong() {
-        // Data uses the v300 layout but the caller guessed v200: parser must self-correct.
-        val m = SonyPropParser.parseAll(allProps(true), preferTwoLists = false)
+    @Test fun aLockedSettingStillNamesItsValues() {
+        val w = PtpWriter().u32(1).u32(0)
+        w.u16(SonyCode.ExposureProgram).u16(PtpType.UINT32).u8(1).u8(0).u32(1).u32(1).u8(2).u16(0).u16(2).u32(1).u32(2)
+        val d = SonyPropParser.parse(w.toByteArray(), SonyAccess.LEVEL_3).entries.values.single()
+        assertEquals(false, d.writable)
+        assertEquals(listOf(1L, 2L), d.choices.map { it.asLong })
+    }
+
+    @Test fun twoListsAreReadWhateverWasAskedFor() {
+        val m = SonyPropParser.parse(allProps(true), SonyAccess.LEVEL_2).entries
         assertEquals(3, m.size)
         assertEquals(280L, m[SonyCode.FNumber]!!.current.asLong)
+    }
+
+    @Test fun whatWasReadBeforeAnUnreadableEntryIsKept() {
+        val w = PtpWriter().u32(5).u32(0).bytes(allProps(true).copyOfRange(8, allProps(true).size)).u16(0xD0FF).u16(0x0077).u8(1).u8(1).u32(5)
+        val table = SonyPropParser.parse(w.toByteArray(), SonyAccess.LEVEL_3)
+        assertEquals(3, table.entries.size); assertEquals(5, table.announced)
+        assertTrue(table.error, table.error!!.contains("0xD0FF") || table.error!!.contains("0x0077"))
+    }
+
+    /** Whether a setting can be changed is said with two bytes, and older bodies fill them differently. */
+    @Test fun whatCanBeChanged() {
+        fun three(getSet: Int, enabled: Int) = SonyAccess.writable(SonyCode.Iso, getSet, enabled, SonyAccess.LEVEL_3)
+        assertTrue(three(1, 1)); assertEquals(false, three(1, 0)); assertEquals(false, three(0, 1)); assertEquals(false, three(1, 2))
+        fun two(code: Int, getSet: Int, enabled: Int) = SonyAccess.writable(code, getSet, enabled, SonyAccess.LEVEL_2)
+        assertTrue(two(SonyCode.Iso, 1, 1)); assertTrue("getSet 0, but an ordinary setting", two(SonyCode.Iso, 0, 1))
+        assertEquals(false, two(SonyCode.Iso, 1, 0)); assertEquals("a state", false, two(SonyCode.BatteryLevel, 0, 1))
     }
 
     @Test fun formatsSonyValues() {

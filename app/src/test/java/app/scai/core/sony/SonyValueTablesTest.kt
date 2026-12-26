@@ -71,16 +71,30 @@ class SonyValueTablesTest {
     }
 
     @Test fun focusAreaIncludesLockOn() {
-        assertEquals("Lock-on AF: Flexible Spot M", fmt(SonyCode.FocusArea, 0x0205))
-        assertEquals("Expand Flexible Spot", fmt(SonyCode.FocusArea, 0x0104))
+        assertEquals("Tracking: Spot M", fmt(SonyCode.FocusArea, 0x0205))
+        assertEquals("Expand Spot", fmt(SonyCode.FocusArea, 0x0104))
+    }
+
+    /** Names found by comparing recordings of real cameras with Sony's Help Guides (docs/PROTOCOL_LEVELS.md). */
+    @Test fun namesWorkedOutByComparison() {
+        assertEquals("XAVC S 4K", fmt(SonyCode.FileFormatMovie, 8, PtpType.UINT8))
+        assertEquals("XAVC HS 4K", fmt(SonyCode.FileFormatMovie, 11, PtpType.UINT8))
+        assertEquals("XAVC S-I HD", fmt(SonyCode.FileFormatMovie, 15, PtpType.UINT8))
+        assertEquals("Off", fmt(SonyCode.PictureProfile, 0, PtpType.UINT8))
+        assertEquals("PP8", fmt(SonyCode.PictureProfile, 8, PtpType.UINT8))
+        assertEquals(listOf("ST", "PT", "SE", "Custom Look 1", "Custom Look 6"), listOf(1L, 2L, 10L, 257L, 262L).map { fmt(SonyCode.CreativeLook, it) })
+        assertEquals("Tracking: Spot XL", fmt(SonyCode.FocusArea, 0x020A))
     }
 
     @Test fun undocumentedMovieValuesAreShownAsCodes() {
         assertEquals("Code 0x3", fmt(SonyCode.FileFormatMovie, 3, PtpType.UINT8))
         assertEquals("Code 0x102", fmt(SonyCode.RecordingSettingMovie, 0x102))
-        assertEquals("Code 0x7", fmt(SonyCode.PictureProfile, 7, PtpType.UINT8))
+        assertEquals("Code 0x40", fmt(SonyCode.PictureProfile, 0x40, PtpType.UINT8))
+        assertEquals("Code 0xB", fmt(SonyCode.CreativeLook, 0xB))
         assertNull(tag(SonyCode.RecordingSettingMovie, 0x102))
         assertEquals("Application", fmt(SonyCode.PriorityMode, 1, PtpType.UINT8))
+        assertEquals(ValueTag.PRIORITY_PHONE, tag(SonyCode.PriorityMode, 1, PtpType.UINT8))
+        assertEquals(ValueTag.PRIORITY_CAMERA, tag(SonyCode.PriorityMode, 0, PtpType.UINT8))
         assertTrue(SonyCode.name(SonyCode.MovieRecordingState).contains("recording"))
     }
 }

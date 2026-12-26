@@ -102,7 +102,7 @@ data class ControlCapabilities(
     val batteryInfo: Boolean,
 )
 
-/** Where lens data came from. Decoding of 0x9223 / lens properties is gated by decision D10. */
+/** Where lens data came from. */
 enum class LensInfoSource { EXIF_OF_SAVED_FILE, CAMERA_PROPERTY }
 
 /** Lens metadata, only ever filled from data the camera or a saved file actually reported. */
@@ -111,7 +111,23 @@ data class LensInfo(
     val focalLengthMm: Float?,
     val aperture: Float?,
     val source: LensInfoSource,
-)
+) {
+    companion object {
+        private const val PROP_LENS_NAME = "0xD07B"
+        private const val PROP_FOCAL_LENGTH = "0xD214"
+
+        /**
+         * The lens on the camera as a body in Sony protocol 3.00 reports it: its name as text ("----" when there is none) and
+         * the focal length in millionths of a millimetre (libgphoto2: camlibs/ptp2/cameras/sony-a7sm3.txt). Null in 2.00.
+         */
+        fun of(properties: List<CameraProp>, protocolLevel: Int?): LensInfo? {
+            if ((protocolLevel ?: 0) < 300) return null
+            val name = properties.firstOrNull { it.code == PROP_LENS_NAME }?.valueLabel?.trim()?.takeIf { n -> n.any { it.isLetterOrDigit() } } ?: return null
+            val mm = properties.firstOrNull { it.code == PROP_FOCAL_LENGTH }?.currentKey?.toLongOrNull()?.takeIf { it in 1_000_000L..3_000_000_000L }?.let { it / 1_000_000f }
+            return LensInfo(name, mm, null, LensInfoSource.CAMERA_PROPERTY)
+        }
+    }
+}
 
 data class CameraProfile(
     val identity: CameraIdentity,
@@ -126,7 +142,7 @@ data class CameraProfile(
     val controls: ControlCapabilities,
     val liveView: LiveViewCapabilities,
     val media: MediaCapabilities,
-    /** Null: the session did not report lens data (always the case today, see D10). */
+    /** Null: the session did not report a lens. */
     val lens: LensInfo?,
 ) {
     fun has(c: Capability) = c in capabilities
@@ -205,7 +221,7 @@ object CameraProfiles {
                 contentTransfer = has(Capability.CONTENT_TRANSFER),
                 storageInfo = has(Capability.STORAGE_INFO),
             ),
-            lens = null,
+            lens = LensInfo.of(properties, protocolLevel),
         )
     }
 

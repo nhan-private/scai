@@ -124,6 +124,12 @@ fun SettingsScreen(vm: AppViewModel, bars: PaddingValues, onLanguageChanged: () 
                 SettingRow(t("Reset monitoring tools"), null, Glyph.Restore, Tone.Neutral, onClick = { restore = true })
             }
 
+            SectionHeader(t("Connection"))
+            GlassCard {
+                ToggleRow(t("Newest Sony protocol"), s.newestProtocol, { v -> repo.setNewestProtocol(v) },
+                    t("Cameras from 2020 on need it to show all their settings. Turn it off only if the camera connects but does not work properly. Applies from the next connection."), Glyph.Connect, Tone.Blue)
+            }
+
             SectionHeader(t("About SCAI"))
             GlassCard {
                 SettingRow(t("Version %s", BuildConfig.VERSION_NAME), "${BuildConfig.APPLICATION_ID} · ${BuildConfig.VERSION_CODE}", Glyph.Info, Tone.Blue)

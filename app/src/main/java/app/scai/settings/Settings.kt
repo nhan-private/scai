@@ -259,6 +259,8 @@ data class AppSettings(
     val lastWifiHost: String? = null,
     val lastBleAddress: String? = null,
     val onboardingDone: Boolean = false,
+    /** Asks Sony cameras for their newest protocol (3.00). Off: always 2.00, as before SCAI 0.7.3. */
+    val newestProtocol: Boolean = true,
 )
 
 /**
@@ -328,6 +330,7 @@ class SettingsRepository(context: Context) {
             lastWifiHost = store.getString("v4.lastWifiHost", null),
             lastBleAddress = store.getString("v4.lastBle", null),
             onboardingDone = store.getBoolean("v4.onboarding", false),
+            newestProtocol = store.getBoolean("v4.newestProtocol", true),
         )
     }
 
@@ -383,6 +386,11 @@ class SettingsRepository(context: Context) {
     fun setLastBle(address: String?) {
         _settings.update { it.copy(lastBleAddress = address) }
         store.edit().putString("v4.lastBle", address).apply()
+    }
+
+    fun setNewestProtocol(on: Boolean) {
+        _settings.update { it.copy(newestProtocol = on) }
+        store.edit().putBoolean("v4.newestProtocol", on).apply()
     }
 
     fun setOnboardingDone() {

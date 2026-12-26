@@ -24,7 +24,8 @@ import kotlin.random.Random
  * camera behaves identically — that requires hardware testing.
  */
 class SimulatedSonyCamera(
-    private val twoEnumLists: Boolean = false,
+    /** A body from 2020 on: speaks protocol 3.00 when asked for it, and 2.00 when asked for that. False: 2.00 is all it knows. */
+    private val knowsNewest: Boolean = true,
     /** Adds the photography property table (exposure mode, focus, WB, Kelvin, metering, DRO, drive…). */
     photoProps: Boolean = false,
     /** Adds the movie-recording-state property 0xD21D (values are deliberately arbitrary: 0x10 idle, 0x20 rec). */
@@ -68,7 +69,13 @@ class SimulatedSonyCamera(
     val pending = ConcurrentLinkedDeque<StoredFile>()
     val delivered = CopyOnWriteArrayList<StoredFile>()
     val setCalls = CopyOnWriteArrayList<Pair<Int, Long>>()
+    /** Bytes of the last value sent for a setting. */
+    val setWidths = java.util.concurrent.ConcurrentHashMap<Int, Int>()
+    /** Values with this many bytes are refused. */
+    @Volatile var refusedWidth = 0
     val buttonCalls = CopyOnWriteArrayList<Pair<Int, Int>>()
+    /** Touched focus points. */
+    val focusPoints = CopyOnWriteArrayList<Pair<Int, Int>>()
     val stepCalls = CopyOnWriteArrayList<Pair<Int, Int>>()
     /**
      * One simulated device property. [enumVals] = enumeration form, [range] = (min, max, step),
@@ -80,7 +87,33 @@ class SimulatedSonyCamera(
         val enumVals: List<Long>? = null, val range: Triple<Long, Long, Long>? = null,
         @Volatile var writable: Boolean = true, @Volatile var enabled: Int = 1,
         val stepList: List<Long>? = null, @Volatile var ignoreSets: Boolean = false,
+        /** 3.00 only: what can be set right now when that is less than all values in [enumVals]. */
+        @Volatile var settable: List<Long>? = null,
+        /** The value of a text property. */
+        @Volatile var text: String? = null,
+        /** The byte that says whether the setting can be changed at all, when it does not follow [writable] (older bodies). */
+        val getSet: Int? = null,
     )
+
+    /** What goes wrong in 3.00, on a body that says it knows it. */
+    enum class Trouble { REFUSED, HANDSHAKE, NO_TABLE, CUT_TABLE, STRANGE_TABLE }
+    @Volatile var troubleInNewest: Trouble? = null
+    /** The versions the client asked for, in order. */
+    val versionRequests = CopyOnWriteArrayList<Int>()
+    /** Opened PTP sessions. */
+    val sessions = java.util.concurrent.atomic.AtomicInteger(0)
+    /** The next N version replies in 3.00 come with empty lists, as right after the handshake began. */
+    val emptyVersionReplies = java.util.concurrent.atomic.AtomicInteger(0)
+    /** The protocol this session runs in: 200 or 300. */
+    @Volatile var level = 200
+        private set
+    /** The table in 2.00 when it is another one than in 3.00: a new body hides most settings there. */
+    @Volatile var olderProps: List<SimProp>? = null
+    private fun table(): List<SimProp> = olderProps?.takeIf { level < 300 } ?: props
+    /** Time between a turn of a step-only setting and its new value, up to 0.7 s on older bodies. */
+    @Volatile var turnDelayMs = 0L
+    /** Called after a setting was accepted: code and value. */
+    @Volatile var onSet: ((Int, Long) -> Unit)? = null
 
     val props: MutableList<SimProp> = CopyOnWriteArrayList(listOf(
         SimProp(SonyCode.Iso, PtpType.UINT32, 400, listOf(100, 200, 400, 800, 1600, 0x00FFFFFF)),
@@ -119,10 +152,12 @@ class SimulatedSonyCamera(
 
     /** Applies SetControlDeviceA like a camera: refuses read-only / unknown values, may ignore. */
     private fun applySet(code: Int, raw: Long): Int {
-        val pr = props.firstOrNull { it.code == code } ?: return PtpRc.OK
+        val pr = table().firstOrNull { it.code == code } ?: return PtpRc.OK
         if (!pr.writable || pr.enabled != 1) return PtpRc.AccessDenied
-        val v = when (PtpType.scalarSize(pr.type)) { 1 -> raw and 0xFF; 2 -> raw and 0xFFFF; else -> raw and 0xFFFFFFFFL }
-        val ok = pr.enumVals?.contains(v) ?: pr.range?.let { (lo, hi, st) -> v in lo..hi && (v - lo) % st == 0L } ?: true
+        // In 2.00 these four know no value, only turns.
+        if (level < 300 && SonyNotches.applies(code, level) || pr.stepList != null) return PtpRc.AccessDenied
+        val v = when (PtpType.scalarSize(pr.type)) { 1 -> raw and 0xFF; 2 -> raw and 0xFFFF; 4 -> raw and 0xFFFFFFFFL; else -> raw }
+        val ok = if (code == SonyCode.FocusMagnifierSetting) pr.enumVals!!.any { it ushr 32 == v ushr 32 } else (pr.settable ?: pr.enumVals)?.contains(v) ?: pr.range?.let { (lo, hi, st) -> v in lo..hi && (v - lo) % st == 0L } ?: true
         if (!ok) return INVALID_VALUE
         if (!pr.ignoreSets) pr.current = v
         return PtpRc.OK
@@ -150,6 +185,8 @@ class SimulatedSonyCamera(
     @Volatile var shutterHeld = false
     @Volatile private var pressNo = 0
     @Volatile private var pressedAtNs = 0L
+    /** When the shutter went down, by System.nanoTime(). */
+    val pressedAt = CopyOnWriteArrayList<Long>()
     /** How long the shutter was held at each press. */
     val shutterHeldMs = CopyOnWriteArrayList<Long>()
     /** Time the autofocus needs once the shutter is pressed, for a camera set to focus priority; null = always in focus. */
@@ -211,6 +248,8 @@ class SimulatedSonyCamera(
     }
 
     init {
+        // This camera is ready at once, and hundreds of tests need not wait for it.
+        SonyPtpCamera.shutterReadyMs = 0
         thread(isDaemon = true, name = "sim-events") {
             while (running) {
                 val every = propertyEventEveryMs
@@ -293,36 +332,57 @@ class SimulatedSonyCamera(
     private fun handle(op: Int, tid: Int, p: IntArray, data: ByteArray?, out: OutputStream) {
         when (op) {
             PtpOp.GetDeviceInfo -> sendData(out, tid, deviceInfo())
-            PtpOp.OpenSession, PtpOp.CloseSession -> {}
-            PtpOp.SonySdioConnect -> sendData(out, tid, ByteArray(8))
-            PtpOp.SonyGetSdioExtDeviceInfo -> sendData(out, tid, PtpWriter().u16(if (twoEnumLists) 300 else 200)
-                .u32(4).u16(SonyCode.Iso).u16(SonyCode.ShutterSpeed).u16(SonyCode.FNumber).u16(SonyCode.ObjectInMemory)
-                .apply {
-                    val controls = mutableListOf(SonyCode.ShutterButton, SonyCode.AutoFocusButton, SonyCode.MovieButton)
-                    if (magnifier) controls += listOf(SonyCode.FocusMagnifier, SonyCode.FocusMagnifierCancel)
-                    if (magnifier && magnifierKeys) controls += listOf(SonyCode.RemoteKeyUp, SonyCode.RemoteKeyDown, SonyCode.RemoteKeyLeft, SonyCode.RemoteKeyRight)
-                    u32(controls.size.toLong()); controls.forEach { u16(it) }
-                }.toByteArray())
+            PtpOp.OpenSession -> { level = 200; sessions.incrementAndGet() }
+            PtpOp.CloseSession -> {}
+            PtpOp.SonySdioConnect -> {
+                if (p[0] == 3 && level >= 300 && troubleInNewest == Trouble.HANDSHAKE) return respond(out, tid, PtpRc.AccessDenied)
+                sendData(out, tid, ByteArray(8))
+            }
+            PtpOp.SonyGetSdioExtDeviceInfo -> {
+                versionRequests += p[0]
+                if (p[0] >= 300 && troubleInNewest == Trouble.REFUSED) return respond(out, tid, PtpRc.ParameterNotSupported)
+                level = if (knowsNewest && p[0] >= 300) 300 else 200
+                if (level >= 300 && emptyVersionReplies.get() > 0) {
+                    emptyVersionReplies.decrementAndGet()
+                    sendData(out, tid, PtpWriter().u16(level).u32(0).u32(0).toByteArray())
+                } else sendData(out, tid, PtpWriter().u16(level)
+                    .u32(4).u16(SonyCode.Iso).u16(SonyCode.ShutterSpeed).u16(SonyCode.FNumber).u16(SonyCode.ObjectInMemory)
+                    .apply {
+                        val controls = mutableListOf(SonyCode.ShutterButton, SonyCode.AutoFocusButton, SonyCode.MovieButton)
+                        if (magnifier) controls += listOf(SonyCode.FocusMagnifier, SonyCode.FocusMagnifierCancel)
+                        if (magnifier && magnifierKeys) controls += listOf(SonyCode.RemoteKeyUp, SonyCode.RemoteKeyDown, SonyCode.RemoteKeyLeft, SonyCode.RemoteKeyRight)
+                        u32(controls.size.toLong()); controls.forEach { u16(it) }
+                    }.toByteArray())
+            }
             PtpOp.SonyGetAllDevicePropData -> { propertyPolls.incrementAndGet()
                 if (failPropertyReads.get() > 0 && failPropertyReads.getAndDecrement() > 0) return respond(out, tid, PtpRc.GeneralError)
                 if (propertyDelayMs > 0) Thread.sleep(propertyDelayMs); sendData(out, tid, allProps()) }
             PtpOp.SonySetControlDeviceA -> {
-                val v = ByteBuffer.wrap(data!!).order(ByteOrder.LITTLE_ENDIAN).let { b -> when (data.size) { 1 -> b.get().toLong(); 2 -> b.short.toLong() and 0xFFFF; else -> b.int.toLong() and 0xFFFFFFFFL } }
+                val v = ByteBuffer.wrap(data!!).order(ByteOrder.LITTLE_ENDIAN).let { b -> when (data.size) { 1 -> b.get().toLong(); 2 -> b.short.toLong() and 0xFFFF; 4 -> b.int.toLong() and 0xFFFFFFFFL; else -> b.long } }
+                if (data.size == refusedWidth) return respond(out, tid, INVALID_VALUE)
+                setWidths[p[0]] = data.size
                 if (dropLinkOnSet) { dropLink(); return }
                 setCalls += p[0] to v
                 if (busySets.get() > 0 && busySets.getAndDecrement() > 0) return respond(out, tid, PtpRc.DeviceBusy)
                 val rc = applySet(p[0], v)
                 if (rc != PtpRc.OK) return respond(out, tid, rc)
+                onSet?.invoke(p[0], v)
                 val after = eventAfterSetMs
                 if (after >= 0) { val code = p[0]; thread(isDaemon = true) { Thread.sleep(after); sendPropertyEvent(code) } }
             }
             PtpOp.SonySetControlDeviceB -> {
-                props.firstOrNull { it.code == p[0] && it.stepList != null }?.let { pr ->
-                    // Step-only property: one byte +1 (0x01) or −1 (0xFF).
-                    val dir = if (data!![0].toInt() and 0xFF == 0x01) 1 else -1
-                    stepCalls += p[0] to dir
-                    val list = pr.stepList!!
-                    pr.current = list[(list.indexOf(pr.current) + dir).coerceIn(0, list.lastIndex)]
+                table().firstOrNull { it.code == p[0] && (it.stepList != null || SonyNotches.applies(p[0], level)) }?.let { pr ->
+                    // One byte: 0x01 is one step up, 0xFF one step down; ISO and shutter speed take several at once.
+                    val steps = data!!.single().toInt()
+                    stepCalls += p[0] to steps
+                    val list = pr.stepList ?: pr.enumVals ?: return respond(out, tid, PtpRc.AccessDenied)
+                    val next = list[(list.indexOf(pr.current) + steps).coerceIn(0, list.lastIndex)]
+                    if (turnDelayMs > 0) thread(isDaemon = true) { Thread.sleep(turnDelayMs); pr.current = next } else pr.current = next
+                    return respond(out, tid, PtpRc.OK)
+                }
+                if (p[0] == SonyCode.AfAreaPosition && data!!.size == 4) {
+                    val point = ByteBuffer.wrap(data).order(ByteOrder.LITTLE_ENDIAN).int
+                    focusPoints += (point ushr 16) to (point and 0xFFFF)
                     return respond(out, tid, PtpRc.OK)
                 }
                 val v = ByteBuffer.wrap(data!!).order(ByteOrder.LITTLE_ENDIAN).short.toInt()
@@ -414,7 +474,7 @@ class SimulatedSonyCamera(
         }
         val plan = drive()
         val press = ++pressNo
-        pressedAtNs = System.nanoTime(); shutterHeld = true
+        pressedAtNs = System.nanoTime(); shutterHeld = true; pressedAt += pressedAtNs
         fun held() = shutterHeld && pressNo == press
         if (focusMs == null && plan.frames <= 1 && plan.kind != DrivePlan.Kind.CONTINUOUS) { shoot(); return }
         thread(isDaemon = true) {
@@ -464,13 +524,14 @@ class SimulatedSonyCamera(
 
     private fun write(w: PtpWriter, p: SimProp) {
         val cur = if (p.code == SonyCode.ObjectInMemory) (if (pending.isEmpty()) 0 else 0x8000L + pending.size) else p.current
-        w.u16(p.code).u16(p.type).u8(if (p.writable) 1 else 0).u8(p.enabled)
+        fun list(values: List<Long>) { w.u16(values.size); values.forEach { w.value(PtpValue.Num(it, p.type), p.type) } }
+        w.u16(p.code).u16(p.type).u8(p.getSet ?: if (p.writable) 1 else 0).u8(p.enabled)
+        p.text?.let { w.string(it).string(it).u8(0); return }
+        if (p.type !in PtpType.INT8..PtpType.UINT128) { w.u32(cur); return } // a type nobody knows
         w.value(PtpValue.Num(cur, p.type), p.type).value(PtpValue.Num(cur, p.type), p.type)
         when {
-            p.enumVals != null -> {
-                w.u8(2).u16(p.enumVals.size); p.enumVals.forEach { w.value(PtpValue.Num(it, p.type), p.type) }
-                if (twoEnumLists) { w.u16(p.enumVals.size); p.enumVals.forEach { w.value(PtpValue.Num(it, p.type), p.type) } }
-            }
+            // 3.00: first what can be set right now, then every value there is. A locked setting has an empty first list.
+            p.enumVals != null -> { w.u8(2); if (level >= 300) { list(p.settable ?: if (p.enabled == 1) p.enumVals else emptyList()); list(p.enumVals) } else list(p.enumVals) }
             p.range != null -> {
                 w.u8(1)
                 listOf(p.range.first, p.range.second, p.range.third).forEach { w.value(PtpValue.Num(it, p.type), p.type) }
@@ -480,10 +541,15 @@ class SimulatedSonyCamera(
     }
 
     private fun allProps(): ByteArray {
-        val list = props.toList()
+        val list = table().toList()
+        val trouble = troubleInNewest.takeIf { level >= 300 }
+        if (trouble == Trouble.NO_TABLE) return PtpWriter().u32(0).u32(0).toByteArray()
         val w = PtpWriter().u32(list.size.toLong()).u32(0)
+        // A property of a type nobody knows: nothing after it can be read.
+        if (trouble == Trouble.STRANGE_TABLE) w.u16(0xD0FF).u16(0x0077).u8(1).u8(1).u32(1)
         list.forEach { write(w, it) }
-        return w.toByteArray()
+        val all = w.toByteArray()
+        return if (trouble == Trouble.CUT_TABLE) all.copyOf(20) else all
     }
 
     private fun deviceInfo(): ByteArray {

@@ -95,8 +95,8 @@ data class PresetResult(val preset: ShootingPreset, val items: List<ApplyItem>, 
 }
 
 object Presets {
-    /** Settings never stored in a preset: zoom position, save destination and postview size belong to the transfer path (Phase 08). */
-    val EXCLUDED = setOf(PropId.ZOOM, PropId.OTHER, PropId.SAVE_DESTINATION, PropId.POSTVIEW_SIZE)
+    /** Settings never stored in a preset: zoom position and who decides; save destination and postview size belong to the transfer path (Phase 08). */
+    val EXCLUDED = setOf(PropId.ZOOM, PropId.OTHER, PropId.SAVE_DESTINATION, PropId.POSTVIEW_SIZE, PropId.CONTROL_PRIORITY)
     const val MAX_NAME = 40
     const val MAX_PRESETS = 50
 

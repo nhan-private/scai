@@ -44,6 +44,7 @@ import app.scai.core.compat.CompatibilityRegistry
 import app.scai.core.compat.Conn
 import app.scai.core.compat.Support
 import app.scai.core.log.ReportFile
+import app.scai.core.camera.LensInfo
 import app.scai.ui.AppViewModel
 import app.scai.ui.FACTS
 import app.scai.ui.ToastKind
@@ -134,6 +135,7 @@ private fun Steps(vararg steps: String, from: Int = 1) = Column(verticalArrangem
 internal fun DetailsSection(vm: AppViewModel) {
     val log by vm.graph.connection.diagnostics.collectAsState()
     val session by vm.session.collectAsState()
+    val props by vm.props.collectAsState()
     val live by vm.liveViewStatus.collectAsState()
     val reconnects by vm.graph.connection.reconnectCount.collectAsState()
     val context = LocalContext.current
@@ -181,6 +183,8 @@ internal fun DetailsSection(vm: AppViewModel) {
         session?.let { s ->
             Fact(t("Camera"), "${t(s.identity.displayName)} · ${kindLabel(s.kind)}")
             if (s.identity.firmware.isNotBlank()) Fact(t("Camera firmware"), s.identity.firmware)
+            s.protocolLevel?.let { Fact(t("Sony protocol"), "%.2f".format(java.util.Locale.ROOT, it / 100f)) }
+            LensInfo.of(props, s.protocolLevel)?.name?.let { Fact(t("Lens"), it) }
             s.linkInfo?.let { Fact(t("Link"), it) }
             if (reconnects > 0) Fact(t("Times reconnected"), reconnects.toString())
             if (live.frameWidth > 0 || live.fps > 0f) {

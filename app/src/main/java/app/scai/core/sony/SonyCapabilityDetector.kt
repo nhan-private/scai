@@ -3,6 +3,7 @@ package app.scai.core.sony
 import app.scai.core.camera.Capability
 import app.scai.core.ptp.PtpOp
 import app.scai.core.ptp.PtpReader
+import app.scai.core.ptp.SonyAccess
 
 /**
  * Codes reported by Sony GetSDIOExtDeviceInfo (0x9202): protocol version, supported property
@@ -92,16 +93,28 @@ object SonyCapabilityDetector {
         decide(Capability.MANUAL_FOCUS_DRIVE, buttons && has(SonyCode.FocusNearFar),
             "Focus near/far ${hex(SonyCode.FocusNearFar)} reported",
             "Focus near/far ${hex(SonyCode.FocusNearFar)} not reported")
-        decide(Capability.FOCUS_MAGNIFY, buttons && has(SonyCode.FocusMagnifier) && has(SonyCode.FocusMagnifierCancel),
-            "Focus magnifier controls ${hex(SonyCode.FocusMagnifier)}/${hex(SonyCode.FocusMagnifierCancel)} reported (libgphoto2-documented; not verified on hardware)",
-            "Focus magnifier controls ${hex(SonyCode.FocusMagnifier)}/${hex(SonyCode.FocusMagnifierCancel)} not reported")
-        decide(Capability.FOCUS_MAGNIFY_MOVE, Capability.FOCUS_MAGNIFY in caps &&
-            listOf(SonyCode.RemoteKeyUp, SonyCode.RemoteKeyDown, SonyCode.RemoteKeyLeft, SonyCode.RemoteKeyRight).all { has(it) },
-            "Remote arrow keys ${hex(SonyCode.RemoteKeyUp)}–${hex(SonyCode.RemoteKeyRight)} reported",
+        val keys = magnifierKeys(operations, codes)
+        val value = magnifierValue(operations, vendor, propertyTable)
+        decide(Capability.FOCUS_MAGNIFY, keys || value,
+            if (keys) "Focus magnifier controls ${hex(SonyCode.FocusMagnifier)}/${hex(SonyCode.FocusMagnifierCancel)} reported (libgphoto2-documented; not verified on hardware)"
+            else "Focus magnifier setting ${hex(SonyCode.FocusMagnifierSetting)} reported in protocol 3.00 (libgphoto2-documented; not verified on hardware)",
+            "Neither the focus magnifier controls ${hex(SonyCode.FocusMagnifier)}/${hex(SonyCode.FocusMagnifierCancel)} nor the setting ${hex(SonyCode.FocusMagnifierSetting)} reported")
+        val arrows = listOf(SonyCode.RemoteKeyUp, SonyCode.RemoteKeyDown, SonyCode.RemoteKeyLeft, SonyCode.RemoteKeyRight).all { has(it) }
+        decide(Capability.FOCUS_MAGNIFY_MOVE, if (keys) arrows else value,
+            if (keys) "Remote arrow keys ${hex(SonyCode.RemoteKeyUp)}–${hex(SonyCode.RemoteKeyRight)} reported"
+            else "Position is part of the focus magnifier setting ${hex(SonyCode.FocusMagnifierSetting)}",
             "Remote arrow keys not reported (or no focus magnifier)")
         decide(Capability.BATTERY_INFO, SonyCode.BatteryLevel in propertyTable,
             "Battery level ${hex(SonyCode.BatteryLevel)} in property table",
             "Battery level not in property table")
         return CapabilityReport(caps, why)
     }
+
+    /** The camera has magnifier keys. They come first where a camera should offer the value as well: a key does what the button on the body does. */
+    fun magnifierKeys(operations: Set<Int>, codes: Set<Int>): Boolean =
+        PtpOp.SonySetControlDeviceB in operations && SonyCode.FocusMagnifier in codes && SonyCode.FocusMagnifierCancel in codes
+
+    /** The magnifier is a value that can be set ([SonyMagnifier]). In 2.00 the same code is a status on some bodies, so only in 3.00. */
+    private fun magnifierValue(operations: Set<Int>, vendor: SonyVendorInfo, propertyTable: Set<Int>): Boolean =
+        PtpOp.SonySetControlDeviceA in operations && vendor.protocolVersion >= SonyAccess.LEVEL_3 && SonyCode.FocusMagnifierSetting in propertyTable
 }

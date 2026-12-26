@@ -360,7 +360,7 @@ class ConnectionManager(
             _state.value = LinkState.Connecting(ConnectionKind.USB_PTP_REMOTE, "Starting remote control", again)
             SonyPtpCamera(ptp, ConnectionKind.USB_PTP_REMOTE, transfers, scope, { settings.current.transfer.cameraSaveTarget.ptpValue },
                 pollIntervalMs = { if (AppVisibility.foreground) SonyPtpCamera.POLL_FOREGROUND_MS else SonyPtpCamera.POLL_BACKGROUND_MS },
-                wantedFiles = { wantedFiles(ConnectionKind.USB_PTP_REMOTE) })
+                wantedFiles = { wantedFiles(ConnectionKind.USB_PTP_REMOTE) }, newestProtocol = { settings.current.newestProtocol })
                 .also { cam -> runCatching { cam.start() }.onFailure { cam.close(); throw it } }
         } else {
             _state.value = LinkState.Connecting(ConnectionKind.USB_MTP, "Reading the memory card", again)
@@ -620,7 +620,7 @@ class ConnectionManager(
                     val ptp = PtpSession(transport)
                     SonyPtpCamera(ptp, ConnectionKind.WIFI_PTP_IP, transfers, scope, { settings.current.transfer.cameraSaveTarget.ptpValue },
                         pollIntervalMs = { if (AppVisibility.foreground) SonyPtpCamera.POLL_FOREGROUND_MS else SonyPtpCamera.POLL_BACKGROUND_MS },
-                        wantedFiles = { wantedFiles(ConnectionKind.WIFI_PTP_IP) })
+                        wantedFiles = { wantedFiles(ConnectionKind.WIFI_PTP_IP) }, newestProtocol = { settings.current.newestProtocol })
                         .also { c -> runCatching { c.start() }.onFailure { c.close(); throw it } }
                 }
             }

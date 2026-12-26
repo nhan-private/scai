@@ -125,6 +125,8 @@ class PtpReader(val data: ByteArray, var pos: Int = 0, val end: Int = data.size)
     fun u8(): Int { need(1); return data[pos++].toInt() and 0xFF }
     fun s8(): Int { need(1); return data[pos++].toInt() }
     fun u16(): Int { need(2); val v = (data[pos].toInt() and 0xFF) or ((data[pos + 1].toInt() and 0xFF) shl 8); pos += 2; return v }
+    /** The next u16 without moving on. */
+    fun peekU16(): Int { val at = pos; return u16().also { pos = at } }
     fun s16(): Int = u16().toShort().toInt()
     fun u32(): Long { need(4); val v = ByteBuffer.wrap(data, pos, 4).order(ByteOrder.LITTLE_ENDIAN).int.toLong() and 0xFFFFFFFFL; pos += 4; return v }
     fun s32(): Int { need(4); val v = ByteBuffer.wrap(data, pos, 4).order(ByteOrder.LITTLE_ENDIAN).int; pos += 4; return v }
@@ -336,6 +338,7 @@ data class PtpStorageInfo(
 data class PtpPropDesc(
     val code: Int,
     val dataType: Int,
+    /** The camera accepts a new value right now. Sony: decided by [SonyAccess] from [getSet] and [enabled]. */
     val writable: Boolean,
     /** Sony-specific: 0 = disabled, 1 = enabled, 2 = display only. Always 1 for standard PTP. */
     val enabled: Int,
@@ -345,15 +348,21 @@ data class PtpPropDesc(
     val rangeMin: PtpValue? = null,
     val rangeMax: PtpValue? = null,
     val rangeStep: PtpValue? = null,
-    /** Values the camera reports as supported. */
+    /** The enumeration as sent. Sony 3.00 sends two lists: this is the first, the values that can be set right now. */
     val enumValues: List<PtpValue> = emptyList(),
-    /** Sony protocol >= 3.00: values that can currently be set (subset of [enumValues]). */
-    val settableValues: List<PtpValue> = emptyList(),
+    /** Sony 3.00 only: the second list, every value this camera knows for the setting. */
+    val knownValues: List<PtpValue> = emptyList(),
+    /** The access byte as the camera sent it (diagnostics). */
+    val getSet: Int = if (writable) 1 else 0,
 ) {
     val isEnum: Boolean get() = formFlag == FORM_ENUM
     val isRange: Boolean get() = formFlag == FORM_RANGE
-    /** Values a user may pick right now. */
-    val choices: List<PtpValue> get() = settableValues.ifEmpty { enumValues }
+
+    /**
+     * The values to show. While the setting can be changed these are the ones the camera takes now; a locked setting has
+     * an empty first list, so its known values are shown for information.
+     */
+    val choices: List<PtpValue> get() = enumValues.ifEmpty { knownValues }
 
     companion object {
         const val FORM_NONE = 0
@@ -368,79 +377,104 @@ data class PtpPropDesc(
             val getSet = r.u8()
             val def = r.value(type)
             val cur = r.value(type)
-            return parseForm(r, code, type, getSet == 1, 1, def, cur, twoEnumLists = false)
+            return parseForm(r, PtpPropDesc(code, type, getSet == 1, 1, def, cur, FORM_NONE, getSet = getSet), secondList = false)
         }
 
-        /**
-         * Sony extended descriptor: code, type, getset(u8), isEnabled(u8), default, current, form.
-         * [twoEnumLists] is used for protocol version >= 3.00 where the enumeration form carries
-         * a "supported" list followed by a "settable" list.
-         */
-        fun parseSony(r: PtpReader, twoEnumLists: Boolean): PtpPropDesc {
+        /** Sony extended descriptor: code, type, getset (u8), isEnabled (u8), default, current, form. */
+        fun parseSony(r: PtpReader, level: Int): PtpPropDesc {
             val code = r.u16()
             val type = r.u16()
             val getSet = r.u8()
             val enabled = r.u8()
             val def = r.value(type)
             val cur = r.value(type)
-            return parseForm(r, code, type, getSet == 1, enabled, def, cur, twoEnumLists)
+            return parseForm(r, PtpPropDesc(code, type, SonyAccess.writable(code, getSet, enabled, level), enabled, def, cur, FORM_NONE, getSet = getSet), secondList = true)
         }
 
-        private fun parseForm(
-            r: PtpReader, code: Int, type: Int, writable: Boolean, enabled: Int,
-            def: PtpValue, cur: PtpValue, twoEnumLists: Boolean,
-        ): PtpPropDesc {
-            val form = r.u8()
-            return when (form) {
-                FORM_RANGE -> PtpPropDesc(code, type, writable, enabled, def, cur, form,
-                    rangeMin = r.value(type), rangeMax = r.value(type), rangeStep = r.value(type))
+        private fun parseForm(r: PtpReader, d: PtpPropDesc, secondList: Boolean): PtpPropDesc {
+            val type = d.dataType
+            return when (val form = r.u8()) {
+                FORM_RANGE -> d.copy(formFlag = form, rangeMin = r.value(type), rangeMax = r.value(type), rangeStep = r.value(type))
                 FORM_ENUM -> {
-                    val n = r.u16()
-                    val values = List(n) { r.value(type) }
-                    val settable = if (twoEnumLists && r.remaining >= 2) {
-                        val m = r.u16()
-                        List(m) { r.value(type) }
-                    } else emptyList()
-                    PtpPropDesc(code, type, writable, enabled, def, cur, form,
-                        enumValues = values, settableValues = settable)
+                    val values = List(r.u16()) { r.value(type) }
+                    // What follows is either the length of the second list or the code of the next property (0x5000 and up).
+                    val known = if (secondList && r.remaining >= 2 && r.peekU16() < SECOND_LIST_MAX) List(r.u16()) { r.value(type) } else emptyList()
+                    d.copy(formFlag = form, enumValues = values, knownValues = known)
                 }
-                else -> PtpPropDesc(code, type, writable, enabled, def, cur, FORM_NONE)
+                else -> d
             }
         }
+
+        /** libgphoto2 uses the same limit (ptp-pack.c, ptp_unpack_Sony_DPD). */
+        private const val SECOND_LIST_MAX = 0x200
     }
 }
+
+/**
+ * Whether a Sony setting can be changed now. The two protocol levels mark this differently; the rules follow libgphoto2
+ * (ptp-pack.c, ptp_unpack_Sony_DPD). In 2.00 the access byte is 0 for many settings that can be set, ISO among them, so
+ * there the enabled byte decides, and only for [SETTINGS]: a status value is "enabled" as well.
+ */
+object SonyAccess {
+    const val LEVEL_2 = 200
+    const val LEVEL_3 = 300
+
+    fun writable(code: Int, getSet: Int, enabled: Int, level: Int): Boolean = when {
+        level >= LEVEL_3 -> getSet == 1 && enabled == 1
+        getSet and CONTROL != 0 -> true
+        enabled == 1 -> getSet == 1 || code in SETTINGS
+        // Marked "display only" in 2.00, and still settable.
+        enabled == 2 -> code == FOCUS_MODE || code == METERING || code == FLASH_MODE
+        else -> false
+    }
+
+    /** A button or lock that is pressed with SetControlDeviceB. */
+    private const val CONTROL = 0x80
+    private const val FOCUS_MODE = 0x500A
+    private const val METERING = 0x500B
+    private const val FLASH_MODE = 0x500C
+
+    /** The codes that are settings, not states: those libgphoto2 changes on Sony cameras (config.c), and named ones of the same kind. */
+    private val SETTINGS = setOf(
+        0x5004, 0x5005, 0x5007, FOCUS_MODE, METERING, FLASH_MODE, 0x500E, 0x5010, 0x5013,
+        0xD0D9, 0xD0DB, 0xD0DF, 0xD156,
+        0xD200, 0xD201, 0xD203, 0xD20D, 0xD20F, 0xD210, 0xD211, 0xD219, 0xD21B, 0xD21C, 0xD21E, 0xD222, 0xD224, 0xD226, 0xD229,
+        0xD22C, 0xD231, 0xD23F, 0xD240, 0xD241, 0xD242, 0xD252, 0xD253, 0xD254, 0xD255, 0xD25A, 0xD268, 0xD269, 0xD26A,
+    )
+}
+
+/** What [SonyPropParser] made of one reply. [error] tells why entries are missing, when some are. */
+class SonyPropTable(val entries: Map<Int, PtpPropDesc>, val announced: Int, val error: String? = null)
 
 /**
  * Parses the response of Sony GetAllDevicePropData (0x9209).
  * Layout: u32 count, u32 reserved, then [count] Sony property descriptors.
  *
- * Sony changed the enumeration layout in protocol 3.00 (second "settable" list). The exact
- * protocol used is not always reported reliably, so this parser validates the result and
- * retries with the other layout if the stream desynchronises.
+ * Checked against the reply of a real α7S III in level 3.00 (libgphoto2, camlibs/ptp2/cameras/sony-a7sm3.txt): 320 entries,
+ * each enumeration with two lists, read to the last byte.
  */
 object SonyPropParser {
-    fun parseAll(data: ByteArray, preferTwoLists: Boolean): Map<Int, PtpPropDesc> {
-        val first = runCatching { parse(data, preferTwoLists) }.getOrNull()
-        if (first != null) return first
-        val second = runCatching { parse(data, !preferTwoLists) }.getOrNull()
-        return second ?: throw PtpException("Unable to parse Sony property data (${data.size} bytes)")
-    }
-
-    private fun plausibleCode(code: Int) = code in 0x5000..0x5FFF || code in 0xD000..0xDFFF
-
-    private fun parse(data: ByteArray, twoLists: Boolean): Map<Int, PtpPropDesc> {
+    /** An entry of a kind SCAI cannot read ends the table there; the entries before it stay usable. */
+    fun parse(data: ByteArray, level: Int): SonyPropTable {
         val r = PtpReader(data)
         val count = r.u32()
         r.u32()
         if (count > 4096) throw PtpException("Implausible property count $count")
         val out = LinkedHashMap<Int, PtpPropDesc>()
-        repeat(count.toInt()) {
-            val d = PtpPropDesc.parseSony(r, twoLists)
-            if (!plausibleCode(d.code)) throw PtpException("Desynchronised at property 0x%04X".format(d.code))
-            out[d.code] = d
+        for (i in 0 until count.toInt()) {
+            try {
+                val d = PtpPropDesc.parseSony(r, level)
+                if (!plausibleCode(d.code)) throw PtpException("Desynchronised at property 0x%04X".format(d.code))
+                out[d.code] = d
+            } catch (e: Exception) {
+                if (out.isEmpty()) throw PtpException("Unable to parse Sony property data (${data.size} bytes): ${e.message}")
+                return SonyPropTable(out, count.toInt(), "stopped after $i of $count entries: ${e.message}")
+            }
         }
-        return out
+        return SonyPropTable(out, count.toInt())
     }
+
+    private fun plausibleCode(code: Int) = code in 0x5000..0x5FFF || code in 0xD000..0xEFFF
 }
 
 /** Utility: finds a JPEG (SOI..EOI) inside a buffer, used for Sony live view objects. */

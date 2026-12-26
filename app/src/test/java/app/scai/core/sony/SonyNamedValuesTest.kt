@@ -28,9 +28,9 @@ class SonyNamedValuesTest {
         assertEquals("0x7", f(SonyCode.StillFileFormat, 7))
     }
 
-    @Test fun movieCodesStayRawBecauseNoTableIsDocumented() {
-        for (c in listOf(SonyCode.PictureProfile, SonyCode.FileFormatMovie, SonyCode.RecordingSettingMovie))
-            assertEquals("Code 0x3", f(c, 3))
+    @Test fun valuesWithoutAKnownNameStayCodes() {
+        for (c in listOf(SonyCode.PictureProfile, SonyCode.FileFormatMovie, SonyCode.RecordingSettingMovie, SonyCode.CreativeLook))
+            assertEquals("Code 0x30", f(c, 0x30))
         assertFalse(SonyCode.ShutterType in SonyCode.rawValueCodes)
     }
 }

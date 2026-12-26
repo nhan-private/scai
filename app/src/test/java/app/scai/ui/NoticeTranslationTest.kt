@@ -54,7 +54,12 @@ class NoticeTranslationTest {
         fun v(s: String) = I18n.value("vi", s)
         assertEquals("Ánh sáng ngày", v("Daylight"))
         assertEquals("Hẹn giờ 10 giây, 3 ảnh", v("Self-timer 10 s ×3"))
-        assertEquals("Bám nét AF: Rộng", v("Lock-on AF: Wide"))
+        assertEquals("Bám nét: Rộng", v("Tracking: Wide"))
+        assertEquals("Bám nét: Điểm XL", v("Tracking: Spot XL"))
+        assertEquals("Bám nét: đang tìm", v("Tracking: acquiring"))
+        assertEquals("Tùy chỉnh 6", v("Custom Look 6"))
+        assertEquals("Liên tục Hi-Live", v("Continuous Hi-Live"))
+        assertEquals("Bracket từng ảnh 1.0 EV, 2 ảnh (+)", v("Bracket S 1.0 EV ×2 (+)"))
         for (same in listOf("1/50", "F2.8", "5500K", "AF-C", "ISO AUTO", "PP8", "RAW", "+0.3")) assertEquals(same, v(same))
         assertEquals("Daylight", I18n.value("en", "Daylight"))
     }

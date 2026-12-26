@@ -53,6 +53,17 @@ class PtpSession(val transport: PtpTransport) {
         deviceInfo
     }
 
+    /** Ends the session and begins a new one on the same connection. */
+    suspend fun reopen() {
+        exclusive {
+            tx(PtpOp.CloseSession)
+            sessionOpen = false
+            transport.resetTransactions()
+            txOk(PtpOp.OpenSession, 1L)
+            sessionOpen = true
+        }
+    }
+
     fun refreshDeviceInfo(): PtpDeviceInfo {
         deviceInfo = PtpDeviceInfo.parse(txData(PtpOp.GetDeviceInfo))
         return deviceInfo

@@ -62,7 +62,7 @@ class TranslationCoverageTest {
 
     @Test fun everyCameraSettingAndValueHasVietnamese() {
         val codes = SonyCode::class.java.declaredFields.filter { it.type == Int::class.javaPrimitiveType }.map { it.isAccessible = true; it.getInt(null) }
-        assertTrue("setting codes found: ${codes.size}", codes.size > 60)
+        assertTrue("setting codes found: ${codes.size}", codes.size > 100)
         val hidden = codes.filter { it in SonyCode.buttons || it == SonyCode.ObjectInMemory || it == SonyCode.FocusFound || it == SonyCode.MovieRecordingState }
         report((codes - hidden.toSet()).map { SonyCode.name(it) })
         // Every value of the documented tables, asked for the way the camera sends it.
@@ -70,7 +70,7 @@ class TranslationCoverageTest {
         val values = (codes - hidden.toSet()).flatMap { c -> numbers.take(1200).map { SonyFormat.format(c, PtpValue.Num(it, 6)) } }.toSet()
         val printed = Regex("[^\\p{L}]*|0x[0-9A-F]+|P|P \\([AS]\\)|A|S|M|L|DRO\\+|MF|AF-[SCAD]|DMF|BULB|Bulb|HFR [PASM]|S&Q [PASM]|Interval REC [PASM]|ISO AUTO|ISO.*|AUTO|" +
             "(RAW|JPEG|HEIF)( [+&] (JPEG|HEIF))?( \\(.+\\))?|(JPEG|RAW) only|Light|Standard|Fine|Extra fine|X\\.Fine|DRO Lv\\d|Auto HDR|HDR .+ EV|Multi Frame NR.*|" +
-            "[\\d.,×x/+-]+ ?(K|EV|s|mm|%|M|min|fps)?|f/?[\\d.]+|F[\\d.]+|[ABGM]\\d.*|PP\\d+|LUT\\d+|Timelapse|MotionShot|[A-Z]{2}\\d?|Super 35.*")
+            "[\\d.,×x/+-]+ ?(K|EV|s|mm|%|M|min|fps)?|f/?[\\d.]+|F[\\d.]+|[ABGM]\\d.*|PP\\d+|LUT\\d+|Timelapse|MotionShot|[A-Z]{2}\\d?|Super 35.*|XAVC (S|HS|S-I) (HD|4K|8K)")
         report(values.filter { !printed.matches(it) })
     }
 

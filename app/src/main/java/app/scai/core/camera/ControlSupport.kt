@@ -50,7 +50,7 @@ enum class ControlFeature(
     MANUAL_FOCUS_DRIVE("Manual focus drive (near / far)", ControlModule.FOCUS, capability = Capability.MANUAL_FOCUS_DRIVE),
     AF_TRACKING("AF tracking sensitivity", ControlModule.FOCUS, listOf(PropId.AF_TRACKING)),
     FOCUS_MAGNIFIER("Focus magnifier", ControlModule.FOCUS, capability = Capability.FOCUS_MAGNIFY,
-        partialNote = "the camera's magnifier keys are pressed as libgphoto2 documents (0xD2CB/0xD2CC); SCAI does not read back the magnification or position"),
+        partialNote = "the camera's magnifier is used as libgphoto2 documents it (keys 0xD2CB/0xD2CC, or the setting 0xD254 in protocol 3.00)"),
 
     WHITE_BALANCE("White balance (Auto / presets)", ControlModule.WHITE_BALANCE, listOf(PropId.WHITE_BALANCE)),
     KELVIN("Colour temperature (Kelvin)", ControlModule.WHITE_BALANCE, listOf(PropId.COLOR_TEMP)),

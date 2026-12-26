@@ -142,7 +142,7 @@ class SonyPtpCameraSimulationTest {
     }
 
     @Test fun worksWithProtocol300PropertyLayout() {
-        SimulatedSonyCamera(twoEnumLists = true).use { sim ->
+        SimulatedSonyCamera().use { sim ->
             val cam = connect(sim, RecordingReceiver())
             assertEquals("400", cam.properties.value.first { it.id == PropId.ISO }.valueLabel)
             runBlocking { cam.close() }

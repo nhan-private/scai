@@ -51,7 +51,7 @@ class MultiGenerationPersonaSimTest {
 
     private fun frames(cam: SonyPtpCamera, n: Int) = runBlocking { withTimeout(10_000) { cam.liveView().take(n).toList() } }
 
-    @Test fun creatorsEraPersona_absoluteSettings_fullPath() = SimulatedSonyCamera(twoEnumLists = true, photoProps = true, videoProps = true,
+    @Test fun creatorsEraPersona_absoluteSettings_fullPath() = SimulatedSonyCamera(photoProps = true, videoProps = true,
         recordingStateProp = true, model = "ILME-FX30", firmware = "SIM-1.00", serial = "SIMFX30").use { sim ->
         sim.liveUniqueFrames = true; sim.liveNewFrameEveryMs = 33
         val rx = SonyPtpCameraSimulationTest.RecordingReceiver()
@@ -87,7 +87,7 @@ class MultiGenerationPersonaSimTest {
         runBlocking { again.close() }
     }
 
-    @Test fun pcRemoteEraPersona_stepOnlySettings() = SimulatedSonyCamera(twoEnumLists = false, model = "ILCE-7M3", firmware = "SIM-3.10").use { sim ->
+    @Test fun pcRemoteEraPersona_stepOnlySettings() = SimulatedSonyCamera(knowsNewest = false, model = "ILCE-7M3", firmware = "SIM-3.10").use { sim ->
         val idx = sim.props.indexOfFirst { it.code == SonyCode.Iso }
         sim.props[idx] = SimulatedSonyCamera.SimProp(SonyCode.Iso, PtpType.UINT32, 400, stepList = listOf(100L, 200L, 400L, 800L))
         sim.liveUniqueFrames = true; sim.liveNewFrameEveryMs = 33
@@ -106,7 +106,7 @@ class MultiGenerationPersonaSimTest {
         runBlocking { cam.close() }
     }
 
-    @Test fun unknownModel_isNotVerified_butSessionCapabilitiesStillApply() = SimulatedSonyCamera(twoEnumLists = true, photoProps = true,
+    @Test fun unknownModel_isNotVerified_butSessionCapabilitiesStillApply() = SimulatedSonyCamera(photoProps = true,
         model = "ILCE-9M4", firmware = "SIM-0.10").use { sim ->
         sim.liveUniqueFrames = true; sim.liveNewFrameEveryMs = 33
         val cam = connect(sim)
@@ -120,7 +120,7 @@ class MultiGenerationPersonaSimTest {
         runBlocking { cam.close() }
     }
 
-    @Test fun droppedLinkEndsLiveViewAndAFreshSessionRecovers() = SimulatedSonyCamera(twoEnumLists = true, model = "ILME-FX3", firmware = "SIM-4.00").use { sim ->
+    @Test fun droppedLinkEndsLiveViewAndAFreshSessionRecovers() = SimulatedSonyCamera(model = "ILME-FX3", firmware = "SIM-4.00").use { sim ->
         sim.liveUniqueFrames = true; sim.liveNewFrameEveryMs = 33
         val cam = connect(sim)
         assertEquals(2, frames(cam, 2).size)
