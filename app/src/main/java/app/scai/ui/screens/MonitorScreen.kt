@@ -109,6 +109,7 @@ import app.scai.core.camera.FocusFrameKind
 import app.scai.core.camera.FocusState
 import app.scai.core.camera.ValueTag
 import app.scai.core.connection.LinkState
+import app.scai.core.live.Box as FrameBox
 import app.scai.core.live.GuideGeometry
 import app.scai.core.live.Guides
 import app.scai.core.live.LiveViewGeometry
@@ -155,6 +156,7 @@ import app.scai.ui.theme.ScaiColors
 import app.scai.ui.theme.ScaiType
 import app.scai.ui.theme.Tone
 import kotlinx.coroutines.delay
+import kotlin.math.hypot
 import kotlin.math.roundToInt
 
 /** Room for the shutter column beside the picture in landscape. */
@@ -573,27 +575,36 @@ private fun UvcTexture(vm: AppViewModel, id: String, modifier: Modifier) {
 private fun Segment.draw(scope: DrawScope, color: Color, width: Float, effect: PathEffect? = null) =
     scope.drawLine(color, Offset(x1, y1), Offset(x2, y2), width, pathEffect = effect)
 
-/** What lies below a [line] on the picture: a dark edge, because a light line alone disappears in a bright sky. */
+/** Beside every light line on the picture runs a dark one, because the light one alone disappears in a bright sky. */
 private fun edge(line: Color) = Color.Black.copy(alpha = line.alpha * .8f)
-private val EdgeWidth = 1.5.dp
-private val EdgeThenLine = booleanArrayOf(true, false)
+private val EdgeWidth = .75.dp
+
+/** The dark lines on both sides of this one. They lie beside it, not below, so that a half-transparent line stays as bright as it is. */
+private fun Segment.edges(scope: DrawScope, line: Color, width: Float, effect: PathEffect? = null) {
+    val w = with(scope) { EdgeWidth.toPx() }
+    val across = (width + w) / 2 / hypot(x2 - x1, y2 - y1).coerceAtLeast(1f)
+    val d = Offset((y1 - y2) * across, (x2 - x1) * across)
+    for (side in intArrayOf(1, -1)) scope.drawLine(edge(line), Offset(x1, y1) + d * side.toFloat(), Offset(x2, y2) + d * side.toFloat(), w, pathEffect = effect)
+}
+
+private inline fun FrameBox.sides(each: (Segment) -> Unit) {
+    each(Segment(left, top, right, top)); each(Segment(right, top, right, bottom)); each(Segment(left, bottom, right, bottom)); each(Segment(left, top, left, bottom))
+}
 
 private fun DrawScope.drawGuides(g: Guides, line: Color, desqueezed: Color?, frame: Rect) {
+    val sw = 1.dp.toPx(); val mark = 1.5.dp.toPx()
     val mask = Color.Black.copy(alpha = 0.55f)
     g.masks.forEach { drawRect(mask, Offset(it.left, it.top), Size(it.width, it.height)) }
     val dash = PathEffect.dashPathEffect(floatArrayOf(10f, 8f))
     // First the edges of all lines, then the lines, so that no edge cuts through a line it crosses.
-    for (below in EdgeThenLine) {
-        val sw = 1.dp.toPx() + if (below) EdgeWidth.toPx() else 0f
-        val c = if (below) edge(line) else line
-        g.aspectEdges.forEach { it.draw(this, c, sw) }
-        g.lines.forEach { it.draw(this, c, sw) }
-        g.safeAreas.forEach { (b, a) ->
-            val white = Color.White.copy(alpha = a)
-            drawRect(if (below) edge(white) else white, Offset(b.left, b.top), Size(b.width, b.height), style = Stroke(sw, pathEffect = dash))
-        }
-        g.centerMark.forEach { it.draw(this, if (below) edge(Color.White) else Color.White, sw + .5.dp.toPx()) }
-    }
+    g.aspectEdges.forEach { it.edges(this, line, sw) }
+    g.lines.forEach { it.edges(this, line, sw) }
+    g.safeAreas.forEach { (b, a) -> b.sides { it.edges(this, Color.White.copy(alpha = a), sw, dash) } }
+    g.centerMark.forEach { it.edges(this, Color.White, mark) }
+    g.aspectEdges.forEach { it.draw(this, line, sw) }
+    g.lines.forEach { it.draw(this, line, sw) }
+    g.safeAreas.forEach { (b, a) -> b.sides { it.draw(this, Color.White.copy(alpha = a), sw, dash) } }
+    g.centerMark.forEach { it.draw(this, Color.White, mark) }
     if (desqueezed != null) drawRect(desqueezed, frame.topLeft, frame.size, style = Stroke(1.5.dp.toPx()))
 }
 
@@ -605,7 +616,8 @@ private fun DrawScope.drawFocusFrame(r: Rect, f: FocusFrame, inFocus: Color) {
         else -> Color.White.copy(alpha = 0.7f)
     }
     val sw = (if (f.main) 2f else 1f).dp.toPx()
-    drawRect(edge(c), r.topLeft, r.size, style = Stroke(sw + EdgeWidth.toPx()))
+    val w = EdgeWidth.toPx()
+    for (d in floatArrayOf(-(sw + w) / 2, (sw + w) / 2)) if (r.width > 2 * d && r.height > 2 * d) drawRect(edge(c), r.topLeft + Offset(d, d), Size(r.width - 2 * d, r.height - 2 * d), style = Stroke(w))
     drawRect(c, r.topLeft, r.size, style = Stroke(sw))
 }
 

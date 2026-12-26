@@ -70,13 +70,13 @@ object ScriptedCamera {
         Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888).apply { eraseColor(-1) }.compress(Bitmap.CompressFormat.JPEG, 90, out)
     }.toByteArray()
 
-    fun session(jpeg: ByteArray = sceneJpeg(), focus: List<FocusFrame> = emptyList()): TestCameraSession {
+    fun session(jpeg: ByteArray = sceneJpeg(), focus: () -> List<FocusFrame> = { emptyList() }): TestCameraSession {
         return TestCameraSession(
             setOf(Capability.LIVE_VIEW, Capability.STILL_CAPTURE, Capability.MOVIE_RECORD, Capability.PROPERTY_CONTROL,
                 Capability.TOUCH_AF, Capability.HALF_PRESS, Capability.CONTINUOUS_SHOOTING, Capability.BATTERY_INFO,
                 Capability.STORAGE_INFO, Capability.DIRECT_TRANSFER_ORIGINAL),
             props(),
-            liveFrames = { flow { while (true) { emit(LiveFrame(jpeg, 0, jpeg.size, System.nanoTime(), focus)); delay(66) } } },
+            liveFrames = { flow { while (true) { emit(LiveFrame(jpeg, 0, jpeg.size, System.nanoTime(), focus())); delay(66) } } },
         ).apply { status.value = CameraStatus(batteryPercent = 82, remainingShots = 1450, remainingRecordSeconds = 7260) }
     }
 }

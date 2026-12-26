@@ -62,7 +62,7 @@ class MonitorWithCameraTest {
             graph.settings.updateMonitor { change(it.copy(tools = 0, scopes = 0, grid = false, centerMark = false, overlaysVisible = true)) }
             settle(900); shot(name); return Picture("build/screenshots/$name.png")
         }
-        attach(ScriptedCamera.session(ScriptedCamera.whiteJpeg(), listOf(frame)))
+        attach(ScriptedCamera.session(ScriptedCamera.whiteJpeg()) { listOf(frame) })
 
         val zebra = look("white_picture_zebra") { it.copy(tools = 1, zebraLevel = 100, focusIndicators = false) }
         val striped = zebra.share(.3f, .9f, .1f, .9f) { it >= 3 }
@@ -72,6 +72,64 @@ class MonitorWithCameraTest {
         assertEquals("the two upright lines of the grid", 2, lines.lines(.24f, 1f, .42f..(.46f), 2.0))
         assertTrue("centre mark", lines.share(.49f, .51f, .47f, .53f) { it >= 3 } > .05)
         assertEquals("the two sides of the focus frame", 2, lines.lines(.02f, .28f, .45f..(.55f), 2.0))
+    }
+
+    /**
+     * Each tool and guide must change the picture on the screen where it should: switched on is not enough. The pictures are
+     * kept as `tool_*.png` to be looked at.
+     */
+    @Test fun everyToolShowsOnThePicture() {
+        val graph = (compose.activity.application as ScaiApplication).graph
+        val dir = java.io.File(compose.activity.filesDir, "luts").apply { mkdirs() }
+        java.io.File(dir, "warm.cube").writeText("TITLE \"Warm look\"\nLUT_3D_SIZE 2\n" +
+            (0..7).joinToString("\n") { i -> "${i and 1} ${((i shr 1) and 1) * .9} ${((i shr 2) and 1) * .6}" } + "\n")
+        kotlinx.coroutines.runBlocking { graph.luts.refresh() }
+        val frame = FocusFrame(.30f, .15f, .44f, .35f, FocusFrameKind.FACE, focused = true, main = true)
+        var focus = emptyList<FocusFrame>()
+        attach(ScriptedCamera.session(focus = { focus }))
+        fun look(name: String, change: (MonitorSettings) -> MonitorSettings): android.graphics.Bitmap {
+            graph.settings.updateMonitor { change(MonitorSettings(scopes = 0)) }
+            settle(700); shot("tool_$name"); return android.graphics.BitmapFactory.decodeFile("build/screenshots/tool_$name.png")
+        }
+        val plain = look("0_none") { it }
+        // Upright, the picture fills the width right below the info bar, 16:9; the middle of it is compared.
+        val w = plain.width; val h = w * 9 / 16; val top = 180
+        val tools = listOf<Triple<String, ClosedFloatingPointRange<Double>, (MonitorSettings) -> MonitorSettings>>(
+            Triple("peaking", .002..(.2), { it.copy(tools = 4) }),
+            Triple("zebra", .003..(.1), { it.copy(tools = 1, zebraLevel = 90) }),
+            Triple("zebra_shadows", .01..(.6), { it.copy(tools = 1, zebraLowLevel = 15) }),
+            Triple("false_colour", .3..1.0, { it.copy(tools = 2) }),
+            Triple("clipping", .01..(.9), { it.copy(clipWarning = true, highlightWarnLevel = 92, shadowWarnLevel = 12) }),
+            Triple("s_log3", .3..1.0, { it.copy(profile = app.scai.settings.InputProfile.SLog3) }),
+            Triple("hlg", .02..1.0, { it.copy(profile = app.scai.settings.InputProfile.Hlg) }),
+            Triple("lut", .2..1.0, { it.copy(lutFile = "warm.cube") }),
+            Triple("lut_before_after", .1..(.7), { it.copy(lutFile = "warm.cube", lutCompare = true) }),
+            Triple("sharpening", .001..(.3), { it.copy(sharpen = 1f) }),
+            Triple("grid", .003..(.1), { it.copy(grid = true) }),
+            Triple("diagonals", .003..(.1), { it.copy(diagonals = true) }),
+            Triple("centre", .0003..(.02), { it.copy(centerMark = true) }),
+            Triple("safe_areas", .002..(.1), { it.copy(safeAreas = true) }),
+            Triple("frame_2_39", .05..(.6), { it.copy(aspect = app.scai.settings.AspectGuide.Scope) }),
+            Triple("frame_9_16", .3..(.9), { it.copy(aspect = app.scai.settings.AspectGuide.Vertical) }),
+            Triple("anamorphic", .05..1.0, { it.copy(anamorphic = 1.33f) }),
+            Triple("mirror", .05..1.0, { it.copy(mirror = true) }),
+            Triple("turned", .1..1.0, { it.copy(extraRotation = 1) }),
+            Triple("fill", .1..1.0, { it.copy(previewLayout = app.scai.settings.PreviewLayout.Fill) }),
+            Triple("focus_frame", .001..(.05), { focus = listOf(frame); it }),
+        )
+        val wrong = tools.mapNotNull { (name, expected, change) ->
+            focus = emptyList()
+            val b = look(name, change)
+            var n = 0; var changed = 0
+            for (y in top until top + h step 2) for (x in 0 until w step 2) {
+                val p = plain.getPixel(x, y); val q = b.getPixel(x, y); n++
+                if (maxOf(kotlin.math.abs((p shr 16 and 255) - (q shr 16 and 255)), kotlin.math.abs((p shr 8 and 255) - (q shr 8 and 255)), kotlin.math.abs((p and 255) - (q and 255))) > 16) changed++
+            }
+            val share = changed.toDouble() / n
+            println("tool on the picture: %-18s changes %6.2f %% of it".format(name, share * 100))
+            if (share in expected) null else "$name: $share, expected $expected"
+        }
+        assertEquals("tools without the effect they should have", emptyList<String>(), wrong)
     }
 
     /** The live picture in a screenshot of the page: all white, edge to edge, 16:9, in the middle of the space for it. */
