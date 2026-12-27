@@ -1,6 +1,7 @@
 package app.scai.core.frames
 
 import android.graphics.Bitmap
+import android.graphics.Color
 import android.graphics.RectF
 import kotlin.math.max
 import kotlin.math.min
@@ -33,6 +34,12 @@ class FramePhoto(val key: String, val name: String, val small: Bitmap, val width
         return (y0..y1).flatMap { y -> (x0..x1).map { x -> light[y * GRID + x] } }
     }
     internal fun brightness(area: RectF): Float = lights(area).average().toFloat()
+    /** The colour of an area as a whole. */
+    internal fun colour(area: RectF): Int {
+        val r = RectF(area.left.coerceIn(0f, 1f), area.top.coerceIn(0f, 1f), area.right.coerceIn(0f, 1f), area.bottom.coerceIn(0f, 1f)); var red = 0; var green = 0; var blue = 0
+        for (i in 0 until 25) { val c = ground.getPixel(((r.left + r.width() * (i % 5 + .5f) / 5) * ground.width).toInt().coerceIn(0, ground.width - 1), ((r.top + r.height() * (i / 5 + .5f) / 5) * ground.height).toInt().coerceIn(0, ground.height - 1)); red += Color.red(c); green += Color.green(c); blue += Color.blue(c) }
+        return Color.rgb(red / 25, green / 25, blue / 25)
+    }
     /** How bright the darkest and the brightest third of an area are, seen about as finely as the letters that stand there: they have to be readable on both. */
     internal fun extremes(area: RectF): Pair<Float, Float> {
         val x0 = (area.left * small.width).toInt().coerceIn(0, small.width - 1); val w = (area.right * small.width).roundToInt().coerceIn(x0 + 1, small.width) - x0

@@ -39,7 +39,7 @@ class FrameExporter(private val context: Context, private val loader: PhotoLoade
         var k = min(1.0, sqrt(room / (sheet.w.toDouble() * full * sheet.h * full))).toFloat()
         var out: Bitmap? = null; var smaller = k < .999f
         repeat(3) {
-            if (out == null) try { out = draw(photo, style, sheet, full * k) } catch (_: OutOfMemoryError) { ScaiLog.w("Frames", "Too little memory at ${(k * 100).roundToInt()} %"); k *= .6f; smaller = true }
+            if (out == null) try { out = draw(photo, style, sheet, full * k, room) } catch (_: OutOfMemoryError) { ScaiLog.w("Frames", "Too little memory at ${(k * 100).roundToInt()} %"); k *= .6f; smaller = true }
         }
         val b = out ?: throw UserFacingException("This phone has too little memory for the photo. Close other apps, then try again.")
         val tmp = File.createTempFile("frame", ".jpg", context.cacheDir)
@@ -62,10 +62,11 @@ class FrameExporter(private val context: Context, private val loader: PhotoLoade
         } finally { out?.recycle(); tmp.delete() }
     }
 
-    private fun draw(photo: FramePhoto, style: FrameStyle, sheet: Comp, scale: Float): Bitmap {
-        val w = max(1, (sheet.w * scale).roundToInt()); val h = max(1, (sheet.h * scale).roundToInt())
-        val b = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
-        try { loader.full(photo, scale).use { p -> renderer.paint(Canvas(b), renderer.compose(photo, style, p), w, h) } } catch (e: Throwable) { b.recycle(); throw e }
+    /** The finished picture with [scale] pixels per unit. The photo lies on whole pixels: in full size every one of its pixels stays what it is. */
+    internal fun draw(photo: FramePhoto, style: FrameStyle, sheet: Comp, scale: Float, room: Long = 0): Bitmap {
+        val fit = Fit.of(sheet, scale); val b = Bitmap.createBitmap(fit.w, fit.h, Bitmap.Config.ARGB_8888)
+        // [room] is half of the free memory in pixels; of what the picture leaves of all of it, a strip gets a third.
+        try { loader.full(photo, scale, (2 * room - fit.w.toLong() * fit.h) / 3).use { p -> renderer.paint(Canvas(b), renderer.compose(photo, style, p), fit) } } catch (e: Throwable) { b.recycle(); throw e }
         return b
     }
 

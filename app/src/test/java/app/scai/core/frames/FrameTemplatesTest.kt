@@ -5,6 +5,7 @@ import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
+import android.graphics.RectF
 import android.graphics.Typeface
 import androidx.test.core.app.ApplicationProvider
 import org.junit.Assert.assertEquals
@@ -50,6 +51,48 @@ class FrameTemplatesTest {
         sheet("frames_bare", FrameTemplates.all.map { it.id to renderer.preview(bare, it.style(), 220, 220) }, 8, 220)
         // No detail is made up: no camera, no settings.
         assertNull(bare.info.cameraName); assertTrue(!bare.info.hasSettings)
+    }
+
+    /** One picture for every product: only whether something changes counts here, not what it looks like. */
+    private val stand = object : Pictures {
+        private val b = Bitmap.createBitmap(300, 200, Bitmap.Config.ARGB_8888).also { it.eraseColor(Color.DKGRAY) }
+        override fun of(gear: Gear) = b; override fun back(gear: Gear) = Back(b, RectF(.2f, .2f, .8f, .8f)); override fun own(name: String?): Bitmap? = b.takeIf { name != null }
+    }
+    private fun FrameRenderer.pixels(p: FramePhoto, s: FrameStyle) = preview(p, s, 300, 300).let { b -> IntArray(b.width * b.height).also { b.getPixels(it, 0, b.width, 0, 0, b.width, b.height) } }
+
+    /** Photos that came through a messenger name no camera. The editor says so in exactly those frames that then lack a name, a mark or a picture. */
+    @Test fun `a frame that lacks the camera says so`() {
+        val r = FrameRenderer(ctx, stand) { Locale("vi") }
+        for (bare in listOf(PhotoInfo(), PhotoInfo(focal = 35.0, aperture = 2.8, exposure = .008, iso = 400))) {
+            val fx30 = bare.copy(make = "SONY", model = "ILME-FX30")
+            val changes = FrameTemplates.all.filter { t -> val p = SamplePhoto.of(ctx, t); !r.pixels(p.with(bare), t.style()).contentEquals(r.pixels(p.with(fx30), t.style())) }.map { it.id }
+            assertEquals(changes, FrameTemplates.all.filter { r.nameless(SamplePhoto.of(ctx, it).with(bare), it.style()) }.map { it.id })
+            assertTrue(FrameTemplates.all.none { r.nameless(SamplePhoto.of(ctx, it).with(fx30), it.style()) })
+        }
+        // Nothing is missing any more when the person hides the name or chooses a mark.
+        assertTrue(r.nameless(SamplePhoto.of(ctx, FrameTemplates["white_mark"]).with(PhotoInfo()), FrameStyle("white_mark")))
+        assertTrue(!r.nameless(SamplePhoto.of(ctx, FrameTemplates["white_mark"]).with(PhotoInfo()), FrameStyle("white_mark", mark = Mark.SONY)))
+    }
+
+    /** A tool that changes nothing makes the editor look broken, and one that is missing hides what the frame can do. */
+    @Test fun `every tool that a frame offers changes it`() {
+        val r = FrameRenderer(ctx, stand) { Locale("vi") }
+        fun FrameTemplate.tried(c: Control): List<FrameStyle> = style().let { s ->
+            when (c) {
+                Control.MARK -> listOf(s.copy(mark = Mark.VILTROX)); Control.DEVICE -> listOf(s.copy(device = Device.NONE), s.copy(device = Device.BODY)); Control.FIELDS -> listOf(s.copy(hidden = Field.entries.toSet()))
+                Control.GROUND -> listOf(s.copy(ground = Ground.COLOR)); Control.SHADOW -> listOf(s.copy(shadow = 0f), s.copy(shadow = 1f)); Control.CORNER -> listOf(s.copy(corner = 0f), s.copy(corner = 1f)); Control.MARGIN -> listOf(s.copy(margin = 1f))
+                Control.TEXT_SIZE -> listOf(s.copy(textSize = 1f)); Control.AVATAR -> listOf(s.copy(avatar = "me")); Control.SPOT -> listOf(s.copy(spot = Spot.TOP_LEFT), s.copy(spot = Spot.BOTTOM_RIGHT))
+                Control.LETTERS -> listOf(s.copy(letters = Letters.WHITE), s.copy(letters = Letters.BLACK)); Control.GLASS -> listOf(s.copy(glass = 0f))
+            }
+        }
+        // Ground, corners, margins and shadow stay away from a photo that fills its frame; that is a matter of the design.
+        val designed = setOf(Control.GROUND, Control.CORNER, Control.MARGIN, Control.SHADOW)
+        val wrong = FrameTemplates.all.mapNotNull { t ->
+            val p = SamplePhoto.of(ctx, t); val before = r.pixels(p, t.style())
+            val works = Control.entries.filter { c -> t.tried(c).any { !r.pixels(p, it).contentEquals(before) } }.toSet()
+            listOfNotNull((t.uses - works).takeIf { it.isNotEmpty() }?.let { "changes nothing: $it" }, (works - t.uses - designed).takeIf { it.isNotEmpty() }?.let { "is not offered: $it" }).takeIf { it.isNotEmpty() }?.joinToString("; ", "${t.id} ")
+        }
+        assertEquals("", wrong.joinToString("\n"))
     }
 
     @Test fun `very wide, very high and square photos fit`() {

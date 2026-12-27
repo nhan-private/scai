@@ -49,9 +49,10 @@ data class FrameStyle(
     val hidden: Set<Field> = emptySet(),
     val ground: Ground? = null,
     val color: Int = 0xFFE9E2D6.toInt(),
-    /** 0..1; .5 is the designed value for the sizes and margins. */
-    val shadow: Float = .5f,
+    /** 0..1, from none to the strongest; see [Kit.shadow] and [Kit.corner]. */
+    val shadow: Float? = null,
     val corner: Float? = null,
+    /** 0..1; .5 is the designed value for the sizes and margins. */
     val margin: Float = .5f,
     val markSize: Float = .5f,
     val deviceSize: Float = .5f,
@@ -70,7 +71,7 @@ data class FrameStyle(
     fun toJson(): JSONObject = JSONObject().apply {
         put("template", template); put("mark", mark.name); device?.let { put("device", it.name) }
         put("hidden", JSONArray(hidden.map { it.name })); ground?.let { put("ground", it.name) }; put("color", color)
-        put("shadow", shadow.toDouble()); corner?.let { put("corner", it.toDouble()) }; put("margin", margin.toDouble())
+        shadow?.let { put("shadow", it.toDouble()) }; corner?.let { put("corner", it.toDouble()) }; put("margin", margin.toDouble())
         put("markSize", markSize.toDouble()); put("deviceSize", deviceSize.toDouble()); put("textSize", textSize.toDouble()); put("ratio", ratio.name)
         put("texts", JSONObject(texts.mapKeys { it.key.name }))
         ownMark?.let { put("ownMark", it) }; ownDevice?.let { put("ownDevice", it) }; avatar?.let { put("avatar", it) }
@@ -87,7 +88,7 @@ data class FrameStyle(
             val hidden = o.optJSONArray("hidden")?.let { a -> (0 until a.length()).mapNotNull { i -> Field.entries.firstOrNull { it.name == a.optString(i) } }.toSet() }.orEmpty()
             val texts = o.optJSONObject("texts")?.let { t -> Slot.entries.mapNotNull { s -> if (t.has(s.name)) s to t.optString(s.name) else null }.toMap() }.orEmpty()
             return FrameStyle(template, pick(Mark.entries, "mark") ?: Mark.AUTO, pick(Device.entries, "device"), hidden, pick(Ground.entries, "ground"), o.optInt("color", 0xFFE9E2D6.toInt()),
-                part("shadow", .5f), if (o.has("corner")) part("corner", .3f) else null, part("margin", .5f), part("markSize", .5f), part("deviceSize", .5f), part("textSize", .5f),
+                if (o.has("shadow")) part("shadow", .3f) else null, if (o.has("corner")) part("corner", .3f) else null, part("margin", .5f), part("markSize", .5f), part("deviceSize", .5f), part("textSize", .5f),
                 pick(Ratio.entries, "ratio") ?: Ratio.ORIGINAL, texts, text("ownMark"), text("ownDevice"), text("avatar"),
                 pick(Spot.entries, "spot"), pick(Letters.entries, "letters") ?: Letters.AUTO, part("glass", .5f))
         }

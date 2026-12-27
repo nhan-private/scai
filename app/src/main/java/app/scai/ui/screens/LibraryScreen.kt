@@ -54,6 +54,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -121,6 +122,7 @@ import app.scai.ui.components.GlassSegmented
 import app.scai.ui.components.GlassSheet
 import app.scai.ui.components.GlassTextField
 import app.scai.ui.components.LiquidProgress
+import app.scai.ui.components.LocalRowScroll
 import app.scai.ui.components.NameDialog
 import app.scai.ui.components.OptionPicker
 import app.scai.ui.components.PAGE_MARGIN
@@ -564,7 +566,7 @@ private fun KeyValueLine(k: String, v: String) = Row(Modifier.fillMaxWidth(), ho
 @Composable
 internal fun ChipRow(content: @Composable RowScope.() -> Unit) {
     val scroll = rememberScrollState()
-    Row(Modifier.fillMaxWidth().fadeEnds(scroll).horizontalScroll(scroll), horizontalArrangement = Arrangement.spacedBy(8.dp), content = content)
+    CompositionLocalProvider(LocalRowScroll provides scroll) { Row(Modifier.fillMaxWidth().fadeEnds(scroll).horizontalScroll(scroll), horizontalArrangement = Arrangement.spacedBy(8.dp), content = content) }
 }
 
 @Composable

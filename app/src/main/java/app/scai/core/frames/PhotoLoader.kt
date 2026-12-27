@@ -20,6 +20,7 @@ import app.scai.core.log.ScaiLog
 import app.scai.core.media.LocalMediaRepository
 import app.scai.core.media.RawPicture
 import java.io.Closeable
+import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.roundToInt
@@ -77,8 +78,11 @@ class PhotoLoader(context: Context) {
         if (f >= 1f && b.config == Bitmap.Config.ARGB_8888) b else Raster.scaled(b, max(1, (b.width * f).roundToInt()), max(1, (b.height * f).roundToInt()))
     }
 
-    /** The photo in full size, handed to a frame in strips so that it never lies in the memory as a whole beside the finished picture. */
-    internal fun full(photo: FramePhoto, scale: Float): FullPhoto {
+    /**
+     * The photo in full size, handed to a frame in strips so that it never lies in the memory as a whole beside the finished picture. A strip has
+     * [pixels] at most: a JPEG is read again from its beginning for each of them, so larger ones are faster.
+     */
+    internal fun full(photo: FramePhoto, scale: Float, pixels: Long = 0): FullPhoto {
         val uri = Uri.parse(photo.key)
         val turn = exif(uri).turn()
         val jpeg = if (raw(uri, photo.name)) RawPicture.largest(resolver, uri) else null
@@ -90,7 +94,7 @@ class PhotoLoader(context: Context) {
         val matrix = LocalMediaRepository.orientationMatrix(turn)
         if (regions != null) {
             val swapped = swaps(turn)
-            if (regions.width == (if (swapped) photo.height else photo.width) && regions.height == (if (swapped) photo.width else photo.height)) return Strips(regions, matrix, scale)
+            if (regions.width == (if (swapped) photo.height else photo.width) && regions.height == (if (swapped) photo.width else photo.height)) return Strips(regions, matrix, scale, pixels.coerceIn(STRIP, 4 * STRIP).toInt())
             regions.recycle()
         }
         val b = runCatching {
@@ -105,11 +109,15 @@ class PhotoLoader(context: Context) {
     internal interface FullPhoto : PhotoPainter, Closeable
 
     private class Whole(private val b: Bitmap) : FullPhoto {
-        override fun draw(c: Canvas, to: RectF, crop: RectF) = c.drawBitmap(b, Rect((crop.left * b.width).roundToInt(), (crop.top * b.height).roundToInt(), (crop.right * b.width).roundToInt(), (crop.bottom * b.height).roundToInt()), to, PAINT)
+        override fun draw(c: Canvas, to: RectF, crop: RectF) {
+            val part = RectF((crop.left * b.width).roundToInt().toFloat(), (crop.top * b.height).roundToInt().toFloat(), (crop.right * b.width).roundToInt().toFloat(), (crop.bottom * b.height).roundToInt().toFloat())
+            c.save(); c.clipRect(to); c.concat(Matrix().apply { setRectToRect(part, to, Matrix.ScaleToFit.FILL) }); c.onWholePixels(max(b.width, b.height))
+            c.drawBitmap(b, 0f, 0f, PAINT); c.restore()
+        }
         override fun close() {}
     }
 
-    private class Strips(private val d: BitmapRegionDecoder, private val turn: Matrix?, private val scale: Float) : FullPhoto {
+    private class Strips(private val d: BitmapRegionDecoder, private val turn: Matrix?, private val scale: Float, private val pixels: Int) : FullPhoto {
         override fun draw(c: Canvas, to: RectF, crop: RectF) {
             val w = d.width; val h = d.height
             // From the file's own pixels to the upright photo, 0..1 in both directions, and from there to its place in the frame.
@@ -120,8 +128,8 @@ class PhotoLoader(context: Context) {
             // On the small screen of a drawn camera the photo needs only a part of its pixels.
             val drawn = max(to.width(), to.height()) * c.density1() / max(crop.width(), crop.height()) / max(w, h)
             var sample = 1; while (drawn * sample * 2 <= 1.02f) sample *= 2
-            c.save(); c.clipRect(to); c.concat(m)
-            val step = max(256, STRIP / w * sample) / 16 * 16
+            c.save(); c.clipRect(to); c.concat(m); c.onWholePixels(max(w, h))
+            val step = max(256L, pixels.toLong() * sample / w * sample).toInt() / 16 * 16
             var y = 0
             while (y < h) {
                 // One line more on each side, so that the smoothing meets the same pixels on both sides of a joint.
@@ -140,8 +148,19 @@ class PhotoLoader(context: Context) {
     }
 
     companion object {
+        /**
+         * Where one pixel of the photo is one of the picture, also after a quarter turn, the last trace of rounding goes: the photo is copied
+         * then, not drawn anew. That is faster, and every pixel stays what it is. [long] is the longer side of the photo.
+         */
+        private fun Canvas.onWholePixels(long: Int) {
+            @Suppress("DEPRECATION") val now = matrix; val v = FloatArray(9).also(now::getValues)
+            val whole = FloatArray(9) { v[it].roundToInt().toFloat() }; val moves = setOf(Matrix.MTRANS_X, Matrix.MTRANS_Y)
+            val turnedOnly = whole.withIndex().all { (i, n) -> i in moves || abs(n) <= 1f } && abs(whole[Matrix.MSCALE_X]) + abs(whole[Matrix.MSKEW_X]) == 1f
+            if (turnedOnly && v.withIndex().all { (i, n) -> abs(n - whole[i]) < if (i in moves) .05f else .05f / long }) setMatrix(Matrix().apply { setValues(whole) })
+        }
+
         const val UNREADABLE = "SCAI cannot open this photo. The file may be damaged or in a format that this phone does not know."
-        private const val STRIP = 6_000_000
+        private const val STRIP = 6_000_000L
         private val PAINT = Paint(Paint.FILTER_BITMAP_FLAG or Paint.DITHER_FLAG)
         private val RAW_TYPES = setOf("image/x-sony-arw", "image/x-adobe-dng")
         fun isRaw(name: String) = name.substringAfterLast('.', "").lowercase() in setOf("arw", "sr2", "srf", "dng")

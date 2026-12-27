@@ -79,8 +79,11 @@ internal class Kit(val photo: FramePhoto, val info: PhotoInfo, val style: FrameS
     val textScale = factor(style.textSize, .65f, 1.5f)
     /** A margin of [v] units as designed. */
     fun margin(v: Float) = v * factor(style.margin, 0f, 2.4f)
-    /** Corners of the photo: [designed] units unless the person chose. */
-    fun corner(designed: Float) = style.corner?.let { it * 130f } ?: designed
+    /** The height of a bar of [v] units as designed: its margin is the room above and below the text. */
+    fun room(v: Float) = v * factor(style.margin, .72f, 1.55f)
+    /** The corners of the photo in units and the strength of its shadow: as designed unless the person chose. */
+    val corner: Float = style.corner?.let { it * ROUND } ?: template.corner
+    val shadow: Float = style.shadow?.let { it * STRONG } ?: template.shadow
 
     // ---- colours
     val ground: Ground = style.ground ?: template.ground
@@ -275,24 +278,32 @@ internal class Kit(val photo: FramePhoto, val info: PhotoInfo, val style: FrameS
 
     // ---- the photo
     /** The photo, [w] units wide. [crop] is the part that is shown, in parts of the photo. */
-    fun photo(w: Float = pw, h: Float = ph, corner: Float = corner(0f), shadow: Float = 0f, crop: RectF = RectF(0f, 0f, 1f, 1f)): Block {
+    fun photo(w: Float = pw, h: Float = ph, corner: Float = this.corner, shadow: Float = this.shadow, crop: RectF = RectF(0f, 0f, 1f, 1f)): Block {
         val raw = Shape(w, h) { x, y ->
             val r = RectF(x, y, x + w, y + h)
             if (corner > .5f) { save(); clipPath(Path().apply { addRoundRect(r, corner, corner, Path.Direction.CW) }); painter.draw(this, r, crop); restore() } else painter.draw(this, r, crop)
             // A white sky must not run out into a white border.
             if (pale) { val i = .6f; drawRoundRect(RectF(r.left + i, r.top + i, r.right - i, r.bottom - i), corner, corner, paint(0x1F000000) { style = Paint.Style.STROKE; strokeWidth = 1.2f }) }
         }
-        val strength = shadow * factor(style.shadow, 0f, 1.7f)
-        if (strength <= .01f) return raw
+        if (shadow <= .01f) return raw
         // Two shadows: a wide one that lifts the photo and a narrow one that keeps its edge clear.
         val form = Shape(w, h) { x, y -> drawRoundRect(RectF(x, y, x + w, y + h), corner, corner, paint(Color.BLACK)) }
-        val far = Shadowed(form, 52f, 24f, (strength * .8f).coerceAtMost(.85f), only = true); val near = Shadowed(form, 13f, 5f, (strength * .4f).coerceAtMost(.5f), only = true)
-        return Shape(w, h) { x, y -> far.draw(this, x, y); near.draw(this, x, y); raw.draw(this, x, y) }
+        val far = Shadowed(form, 52f, 24f, (shadow * .8f).coerceAtMost(.85f), only = true); val near = Shadowed(form, 13f, 5f, (shadow * .4f).coerceAtMost(.5f), only = true)
+        // Only where they show: under the photo of a large file they would be most of the work.
+        val hidden = corner * .3f + 1.5f
+        return Shape(w, h) { x, y ->
+            save(); clipOutRect(x + hidden, y + hidden, x + w - hidden, y + h - hidden); far.draw(this, x, y); near.draw(this, x, y); restore()
+            raw.draw(this, x, y)
+        }
     }
     private val pale: Boolean by lazy { !darkGround && Shade.luminance(base) > .8f && listOf(RectF(0f, 0f, 1f, .04f), RectF(0f, .96f, 1f, 1f), RectF(0f, 0f, .04f, 1f), RectF(.96f, 0f, 1f, 1f)).any { photo.brightness(it) > .72f } }
 
-    /** A crop with the shape [ratio] out of the middle. */
-    fun middle(ratio: Float): RectF { val a = pw / ph; return if (a > ratio) RectF(.5f - ratio / a / 2, 0f, .5f + ratio / a / 2, 1f) else RectF(0f, .5f - a / ratio / 2, 1f, .5f + a / ratio / 2) }
+    /** A crop with the shape [ratio] out of the middle, on whole pixels of the photo. */
+    fun middle(ratio: Float): RectF {
+        val a = pw / ph
+        fun edge(part: Float, pixels: Int) = ((1 - part) / 2 * pixels).roundToInt() / pixels.toFloat()
+        return if (a > ratio) edge(ratio / a, photo.width).let { RectF(it, 0f, 1 - it, 1f) } else edge(a / ratio, photo.height).let { RectF(0f, it, 1f, 1 - it) }
+    }
 
     /** Glass that is dark behind white letters or light behind dark ones, how strongly it is tinted, and how sharply the photo shows through it (0 = soft, 1 = nearly sharp). */
     class Pane(val dark: Boolean, val tint: Float, val clear: Float = 0f) {
@@ -359,23 +370,32 @@ internal class Kit(val photo: FramePhoto, val info: PhotoInfo, val style: FrameS
     /** How bright the photo is behind an area, 0..1. */
     fun brightness(area: RectF): Float = photo.brightness(area)
 
+    /** A shade behind letters: its colour and how much of it covers the photo. */
+    class Dusk(val color: Int, val strength: Float)
+
     /**
-     * Letters on the photo that stay readable everywhere: their colour, and how dark a shade has to be behind them so that white stands out at
+     * Letters on the photo that stay readable everywhere: their colour, and the shade that has to be behind them so that white stands out at
      * least 4:1 even from the brightest part. A video gets white letters and always a little shade, because its picture changes.
      */
-    fun lettersOn(area: RectF): Pair<Int, Float> {
+    fun lettersOn(area: RectF): Pair<Int, Dusk> {
         val (dark, bright) = photo.extremes(area)
         val ink = when (style.letters) { Letters.WHITE -> Color.WHITE; Letters.BLACK -> INK; Letters.AUTO -> if (!moves && dark > .4f) INK else Color.WHITE }
-        if (ink != Color.WHITE) return ink to 0f
-        return ink to darkFor(bright)
+        return ink to if (ink == Color.WHITE) dusk(area, bright) else Dusk(Color.BLACK, 0f)
     }
-    /** How dark the shade behind white letters in this area has to be. */
-    fun darkFor(area: RectF): Float = darkFor(photo.extremes(area).second)
-    private fun darkFor(bright: Float) = needed(bright).coerceIn(if (moves) .22f else 0f, .52f)
+    /** The shade behind white letters in this area. */
+    fun dusk(area: RectF, bright: Float = photo.extremes(area).second): Dusk {
+        // A dark tone of the photo's own colour: a blue sky gets deeper, not grey. Of a video only one picture is known, so it stays closer to black.
+        val c = Shade.lab(photo.colour(area)); val tone = Shade.tone(.2f, min(.085f, hypot(c[1], c[2]) * if (moves) .5f else 1.2f), atan2(c[2], c[1]))
+        fun seen(luminance: Float) = luminance.pow(1 / 2.2f)
+        val s = if (bright <= READABLE) 0f else (seen(bright) - seen(READABLE)) / (seen(bright) - seen(Shade.luminance(tone)))
+        return Dusk(tone, s.coerceIn(if (moves) .24f else 0f, .62f))
+    }
     /** How dark a shade has to be so that white letters stand out 4:1 from a ground of this brightness. */
     private fun needed(bright: Float, readable: Float = READABLE) = if (bright <= readable) 0f else 1 - (readable / bright).pow(1 / 2.2f)
 
     companion object {
+        /** Units of the roundest corner and the strength of the strongest shadow that can be chosen. */
+        const val ROUND = 130f; const val STRONG = 1.4f
         const val INK = 0xFF1D1D1F.toInt()
         /** The brightest ground from which white stands out 4:1. */
         private const val READABLE = .2125f

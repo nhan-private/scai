@@ -48,6 +48,7 @@ import java.net.URL
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import kotlin.math.abs
+import kotlin.math.roundToInt
 
 /** From a photo to a framed file, the pictures of cameras and lenses, and what SCAI remembers about frames. */
 @RunWith(RobolectricTestRunner::class)
@@ -120,6 +121,30 @@ class FrameFilesTest {
         val c = controller(); val p = c.loader.open(Uri.fromFile(photo("DSC2.JPG")))
         val s = FrameExporter(ctx, c.loader, c.renderer, writer) { settings.current.transfer }.save(p, FrameTemplates["bar_two_lines"].style(), room = 400_000)
         assertTrue(s.smaller); assertTrue("${s.width} × ${s.height}", s.width * s.height in 300_000..410_000)
+    }
+
+    /** A photo must not become softer because a frame lies around it. Noise shows the smallest shift; it is dark, so that no letters on it need a shade. */
+    @Test fun inFullSizeEveryPixelStaysWhatItIs() {
+        val random = java.util.Random(5); val noise = IntArray(1203 * 801) { Color.rgb(random.nextInt(100), random.nextInt(100), random.nextInt(100)) }; val c = controller()
+        val picture = Bitmap.createBitmap(noise, 1203, 801, Bitmap.Config.ARGB_8888); val lying = File(dir, "lying.png").apply { outputStream().use { picture.compress(Bitmap.CompressFormat.PNG, 100, it) } }
+        assertEquals("", softened(c, c.loader.open(Uri.fromFile(lying))) { x, y -> noise[y * 1203 + x] })
+        // Stored lying down, to be shown a quarter turn clockwise.
+        val turned = File(dir, "upright.jpg").apply { writeBytes(jpeg(picture, 100)) }; val stored = BitmapFactory.decodeFile(turned.path); ExifInterface(turned).run { setAttribute(ExifInterface.TAG_ORIENTATION, "${ExifInterface.ORIENTATION_ROTATE_90}"); saveAttributes() }
+        val upright = c.loader.open(Uri.fromFile(turned)); assertEquals(801 to 1203, upright.width to upright.height)
+        assertEquals("", softened(c, upright) { x, y -> stored.getPixel(y, 800 - x) })
+    }
+    /** The frames in which pixels in the middle of the photo are not those of the [original]. */
+    private fun softened(c: FramesController, p: FramePhoto, original: (Int, Int) -> Int): String {
+        val w = p.width; val h = p.height; val x = FrameExporter(ctx, c.loader, c.renderer, writer) { settings.current.transfer }; val full = Kit.unit(w, h)
+        return FrameTemplates.all.mapNotNull { t ->
+            val sheet = c.renderer.compose(p, t.style()); val fit = Fit.of(sheet, full); val b = x.draw(p, t.style(), sheet, full); val at = sheet.photo ?: return@mapNotNull "${t.id}: the photo has no place"
+            val left = (at.left * full + fit.dx).roundToInt(); val top = (at.top * full + fit.dy).roundToInt()
+            // The part that a frame leaves of the photo, and how much it cuts off on the left and above.
+            val cw = (at.width() * full).roundToInt(); val ch = (at.height() * full).roundToInt(); val cx = (w - cw) / 2; val cy = (h - ch) / 2
+            // The middle of that part, away from letters, glass and round corners.
+            val other = (0 until 200).count { n -> val px = cw * 3 / 10 + cw * n / 801; val py = ch * 3 / 10 + ch * n / 801; b.getPixel(left + px, top + py) != original(cx + px, cy + py) }
+            b.recycle(); if (other == 0) null else "${t.id}: $other of 200 pixels changed"
+        }.joinToString("\n")
     }
 
     @Test fun everyFrameCanBeSaved() {

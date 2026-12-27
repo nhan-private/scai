@@ -44,7 +44,7 @@ object SamplePhoto {
     private val PLAN: Map<String, Pair<String, Kit>> = mapOf(
         "gear_pair" to ("lake" to A1M2), "gear_lens" to ("gull" to A7RM5), "gear_master" to ("canyon" to A7M5), "gear_zeiss" to ("ridge" to A7M3), "gear_cinema" to ("bridge" to VENICE2), "gear_alpha" to ("moon" to A7M4T),
         "shot_classic" to ("fisher" to FX30), "shot_mark" to ("sea" to A7M4), "shot_bar" to ("pool" to FX30), "shot_line" to ("dunes" to FX3), "shot_details" to ("canyon" to A1M2), "shot_camera" to ("pier" to FX3), "shot_name" to ("grass" to A7CM2),
-        "shot_time" to ("bridge" to FX30), "shot_cinema" to ("ridge" to VENICE2), "shot_format" to ("gull" to FX6), "shot_glass" to ("forest" to A7M4),
+        "shot_time" to ("bridge" to FX30), "shot_cinema" to ("boats" to VENICE2), "shot_format" to ("gull" to FX6), "shot_glass" to ("forest" to A7M4),
         "white_settings" to ("sea" to A7M4), "white_plain" to ("rose" to A1M2), "white_mark" to ("fruit" to A7CM2), "white_line" to ("hikers" to A7SM3),
         "blur_date" to ("grass" to A7M4), "blur_details" to ("pool" to A7M5), "blur_plain" to ("forest" to A7M4),
         "device_viewfinder" to ("boats" to A7M5), "device_below" to ("canyon" to FX30), "device_stand" to ("sea" to A7CM2), "device_right" to ("dunes" to A7RM5), "device_left" to ("rose" to A7M4), "device_both_sides" to ("rock" to A1M2),

@@ -30,6 +30,7 @@ import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.derivedStateOf
@@ -82,8 +83,10 @@ import app.scai.ui.components.GlassButton
 import app.scai.ui.components.GlassChip
 import app.scai.ui.components.GlassDialog
 import app.scai.ui.components.GlassIconButton
+import app.scai.ui.components.LocalRowScroll
 import app.scai.ui.components.Spinner
 import app.scai.ui.components.fadeEnds
+import app.scai.ui.components.keptInView
 import app.scai.ui.icons.GlassIcon
 import app.scai.ui.icons.Glyph
 import app.scai.ui.icons.ScaiIcon
@@ -263,15 +266,15 @@ private fun GearTile(vm: AppViewModel, g: Gear, on: Boolean, wanted: Boolean, lo
 private fun GearGroups(all: List<Gear>, seen: Gear?, state: LazyListState) {
     val groups = remember(all) { all.map { it.group }.distinct() }
     val scope = rememberCoroutineScope(); val scroll = rememberScrollState()
-    Row(Modifier.fillMaxWidth().fadeEnds(scroll).horizontalScroll(scroll).padding(horizontal = EDGE - 9.dp)) {
+    CompositionLocalProvider(LocalRowScroll provides scroll) { Row(Modifier.fillMaxWidth().fadeEnds(scroll).horizontalScroll(scroll).padding(horizontal = EDGE - 9.dp)) {
         groups.forEach { g ->
             val on = g == seen?.group
             Text(
                 t(g.label), style = ScaiType.caption, fontWeight = if (on) FontWeight.SemiBold else FontWeight.Medium, color = if (on) Color.White else ScaiColors.TextTertiary, maxLines = 1,
-                modifier = Modifier.clip(RoundedCornerShape(10.dp)).selectable(on, role = Role.Tab) { scope.launch { state.scrollToItem(all.indexOfFirst { it.group == g }) } }.padding(horizontal = 9.dp, vertical = 5.dp),
+                modifier = Modifier.keptInView(on).clip(RoundedCornerShape(10.dp)).selectable(on, role = Role.Tab) { scope.launch { state.scrollToItem(all.indexOfFirst { it.group == g }) } }.padding(horizontal = 9.dp, vertical = 5.dp),
             )
         }
-    }
+    } }
 }
 
 /** The colours that the maker shows a camera or a lens in, and the person's own pictures in its place. */

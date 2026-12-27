@@ -18,7 +18,7 @@ What is special about videos (formats, the two ways of saving, quality) stands i
 | Logo | SONY, α, G Master, G, ZEISS, Cinema Line, CineAlta, none, or a picture of one's own; camera, lens, both or none. The rows of cameras and lenses are grouped (Alpha · FX, FS · CineAlta · ZV · RX · others; G Master · G · ZEISS · E, FE · SIGMA · TAMRON · VILTROX · ZEISS cine · ARRI · A-mount) and open at the camera or lens of the photo |
 | Settings shown | Read from the file (EXIF); every one can be hidden or corrected by hand, per photo. **All words of a frame can be changed there too**: place, title (“Tốt nghiệp”, “Màu của nắng”, film subtitles), photographer. An empty word is not shown |
 | Styles | The whole set-up under a name; fits every photo |
-| Saving | This photo or all of them; full size as far as the phone's memory allows, otherwise smaller **with a note**; JPEG quality 95 |
+| Saving | This photo or all of them; full size as far as the phone's memory allows, otherwise smaller **with a note**; JPEG quality 95. In full size the photo is copied into the frame pixel by pixel, not resampled, also when it was held upright |
 | Entry points | Library → Frames; the selection bar of the library; the photo viewer |
 
 The photo itself is only read. The new file is called `<name>_SCAI.jpg`, goes to the place set for transferred files, passes the same
@@ -62,6 +62,23 @@ Sony and ZEISS ones.
 | Film subtitles | 2 | Film subtitles, Wide screen |
 | With your name | 5 | Name card, Name above, Simple name, Name in the photo, Blurred with name |
 | Graduation | 2 | Graduation, handwritten, Graduation year |
+
+### Tools
+
+A frame offers only the tools that change it; `FrameTemplatesTest` tries every one of them on every frame.
+
+- **Letters on the photo** can be white, black or chosen by SCAI: in the tab *Position*, *Glass* or *Settings shown*, and for a frame that writes
+  only a logo in *Logo → Size*.
+- **Margins** changes the border and, for the frames with a bar, its height.
+- **Drop shadow and corners** begin at the value of the design; *As designed* leads back to it.
+- In rows that can be pushed sideways the chosen item always moves into view.
+
+### Letters on a photo
+
+White letters need a darker ground on bright photos. The shade behind them has no shape of its own: it comes from the side of the photo that the
+letters are nearest to, runs along the whole of it and fades out over at least two fifths of the photo. Its colour is a dark tone of
+the photo itself there, so a blue sky gets deeper instead of grey. It is as strong as a contrast of 4 : 1 against the brightest third of the ground asks for, and
+missing where the photo is dark enough.
 
 ### Glass
 
@@ -109,8 +126,8 @@ is; one adds a light bar below. What the makers show and say about theirs:
 DJI's page, the guide and the version histories were read in full; the other sources only as search results, store pages and store pictures.
 DJI's logo, typeface and pictures are not used, and the other nine layouts are SCAI's own.
 
-- The letters are white with a soft shade behind them, strong enough for a contrast of 4 : 1 against the brightest third of the ground
-  below; on a photo that is bright everywhere they become black. In a video the ground moves, so the letters stay white.
+- The letters are white, [with a shade from the edge of the picture](#letters-on-a-photo) where they need one; on a photo that is bright
+  everywhere they become black. In a video the ground moves, so the letters stay white and always have a little shade.
 - “Shot on” stands there only when a camera is known. For a file without a camera name (a photo from a messenger, many videos) the editor says so in every frame that shows a camera and offers the one that SCAI saw last.
 - The sizes follow the shorter side of the picture, so an upright video for a phone gets a mark that can be read.
 

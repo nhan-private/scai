@@ -138,6 +138,8 @@ class FramesUiTest {
         tap("Device"); settle(1500); shot("editor_device_en"); assertTrue("the camera of the photo", shown("FX30")); button("FX3"); assertEquals("ILME-FX3", frames.draft.value!!.photo.info!!.model)
         settle(900); shot("editor_other_body_en"); button("As in the photo"); assertNull(frames.draft.value!!.photo.info)
         tap("Lens"); settle(1500); shot("editor_lens_en"); tap("Picture"); settle(); shot("editor_picture_en"); tap("No picture"); assertEquals("NONE", frames.draft.value!!.style.device!!.name); settle(500); shot("editor_no_picture_en"); tap("Both"); assertEquals("BOTH", frames.draft.value!!.style.device!!.name)
+        // A camera below the photo needs no logo beside it; a camera beside the settings has one.
+        assertFalse(shown("Logo")); compose.runOnIdle { frames.switchTo("gear_lens") }; settle(900)
         tap("Logo"); settle(900); shot("editor_logo_en"); button("ZEISS"); assertEquals("ZEISS", frames.draft.value!!.style.mark.name); tap("Size"); shot("editor_size_en"); tap("Mine"); shot("editor_mine_en")
         tap("Background"); settle(600); shot("editor_background_en"); tap("Margins"); shot("editor_margins_en"); tap("4:5"); assertEquals("PORTRAIT", frames.draft.value!!.style.ratio.name); settle(700); shot("editor_ratio_en")
         tap("Drop shadow"); shot("editor_shadow_en")
@@ -238,6 +240,20 @@ class FramesUiTest {
         compose.runOnUiThread { frames.switchTo("shot_classic") }; settle(700); assertEquals(Letters.AUTO, frames.draft.value!!.style.letters); assertFalse(shown("Light glass"))
         compose.runOnUiThread { frames.switchTo("glass_bar") }; settle(700); tap("Glass"); tap("As designed"); assertEquals(.5f, frames.draft.value!!.style.glass, .001f)
         compose.runOnUiThread { frames.switchTo("shot_glass") }; settle(700); tap("Glass"); pull(80f); assertEquals(.8f, frames.draft.value!!.style.glass, .01f); shot("glass_label_vi"); tap("Position"); assertFalse("the colour is chosen with the glass", shown("White letters"))
+    }
+
+    /** Only pages that hold something; the colour of the letters stands where the text or the mark of the frame is changed; what is chosen stays on the screen. */
+    @Test fun pagesThatFitTheFrame() {
+        fun use(id: String) { compose.runOnUiThread { frames.switchTo(id) }; settle(700) }
+        fun letters() = frames.draft.value!!.style.letters
+        // The last names of a row were cut off at the edge of the phone.
+        fun whole(text: String) { val r = compose.onAllNodes(hasText(s(text))).onLast().fetchSemanticsNode().boundsInRoot; assertTrue("$text $r", r.left >= 0 && r.right <= compose.activity.resources.displayMetrics.widthPixels && r.width > 0) }
+        openEditor("vi", 1, "graduation_year"); whole("Graduation"); shot("last_group_vi")
+        for (tab in listOf("Drop shadow", "Styles", "Settings shown", "Margins", "Frame")) { compose.onAllNodes(hasText(s(tab))).onLast().performSemanticsAction(SemanticsActions.OnClick); settle(900); whole(tab) }
+        use("corner_top_left"); tap("Settings shown"); shot("details_letters_vi"); tap("Dark letters"); assertEquals(Letters.BLACK, letters())
+        use("white_mark"); assertEquals("a new frame starts with the colour that can be read", Letters.AUTO, letters()); assertFalse("no page without content", shown("Settings shown"))
+        tap("Logo"); tap("Size"); shot("logo_letters_vi"); tap("White letters"); assertEquals(Letters.WHITE, letters())
+        use("color_classic"); listOf("Logo", "Device", "Settings shown").forEach { assertFalse(it, shown(it)) }
     }
 
     @Test fun typedDetailsAreUnderstood() {

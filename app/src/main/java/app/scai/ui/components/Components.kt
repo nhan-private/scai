@@ -11,6 +11,7 @@ import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.scaleIn
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.focusable
@@ -64,6 +65,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -109,6 +111,8 @@ import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.setProgress
 import androidx.compose.ui.layout.layout
+import androidx.compose.ui.layout.onPlaced
+import androidx.compose.ui.layout.positionInParent
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.TextLayoutResult
@@ -303,13 +307,31 @@ fun HoldButton(label: String, contentDescription: String, onDown: () -> Unit, on
     ) { Text(label, style = ScaiType.headline, color = if (held) p.accent else p.ink) }
 }
 
+/** The position of a row that can be pushed sideways, for the choices in it; see [keptInView]. */
+internal val LocalRowScroll = staticCompositionLocalOf<ScrollState?> { null }
+
+/** The chosen item of a row stays on the screen, with a part of its neighbours. Only the row moves, never the page around it. */
+@Composable
+internal fun Modifier.keptInView(chosen: Boolean): Modifier {
+    val row = LocalRowScroll.current ?: return this
+    val more = with(LocalDensity.current) { 48.dp.roundToPx() }; val still = LocalScaiUi.current.reduceMotion
+    var place by remember { mutableStateOf(IntRange.EMPTY) }
+    LaunchedEffect(chosen, place) {
+        if (!chosen || place.isEmpty()) return@LaunchedEffect
+        val left = place.first - more; val right = place.last + more - row.viewportSize
+        val to = if (row.value > left) left else if (row.value < right) right else return@LaunchedEffect
+        if (still) row.scrollTo(to) else row.animateScrollTo(to)
+    }
+    return onPlaced { val x = it.positionInParent().x.roundToInt(); place = x..x + it.size.width }
+}
+
 @Composable
 fun GlassChip(text: String, selected: Boolean, onClick: () -> Unit, modifier: Modifier = Modifier, icon: Glyph? = null, enabled: Boolean = true) {
     val src = remember { MutableInteractionSource() }
     val tap = haptic()
     val ink by animateColorAsState(if (selected) ScaiColors.Accent else ScaiColors.TextPrimary, Motion.fade(), label = "chip")
     Row(
-        modifier.touchFeedback(src, .95f).graphicsLayer { alpha = if (enabled) 1f else DISABLED }
+        modifier.keptInView(selected).touchFeedback(src, .95f).graphicsLayer { alpha = if (enabled) 1f else DISABLED }
             .well(Tokens.radiusPill.dp, on = selected).clip(Pill)
             .selectable(selected, src, null, enabled, Role.Button) { tap(); onClick() }
             .heightIn(min = 36.dp).padding(start = if (icon != null) 10.dp else 14.dp, end = 14.dp, top = 6.dp, bottom = 6.dp),

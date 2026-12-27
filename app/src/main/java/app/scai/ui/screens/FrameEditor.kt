@@ -48,6 +48,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.collectAsState
@@ -116,9 +117,11 @@ import app.scai.ui.components.GlassChip
 import app.scai.ui.components.GlassDialog
 import app.scai.ui.components.GlassIconButton
 import app.scai.ui.components.LiquidProgress
+import app.scai.ui.components.LocalRowScroll
 import app.scai.ui.components.NameDialog
 import app.scai.ui.components.SliderRow
 import app.scai.ui.components.Spinner
+import app.scai.ui.components.keptInView
 import app.scai.ui.icons.GlassIcon
 import app.scai.ui.icons.Glyph
 import app.scai.ui.icons.ScaiIcon
@@ -138,7 +141,8 @@ private enum class EditorTab(val label: String) {
     FRAME("Frame"), PLACE("Position"), GLASS("Glass"), DEVICE("Device"), LOGO("Logo"), DETAILS("Settings shown"), GROUND("Background"), SHADOW("Drop shadow"), MARGINS("Margins"), RECIPES("Styles");
 
     fun fits(f: FrameTemplate): Boolean = when (this) {
-        FRAME, MARGINS, RECIPES, DETAILS -> true
+        FRAME, MARGINS, RECIPES -> true
+        DETAILS -> Control.FIELDS in f.uses || Control.AVATAR in f.uses || f.texts.isNotEmpty()
         PLACE -> Control.SPOT in f.uses
         GLASS -> Control.GLASS in f.uses
         DEVICE -> Control.DEVICE in f.uses || Control.FIELDS in f.uses || Control.MARK in f.uses
@@ -288,7 +292,10 @@ private fun Panel(vm: AppViewModel, draft: FrameDraft, photo: FramePhoto?, templ
                 EditorTab.LOGO -> when (part) {
                     LogoPart.SUGGESTED -> MarkGrid(vm, style, photo)
                     LogoPart.MINE -> OwnPictures(vm, style, logo = true)
-                    LogoPart.SIZE -> Column(Modifier.padding(horizontal = EDGE)) { Size(t("Size"), style.markSize) { v -> frames.edit { it.copy(markSize = v) } } }
+                    LogoPart.SIZE -> {
+                        Column(Modifier.padding(horizontal = EDGE)) { Size(t("Size"), style.markSize) { v -> frames.edit { it.copy(markSize = v) } } }
+                        if (Control.LETTERS in template.uses && !EditorTab.DETAILS.fits(template)) LetterChoices(vm, style)
+                    }
                 }
                 EditorTab.DETAILS -> Column(Modifier.padding(horizontal = EDGE), verticalArrangement = Arrangement.spacedBy(4.dp)) { DetailsTab(vm, draft, photo, template) }
                 EditorTab.GROUND -> GroundTab(vm, style, photo, template)
@@ -302,13 +309,14 @@ private fun Panel(vm: AppViewModel, draft: FrameDraft, photo: FramePhoto?, templ
             EditorTab.FRAME -> Choices { if (memory.favorites.isNotEmpty()) GlassChip(t("Favourites"), group == "", { group = "" }, icon = Glyph.Heart); Category.entries.forEach { c -> GlassChip(t(c.label), group == c.name, { group = c.name }) } }
             EditorTab.DEVICE -> Choices(middle = true) { DevicePart.entries.filter { it.fits(template) }.forEach { p -> GlassChip(t(p.label), device == p, { device = p }) } }
             // On glass the colour of the letters follows from that of the glass.
-            EditorTab.PLACE -> if (Control.GLASS !in template.uses) Choices(middle = true) { Letters.entries.forEach { l -> GlassChip(t(l.label), style.letters == l, { frames.edit { it.copy(letters = l) } }) } }
+            EditorTab.PLACE -> if (Control.GLASS !in template.uses) LetterChoices(vm, style)
             EditorTab.GLASS -> Choices(middle = true) { listOf(Letters.AUTO to t("Automatic"), Letters.WHITE to t("Dark glass"), Letters.BLACK to t("Light glass")).forEach { (l, name) -> GlassChip(name, style.letters == l, { frames.edit { it.copy(letters = l) } }) } }
             EditorTab.LOGO -> Choices(middle = true) { LogoPart.entries.forEach { p -> GlassChip(t(p.label), part == p, { part = p }) } }
             EditorTab.GROUND -> Choices { Ground.entries.forEach { g -> GlassChip(t(g.label), (style.ground ?: template.ground) == g, { frames.edit { it.copy(ground = g) } }) } }
             EditorTab.MARGINS -> Choices { Ratio.entries.forEach { r -> GlassChip(t(r.label), style.ratio == r, { frames.edit { it.copy(ratio = r) } }) } }
             EditorTab.RECIPES -> Choices(middle = true) { GlassChip(t("Save this style"), false, { naming = true }, icon = Glyph.Plus) }
-            EditorTab.SHADOW, EditorTab.DETAILS -> {}
+            EditorTab.DETAILS -> if (Control.LETTERS in template.uses && Control.SPOT !in template.uses && Control.GLASS !in template.uses) LetterChoices(vm, style)
+            EditorTab.SHADOW -> {}
         }
         TabRow(tabs, tab, onTab)
     }
@@ -319,25 +327,29 @@ private fun Panel(vm: AppViewModel, draft: FrameDraft, photo: FramePhoto?, templ
 internal fun Choices(middle: Boolean = false, content: @Composable RowScope.() -> Unit) {
     val scroll = rememberScrollState()
     Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-        Row((if (middle) Modifier else Modifier.fillMaxWidth()).horizontalScroll(scroll).padding(horizontal = EDGE, vertical = 2.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), content = content)
+        CompositionLocalProvider(LocalRowScroll provides scroll) { Row((if (middle) Modifier else Modifier.fillMaxWidth()).horizontalScroll(scroll).padding(horizontal = EDGE, vertical = 2.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), content = content) }
     }
 }
+
+/** The colour of the letters that stand on the photo. */
+@Composable
+private fun LetterChoices(vm: AppViewModel, style: FrameStyle) = Choices(middle = true) { Letters.entries.forEach { l -> GlassChip(t(l.label), style.letters == l, { vm.graph.frames.edit { it.copy(letters = l) } }) } }
 
 /** The subjects as plain words; a short line stands under the open one. */
 @Composable
 private fun TabRow(tabs: List<EditorTab>, now: EditorTab, onTab: (EditorTab) -> Unit) {
     val scroll = rememberScrollState(); val p = LocalScaiPalette.current
-    Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+    Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) { CompositionLocalProvider(LocalRowScroll provides scroll) {
         Row(Modifier.horizontalScroll(scroll).padding(horizontal = 8.dp)) {
             tabs.forEach { tab ->
                 val on = tab == now; val line by animateFloatAsState(if (on) 1f else 0f, label = "tab")
-                Column(Modifier.clip(RoundedCornerShape(12.dp)).selectable(on, role = Role.Tab) { onTab(tab) }.heightIn(min = 50.dp).padding(horizontal = 9.dp, vertical = 8.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
+                Column(Modifier.keptInView(on).clip(RoundedCornerShape(12.dp)).selectable(on, role = Role.Tab) { onTab(tab) }.heightIn(min = 50.dp).padding(horizontal = 9.dp, vertical = 8.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
                     Text(t(tab.label), style = ScaiType.headline, fontWeight = if (on) FontWeight.SemiBold else FontWeight.Medium, color = if (on) Color.White else p.ink2, maxLines = 1)
                     Box(Modifier.padding(top = 6.dp).size(24.dp, 3.dp).graphicsLayer { scaleX = line; alpha = line }.clip(CircleShape).background(Color.White))
                 }
             }
         }
-    }
+    } }
 }
 
 // ------------------------------------------------------------------------------------------------ pictures in rows
@@ -464,9 +476,9 @@ private fun GroundTab(vm: AppViewModel, style: FrameStyle, photo: FramePhoto?, t
 @Composable
 private fun ColumnScope.ShadowTab(vm: AppViewModel, style: FrameStyle, template: FrameTemplate) {
     val frames = vm.graph.frames
-    if (Control.SHADOW in template.uses) Size(t("Drop shadow"), style.shadow) { v -> frames.edit { it.copy(shadow = v) } }
-    if (Control.CORNER in template.uses) Size(t("Round corners"), style.corner ?: 0f) { v -> frames.edit { it.copy(corner = v) } }
-    if (style.shadow != .5f || style.corner != null) GlassChip(t("As designed"), false, { frames.edit { it.copy(shadow = .5f, corner = null) } }, Modifier.align(Alignment.CenterHorizontally).padding(top = 8.dp), icon = Glyph.Restore)
+    if (Control.SHADOW in template.uses) Size(t("Drop shadow"), style.shadow ?: template.shade) { v -> frames.edit { it.copy(shadow = v) } }
+    if (Control.CORNER in template.uses) Size(t("Round corners"), style.corner ?: template.round) { v -> frames.edit { it.copy(corner = v) } }
+    if (style.shadow != null || style.corner != null) GlassChip(t("As designed"), false, { frames.edit { it.copy(shadow = null, corner = null) } }, Modifier.align(Alignment.CenterHorizontally).padding(top = 8.dp), icon = Glyph.Restore)
 }
 
 @Composable

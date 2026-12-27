@@ -2,7 +2,6 @@ package app.scai.ui.screens
 
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -21,7 +20,6 @@ import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyGridScope
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
@@ -73,7 +71,6 @@ import app.scai.ui.components.ScreenTitle
 import app.scai.ui.components.SectionHeader
 import app.scai.ui.components.StatusPill
 import app.scai.ui.components.UnavailableNote
-import app.scai.ui.components.fadeEnds
 import app.scai.ui.components.fadeUnderBars
 import app.scai.ui.components.focusColor
 import app.scai.ui.components.haptic
@@ -159,10 +156,7 @@ fun ControlScreen(vm: AppViewModel, bars: PaddingValues, onConnect: () -> Unit) 
                     wide("colour") { ColourWorkflowCard(vm) }
                 } else {
                     wide("filter") {
-                        val scroll = rememberScrollState()
-                        Row(Modifier.fillMaxWidth().fadeEnds(scroll).horizontalScroll(scroll), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            filters.forEachIndexed { i, (name, _) -> GlassChip(t(name), filter == i, { filter = i }) }
-                        }
+                        ChipRow { filters.forEachIndexed { i, (name, _) -> GlassChip(t(name), filter == i, { filter = i }) } }
                     }
                     for (g in filters[filter].second) {
                         val list = settings.filter { it.group == g }

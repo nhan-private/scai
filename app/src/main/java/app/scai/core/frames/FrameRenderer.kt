@@ -113,6 +113,7 @@ class FrameRenderer(context: Context, private val pictures: Pictures, private va
     }
 
     internal fun paint(canvas: Canvas, c: Comp, w: Int, h: Int) { c.before(); draw(canvas, c, w, h) }
+    internal fun paint(canvas: Canvas, c: Comp, fit: Fit) { c.before(); draw(canvas, c, fit) }
 
     private fun draw(canvas: Canvas, c: Comp, w: Int, h: Int) = draw(canvas, c, w / c.w, h / c.h, 0f, 0f, 1f)
     internal fun draw(canvas: Canvas, c: Comp, fit: Fit) = draw(canvas, c, fit.f, fit.f, fit.dx, fit.dy, fit.over)
