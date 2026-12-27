@@ -25,8 +25,18 @@ enum class Ratio(val label: String, val value: Float?) { ORIGINAL("Automatic", n
 /** Texts that a person can write into a frame. */
 enum class Slot(val label: String) { TITLE("Title"), LINE("Second line"), PLACE("Place"), AUTHOR("Photographer") }
 
+/** Where a mark lies on the photo; [x] and [y] are 0 at the left and the top, 1 at the right and the bottom. */
+enum class Spot(val label: String, val x: Float, val y: Float) {
+    TOP_LEFT("Top left", 0f, 0f), TOP("Top", .5f, 0f), TOP_RIGHT("Top right", 1f, 0f),
+    LEFT("Left", 0f, .5f), MIDDLE("Middle", .5f, .5f), RIGHT("Right", 1f, .5f),
+    BOTTOM_LEFT("Bottom left", 0f, 1f), BOTTOM("Bottom", .5f, 1f), BOTTOM_RIGHT("Bottom right", 1f, 1f),
+}
+
+/** The colour of letters on the photo; AUTO takes the one that can be read there. */
+enum class Letters(val label: String) { AUTO("Automatic letter colour"), WHITE("White letters"), BLACK("Dark letters") }
+
 /** What can be changed in a frame. A frame names the ones that have an effect; the editor shows only those. */
-enum class Control { MARK, DEVICE, FIELDS, GROUND, SHADOW, CORNER, MARGIN, TEXT_SIZE, AVATAR }
+enum class Control { MARK, DEVICE, FIELDS, GROUND, SHADOW, CORNER, MARGIN, TEXT_SIZE, AVATAR, SPOT, LETTERS }
 
 /**
  * Everything a person can change in a frame, and nothing about one particular photo: a saved style (a "recipe") fits every photo.
@@ -52,6 +62,8 @@ data class FrameStyle(
     val ownMark: String? = null,
     val ownDevice: String? = null,
     val avatar: String? = null,
+    val spot: Spot? = null,
+    val letters: Letters = Letters.AUTO,
 ) {
     fun toJson(): JSONObject = JSONObject().apply {
         put("template", template); put("mark", mark.name); device?.let { put("device", it.name) }
@@ -60,6 +72,7 @@ data class FrameStyle(
         put("markSize", markSize.toDouble()); put("deviceSize", deviceSize.toDouble()); put("textSize", textSize.toDouble()); put("ratio", ratio.name)
         put("texts", JSONObject(texts.mapKeys { it.key.name }))
         ownMark?.let { put("ownMark", it) }; ownDevice?.let { put("ownDevice", it) }; avatar?.let { put("avatar", it) }
+        spot?.let { put("spot", it.name) }; put("letters", letters.name)
     }
 
     companion object {
@@ -73,13 +86,14 @@ data class FrameStyle(
             val texts = o.optJSONObject("texts")?.let { t -> Slot.entries.mapNotNull { s -> if (t.has(s.name)) s to t.optString(s.name) else null }.toMap() }.orEmpty()
             return FrameStyle(template, pick(Mark.entries, "mark") ?: Mark.AUTO, pick(Device.entries, "device"), hidden, pick(Ground.entries, "ground"), o.optInt("color", 0xFFE9E2D6.toInt()),
                 part("shadow", .5f), if (o.has("corner")) part("corner", .3f) else null, part("margin", .5f), part("markSize", .5f), part("deviceSize", .5f), part("textSize", .5f),
-                pick(Ratio.entries, "ratio") ?: Ratio.ORIGINAL, texts, text("ownMark"), text("ownDevice"), text("avatar"))
+                pick(Ratio.entries, "ratio") ?: Ratio.ORIGINAL, texts, text("ownMark"), text("ownDevice"), text("avatar"),
+                pick(Spot.entries, "spot"), pick(Letters.entries, "letters") ?: Letters.AUTO)
         }
     }
 }
 
 enum class Category(val label: String) {
-    GEAR("Cameras and lenses"), WHITE("White border"), BLUR("Blurred background"), DEVICE("With the camera"), IMAGE("Picture frames"), GLASS("Liquid glass"), BAR("Information bar"),
+    GEAR("Cameras and lenses"), SHOT_ON("Shot on"), WHITE("White border"), BLUR("Blurred background"), DEVICE("With the camera"), IMAGE("Picture frames"), GLASS("Liquid glass"), BAR("Information bar"),
     SIDE("Beside the photo"), CARD("Cards"), COLOR("Colours of the photo"), TICKET("Travel tickets"), LIGHT("Light and colour"), CORNER("In the corner"), MOVIE("Film subtitles"), AUTHOR("With your name"), GRADUATION("Graduation"),
 }
 

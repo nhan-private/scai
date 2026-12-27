@@ -7,8 +7,10 @@ import android.graphics.Path
 import android.graphics.RectF
 import android.graphics.Shader
 import android.graphics.Typeface
+import java.util.Locale
 import kotlin.math.max
 import kotlin.math.min
+import kotlin.math.roundToInt
 
 /** One design of a frame. [title] is English and is translated where it is shown. */
 class FrameTemplate internal constructor(
@@ -16,6 +18,8 @@ class FrameTemplate internal constructor(
     val uses: Set<Control>, val badge: Badge? = null, val texts: Map<Slot, String> = emptyMap(),
     /** How light a ground in a colour of the photo is, 0..1. */
     internal val tone: Float = .88f,
+    /** Where the mark lies as designed, in a frame whose mark can be moved ([Control.SPOT]). */
+    val spot: Spot = Spot.BOTTOM_LEFT,
     internal val compose: Kit.() -> Comp,
 ) {
     fun style() = FrameStyle(id)
@@ -140,7 +144,40 @@ object FrameTemplates {
     }
     private val BELOW = RectF(.28f, .86f, .72f, .98f)
 
-    private fun t(id: String, title: String, c: Category, g: Ground = Ground.WHITE, uses: Set<Control> = ALL, badge: Badge? = null, texts: Map<Slot, String> = emptyMap(), tone: Float = .88f, f: Kit.() -> Comp) = FrameTemplate(id, title, c, g, uses, badge, texts, tone, f)
+    /** Letters in the size of the design; the whole mark grows with the text size, see [stamp]. */
+    private fun word(text: String?, size: Float, color: Int, face: Typeface, spacing: Float = 0f): Block = if (text.isNullOrBlank()) Nothing else Txt(text, size, color, face, spacing)
+
+    /**
+     * A mark on the photo or video itself, as the camera apps of gimbal and phone makers write it, at the place that the person chose.
+     * [part] gets the colour of the letters and the side to which its lines lean. White letters always keep a soft dark edge, because the picture behind them can move.
+     */
+    private fun Kit.stamp(edge: Float = 58f, shaded: Boolean = true, part: Sheet.(color: Int, lean: Align, area: RectF) -> Block): Comp = full {
+        val spot = style.spot ?: template.spot; val lean = if (spot.x < .4f) Align.START else if (spot.x > .6f) Align.END else Align.CENTER; val m = margin(edge)
+        fun sized(b: Block) = b.scaled(textScale).fit(max(pw - 2 * m, pw * .3f), max(ph - 2 * m, ph * .3f) * .8f)
+        val x = m + (pw - 2 * m) * spot.x; val y = m + (ph - 2 * m) * spot.y
+        val room = sized(part(Color.WHITE, lean, RectF(0f, 0f, 1f, 1f))); if (room.w <= 0) return@full
+        val box = RectF(x - room.w * spot.x, y - room.h * spot.y, x + room.w * (1 - spot.x), y + room.h * (1 - spot.y)); val area = RectF(max(0f, box.left / pw), max(0f, box.top / ph), min(1f, box.right / pw), min(1f, box.bottom / ph))
+        val (ink, dusk) = lettersOn(area)
+        // A soft shade that is even behind the mark and fades out around it; at an edge of the photo it runs on to that edge.
+        if (dusk > .02f && shaded) put(Shape(pw, ph) { px, py ->
+            val cx = px + box.centerX() + (spot.x - .5f) * 2 * m; val cy = py + box.centerY() + (spot.y - .5f) * 2 * m; val rx = box.width() / 2 + m * 2.6f; val ry = box.height() / 2 + m * 2.6f
+            drawRect(px, py, px + pw, py + ph, paint(Color.BLACK) { shader = android.graphics.RadialGradient(0f, 0f, 1f, FADE.map { Shade.alpha(Color.BLACK, dusk * it.second) }.toIntArray(), FADE.map { it.first }.toFloatArray(), Shader.TileMode.CLAMP)
+                .apply { setLocalMatrix(android.graphics.Matrix().apply { setScale(rx, ry); postTranslate(cx, cy) }) } })
+        }, 0f, 0f)
+        val b = part(ink, lean, area); put(sized(if (ink == Color.WHITE) onPhoto(b, .38f) else b), x, y, spot.x, spot.y)
+    }
+    private val FADE = listOf(0f to 1f, .5f to .97f, .65f to .82f, .8f to .46f, .9f to .16f, 1f to 0f)
+    /** "SONY FX30": the maker's name as its own mark, the model beside it in letters of the same height. */
+    private fun Kit.model(h: Float, c: Int, face: Typeface = faces.medium, own: Mark = Mark.SONY): Block = Row(listOf(mark(h, c, own), word(camera, h / Txt.capHeight(face), c, face)), h * .66f)
+    /** Size and speed of a recording as Sony writes them, "4K 59.94p"; for a photo its size. */
+    private val Kit.format: String? get() {
+        val m = photo.movie ?: return if (photo.example) "4K 59.94p" else (photo.width.toLong() * photo.height / 1e6).let { if (it >= 1) "${it.roundToInt()} MP" else null }
+        val long = max(photo.width, photo.height); val short = min(photo.width, photo.height)
+        val size = when { long == 7680 -> "8K"; long == 4096 && short == 2160 -> "DCI 4K"; long == 3840 -> "4K"; long == 1920 -> "HD"; else -> "$long × $short" }
+        return if (m.fps <= 0) size else size + " " + String.format(Locale.US, "%.2f", m.fps).trimEnd('0').trimEnd('.') + "p"
+    }
+
+    private fun t(id: String, title: String, c: Category, g: Ground = Ground.WHITE, uses: Set<Control> = ALL, badge: Badge? = null, texts: Map<Slot, String> = emptyMap(), tone: Float = .88f, spot: Spot = Spot.BOTTOM_LEFT, f: Kit.() -> Comp) = FrameTemplate(id, title, c, g, uses, badge, texts, tone, spot, f)
 
     // ------------------------------------------------------------------ the frames
 
@@ -193,6 +230,60 @@ object FrameTemplates {
                 val left = if (style.mark != Mark.AUTO) Row(listOf(mark(30f), name), 20f) else if (alpha) Row(listOf(mark(33f, own = Mark.ALPHA), name), 20f) else Col(listOf(mark(15f, own = info.body?.mark ?: Mark.SONY), name), 20f, Align.START)
                 val right = Row(listOf(Col(listOf(settingsLine(22f, ink, faces.medium), quiet(lens ?: dateTime, TINY + 1)), 17f, Align.END), device(190f, 118f, Device.BODY)), 40f)
                 put(Ends.of(w - 100f, left, right, maxH = 130f), w / 2, on.bottom + 89f, .5f, .5f)
+            }
+        })
+
+        // ---- "Shot on …", written on the photo or video itself
+        val marked = INFO + setOf(Control.SPOT, Control.LETTERS, Control.MARGIN)
+        val shot = mapOf(Slot.TITLE to "SHOT ON"); val shotOn = mapOf(Slot.TITLE to "Shot on")
+        add(t("shot_classic", "Two lines", Category.SHOT_ON, Ground.BLACK, marked, badge = Badge.HOT, texts = shot) {
+            stamp { c, lean, _ -> Col(listOf(word(slot(Slot.TITLE), 18f, c, faces.medium, .2f), model(25f, c)), 21f, lean) }
+        })
+        add(t("shot_line", "One line", Category.SHOT_ON, Ground.BLACK, marked, texts = shot, spot = Spot.BOTTOM) {
+            stamp { c, _, _ -> Row(listOf(mark(20f, c), rule(34f, 1.6f, Shade.alpha(c, .6f)), Row(listOf(word(slot(Slot.TITLE), 25f, c, faces.light, .1f), word(camera, 25f, c, faces.semi, .06f)), 13f)), 26f) }
+        })
+        add(t("shot_details", "With lens and settings", Category.SHOT_ON, Ground.BLACK, marked, badge = Badge.NEW, texts = shotOn) {
+            stamp { c, lean, _ ->
+                val s = Shade.alpha(c, .9f)
+                val text = Col(listOf(Row(listOf(word(slot(Slot.TITLE), 27f, c, faces.regular), model(20f, c, faces.semi)), 14f), word(lens, 21f, s, faces.regular), word(settings.joinToString("   "), 21f, s, faces.medium)), 20f, lean)
+                val line = Shape(3.2f, text.h) { x, y -> drawRoundRect(RectF(x, y, x + 3.2f, y + text.h), 1.6f, 1.6f, paint(c)) }
+                if (text.h <= 0 || lean == Align.CENTER) text else Row(if (lean == Align.START) listOf(line, text) else listOf(text, line), 24f)
+            }
+        })
+        add(t("shot_camera", "With the camera", Category.SHOT_ON, Ground.BLACK, marked + Control.DEVICE, badge = Badge.HOT, texts = shot) {
+            stamp(50f) { c, lean, _ ->
+                val text = Col(listOf(word(slot(Slot.TITLE), 17f, c, faces.medium, .2f), model(23f, c), word(lens, 18.5f, Shade.alpha(c, .9f), faces.regular)), 19f, if (lean == Align.CENTER) Align.START else lean); val gear = device(214f, 122f, Device.BODY)
+                Row(if (lean == Align.END) listOf(text, gear) else listOf(gear, text), 30f)
+            }
+        })
+        add(t("shot_name", "With your portrait", Category.SHOT_ON, Ground.BLACK, marked + Control.AVATAR, badge = Badge.NEW, texts = shotOn + mapOf(Slot.AUTHOR to "Đắc Nhân")) {
+            stamp(50f) { c, lean, _ ->
+                val text = Col(listOf(word(author, 30f, c, faces.semi), Row(listOf(word(slot(Slot.TITLE), 20f, Shade.alpha(c, .92f), faces.regular), model(14.5f, c)), 11f)), 21f, if (lean == Align.CENTER) Align.START else lean); val face = avatar(88f)
+                Row(if (lean == Align.END) listOf(text, face) else listOf(face, text), 24f)
+            }
+        })
+        add(t("shot_time", "Time and date", Category.SHOT_ON, Ground.BLACK, marked, texts = shot) {
+            stamp { c, lean, _ ->
+                val clock = word(time(), 92f, c, faces.light, -.01f)
+                val text = Col(listOf(word(date("yyyy.MM.dd"), 23f, c, faces.medium, .05f), Row(listOf(word(slot(Slot.TITLE), 16f, Shade.alpha(c, .92f), faces.medium, .14f), model(14f, c)), 12f)), 21f, if (lean == Align.CENTER) Align.START else lean)
+                Row(if (lean == Align.END) listOf(text, rule(66f, 1.8f, Shade.alpha(c, .6f)), clock) else listOf(clock, rule(66f, 1.8f, Shade.alpha(c, .6f)), text), 26f)
+            }
+        })
+        add(t("shot_cinema", "Film credits", Category.SHOT_ON, Ground.BLACK, marked, texts = shot, spot = Spot.BOTTOM) {
+            // Cinema Line or CineAlta, as Sony counts the camera; other cameras show Sony's name.
+            stamp { c, lean, _ -> Col(listOf(word(slot(Slot.TITLE), 15f, Shade.alpha(c, .92f), faces.medium, .42f), word(camera, 52f, c, faces.light, .22f), mark(14f, c, info.body?.mark ?: Mark.SONY)), 25f, lean) }
+        })
+        add(t("shot_format", "Recording data", Category.SHOT_ON, Ground.BLACK, marked, spot = Spot.TOP_LEFT) {
+            stamp(50f) { c, lean, _ ->
+                val top = Row(listOf(disc(17f, 0xFFE5322D.toInt()), word(camera, 29f, c, faces.technical, .03f), word(format, 29f, c, faces.technical, .03f)), 19f)
+                Col(listOf(top, word(listOfNotNull(iso?.let { "ISO $it" }, shutter, opening("F"), focal).joinToString("   "), 24f, Shade.alpha(c, .94f), faces.technical, .03f)), 21f, lean)
+            }
+        })
+        add(t("shot_glass", "Glass label", Category.SHOT_ON, Ground.BLUR_DARK, marked, badge = Badge.NEW, texts = shot) {
+            stamp(44f, shaded = false) { _, _, area ->
+                val dark = style.letters.let { if (it == Letters.AUTO) brightness(area) < .56f else it == Letters.WHITE }; val c = if (dark) Color.WHITE else 0xFF16181C.toInt()
+                val inner = Row(listOf(mark(20f, c), rule(46f, 1.6f, Shade.alpha(c, .4f)), Col(listOf(word(slot(Slot.TITLE), 14.5f, Shade.alpha(c, .86f), faces.medium, .18f), word(camera, 27f, c, faces.semi)), 15f, Align.START)), 25f)
+                if (inner.w <= 0) Nothing else glass(inner, inner.w + 76f, 98f, 34f, on, dark)
             }
         })
 

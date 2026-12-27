@@ -13,7 +13,7 @@ import java.nio.ByteBuffer
  * Shows the pictures of [SoftDecoder] on a surface: joins brightness and colours of every pixel, from all bits of the video. Has its own
  * GL context and belongs to one thread, the one that creates it.
  */
-internal class PlanePainter(surface: Surface, /** Degrees that the picture must be turned to the right to stand upright. */ private val turn: Int = 0) : Closeable {
+internal class PlanePainter(surface: Surface, /** Size of the pictures as they are stored. */ val width: Int, val height: Int, /** Degrees that the picture must be turned to the right to stand upright. */ private val turn: Int = 0) : Closeable {
     private val display = EGL14.eglGetDisplay(EGL14.EGL_DEFAULT_DISPLAY)
     private val context: android.opengl.EGLContext
     private val window: android.opengl.EGLSurface
@@ -26,6 +26,8 @@ internal class PlanePainter(surface: Surface, /** Degrees that the picture must 
         val configs = arrayOfNulls<EGLConfig>(1); val n = IntArray(1)
         val want = intArrayOf(EGL14.EGL_RENDERABLE_TYPE, EGLExt.EGL_OPENGL_ES3_BIT_KHR, EGL14.EGL_SURFACE_TYPE, EGL14.EGL_WINDOW_BIT, EGL14.EGL_RED_SIZE, 8, EGL14.EGL_GREEN_SIZE, 8, EGL14.EGL_BLUE_SIZE, 8, EGL14.EGL_ALPHA_SIZE, 8, EGL14.EGL_NONE)
         check(EGL14.eglChooseConfig(display, want, 0, configs, 0, 1, n, 0) && n[0] > 0) { "EGL configuration" }
+        // Without this the surface would have the size that its owner gave it, and with Media3 that is one single pixel.
+        (turn % 180 == 0).let { on -> check(size(surface, if (on) width else height, if (on) height else width) == 0) { "size of the surface" } }
         context = EGL14.eglCreateContext(display, configs[0], EGL14.EGL_NO_CONTEXT, intArrayOf(EGL14.EGL_CONTEXT_CLIENT_VERSION, 3, EGL14.EGL_NONE), 0)
         check(context != EGL14.EGL_NO_CONTEXT) { "EGL context: ${EGL14.eglGetError()}" }
         window = EGL14.eglCreateWindowSurface(display, configs[0], surface, intArrayOf(EGL14.EGL_NONE), 0)
@@ -83,6 +85,9 @@ internal class PlanePainter(surface: Surface, /** Degrees that the picture must 
     }
 
     companion object {
+        /** In the same library as [SoftDecoder]. */
+        @JvmStatic private external fun size(surface: Surface, width: Int, height: Int): Int
+
         private const val CORNERS = """#version 300 es
 void main() { gl_Position = vec4(float(gl_VertexID & 1) * 2.0 - 1.0, float(gl_VertexID >> 1) * 2.0 - 1.0, 0.0, 1.0); }"""
 

@@ -96,6 +96,7 @@ import app.scai.core.frames.FrameStyle
 import app.scai.core.frames.FrameTemplate
 import app.scai.core.frames.FrameTemplates
 import app.scai.core.frames.Ground
+import app.scai.core.frames.Letters
 import app.scai.core.frames.MovieLoader
 import app.scai.core.frames.Ratio
 import app.scai.core.video.MovieSettings
@@ -134,10 +135,11 @@ import kotlinx.coroutines.flow.conflate
 import kotlinx.coroutines.withContext
 
 private enum class EditorTab(val label: String) {
-    FRAME("Frame"), DEVICE("Device"), LOGO("Logo"), DETAILS("Settings shown"), GROUND("Background"), SHADOW("Drop shadow"), MARGINS("Margins"), RECIPES("Styles");
+    FRAME("Frame"), PLACE("Position"), DEVICE("Device"), LOGO("Logo"), DETAILS("Settings shown"), GROUND("Background"), SHADOW("Drop shadow"), MARGINS("Margins"), RECIPES("Styles");
 
     fun fits(f: FrameTemplate): Boolean = when (this) {
         FRAME, MARGINS, RECIPES, DETAILS -> true
+        PLACE -> Control.SPOT in f.uses
         DEVICE -> Control.DEVICE in f.uses || Control.FIELDS in f.uses || Control.MARK in f.uses
         LOGO -> Control.MARK in f.uses
         GROUND -> Control.GROUND in f.uses
@@ -277,7 +279,8 @@ private fun Panel(vm: AppViewModel, draft: FrameDraft, photo: FramePhoto?, templ
         PhotoStrip(vm, draft)
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(7.dp, if (tab == EditorTab.DEVICE) Alignment.Top else Alignment.CenterVertically)) {
             when (tab) {
-                EditorTab.FRAME -> FrameTab(vm, draft, photo, group)
+                EditorTab.FRAME -> { NamelessNote(photo, template) { device = DevicePart.CAMERA; onTab(EditorTab.DEVICE) }; FrameTab(vm, draft, photo, group) }
+                EditorTab.PLACE -> PlaceTab(vm, style, template)
                 EditorTab.DEVICE -> DeviceTab(vm, draft, photo, template, device)
                 EditorTab.LOGO -> when (part) {
                     LogoPart.SUGGESTED -> MarkGrid(vm, style, photo)
@@ -295,6 +298,7 @@ private fun Panel(vm: AppViewModel, draft: FrameDraft, photo: FramePhoto?, templ
         when (tab) {
             EditorTab.FRAME -> Choices { if (memory.favorites.isNotEmpty()) GlassChip(t("Favourites"), group == "", { group = "" }, icon = Glyph.Heart); Category.entries.forEach { c -> GlassChip(t(c.label), group == c.name, { group = c.name }) } }
             EditorTab.DEVICE -> Choices(middle = true) { DevicePart.entries.filter { it.fits(template) }.forEach { p -> GlassChip(t(p.label), device == p, { device = p }) } }
+            EditorTab.PLACE -> Choices(middle = true) { Letters.entries.forEach { l -> GlassChip(t(l.label), style.letters == l, { frames.edit { it.copy(letters = l) } }) } }
             EditorTab.LOGO -> Choices(middle = true) { LogoPart.entries.forEach { p -> GlassChip(t(p.label), part == p, { part = p }) } }
             EditorTab.GROUND -> Choices { Ground.entries.forEach { g -> GlassChip(t(g.label), (style.ground ?: template.ground) == g, { frames.edit { it.copy(ground = g) } }) } }
             EditorTab.MARGINS -> Choices { Ratio.entries.forEach { r -> GlassChip(t(r.label), style.ratio == r, { frames.edit { it.copy(ratio = r) } }) } }

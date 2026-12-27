@@ -12,6 +12,9 @@
 #include <libavutil/log.h>
 #include <libavutil/mem.h>
 #include <libavutil/pixdesc.h>
+#ifdef __ANDROID__
+#include <android/native_window_jni.h>
+#endif
 
 typedef struct {
     AVCodecContext *codec;
@@ -159,6 +162,18 @@ FN(jint, rgba)(JNIEnv *env, jclass cls, jlong h, jobject out, jfloatArray matrix
     }
     return 0;
 }
+
+#ifdef __ANDROID__
+/* Gives the pictures that will be drawn on a surface their size. A decoder chip does this by itself; a surface that is drawn on keeps the size its owner gave it, which can be a single pixel. */
+JNIEXPORT jint JNICALL Java_app_scai_core_video_PlanePainter_size(JNIEnv *env, jclass cls, jobject surface, jint width, jint height) {
+    (void) cls;
+    ANativeWindow *window = surface ? ANativeWindow_fromSurface(env, surface) : NULL;
+    if (!window) return -1;
+    int r = ANativeWindow_setBuffersGeometry(window, width, height, 0);
+    ANativeWindow_release(window);
+    return r;
+}
+#endif
 
 /* "8.1.4", as FFmpeg names itself. */
 FN(jstring, version)(JNIEnv *env, jclass cls) {

@@ -74,7 +74,7 @@ class FramesUiTest {
     private fun has(description: String) = compose.onAllNodes(hasContentDescription(description)).fetchSemanticsNodes().isNotEmpty()
     private fun tap(text: String) { compose.onAllNodes(hasText(s(text))).onLast().also { runCatching { it.performScrollTo() } }.performClick(); settle() }
     private fun button(description: String) { compose.onAllNodes(hasContentDescription(description)).onLast().also { runCatching { it.performScrollTo() } }.performClick(); settle() }
-    private fun shot(name: String) { settle(); compose.onAllNodes(isRoot()).onLast().captureRoboImage("build/screenshots/frames_ui_$name.png") }
+    private fun shot(name: String) { settle(); compose.runOnUiThread { ScreenPicture.save("build/screenshots/frames_ui_$name.png") } }
 
     /** Waits for the pictures of these cameras and lenses. */
     private fun pictured(vararg codes: String) {

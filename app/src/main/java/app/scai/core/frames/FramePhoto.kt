@@ -26,12 +26,14 @@ class FramePhoto(val key: String, val name: String, val small: Bitmap, val width
         FloatArray(px.size) { Shade.luminance(px[it]) }
     }
 
-    internal fun brightness(area: RectF): Float {
+    private fun lights(area: RectF): List<Float> {
         val x0 = (area.left * GRID).toInt().coerceIn(0, GRID - 1); val x1 = (area.right * GRID).toInt().coerceIn(x0, GRID - 1)
         val y0 = (area.top * GRID).toInt().coerceIn(0, GRID - 1); val y1 = (area.bottom * GRID).toInt().coerceIn(y0, GRID - 1)
-        var sum = 0f; for (y in y0..y1) for (x in x0..x1) sum += light[y * GRID + x]
-        return sum / ((x1 - x0 + 1) * (y1 - y0 + 1))
+        return (y0..y1).flatMap { y -> (x0..x1).map { x -> light[y * GRID + x] } }
     }
+    internal fun brightness(area: RectF): Float = lights(area).average().toFloat()
+    /** How bright the darkest and the brightest third of an area are: letters have to be readable on both. */
+    internal fun extremes(area: RectF): Pair<Float, Float> { val l = lights(area).sorted(); val n = (l.size / 3).coerceAtLeast(1); return l.take(n).average().toFloat() to l.takeLast(n).average().toFloat() }
 
     /** The same photo with details that the person changed. */
     fun with(info: PhotoInfo) = FramePhoto(key, name, small, width, height, info, portrait, file, movie)

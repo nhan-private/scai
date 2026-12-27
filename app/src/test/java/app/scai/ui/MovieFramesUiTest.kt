@@ -8,6 +8,8 @@ import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.isDialog
+import androidx.compose.ui.test.isRoot
 import androidx.compose.ui.test.onLast
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
@@ -24,8 +26,7 @@ import app.scai.core.video.PhoneEncoders
 import app.scai.domain.FrameSaving
 import app.scai.forgetFileProviderPaths
 import app.scai.settings.StorageDestination
-import com.github.takahirom.roborazzi.ExperimentalRoborazziApi
-import com.github.takahirom.roborazzi.captureScreenRoboImage
+import com.github.takahirom.roborazzi.captureRoboImage
 import kotlinx.coroutines.flow.MutableStateFlow
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -68,8 +69,7 @@ class MovieFramesUiTest {
     private fun shown(text: String) = compose.onAllNodes(hasText(text, substring = true)).fetchSemanticsNodes().isNotEmpty()
     private fun has(description: String) = compose.onAllNodes(hasContentDescription(description)).fetchSemanticsNodes().isNotEmpty()
     private fun tap(text: String) { compose.onAllNodes(hasText(text)).onLast().also { runCatching { it.performScrollTo() } }.performClick(); settle() }
-    /** The whole screen with the dialog that stands on it. */
-    @OptIn(ExperimentalRoborazziApi::class) private fun shot(name: String) { settle(); captureScreenRoboImage("build/screenshots/frames_ui_movie_$name.png") }
+    private fun shot(name: String) { settle(); compose.runOnUiThread { ScreenPicture.save("build/screenshots/frames_ui_movie_$name.png") } }
     @Suppress("UNCHECKED_CAST") private fun saving(s: FrameSaving) { (frames.javaClass.getDeclaredField("_saving").apply { isAccessible = true }.get(frames) as MutableStateFlow<FrameSaving>).value = s; settle() }
 
     private fun open(vararg clips: Pair<String, String>, template: String = "device_below", language: String = "vi") {

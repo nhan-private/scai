@@ -59,7 +59,11 @@ internal class SoftCodec(private val format: Format, kind: SoftDecoder.Kind, set
 
     override fun releaseOutputBuffer(render: Boolean) { if (render) picture?.let { show(it, it.timeUs) }; picture = null }
     override fun releaseOutputBuffer(renderPresentationTimeUs: Long) { picture?.let { show(it, renderPresentationTimeUs) }; picture = null }
-    private fun show(p: SoftDecoder.Picture, timeUs: Long) = (painter ?: PlanePainter(surface, format.rotationDegrees).also { painter = it }).draw(p, timeUs * 1000)
+    private fun show(p: SoftDecoder.Picture, timeUs: Long) {
+        // A surface keeps the size that it had when the painter began.
+        painter?.takeIf { it.width != p.width || it.height != p.height }?.let { it.close(); painter = null }
+        (painter ?: PlanePainter(surface, p.width, p.height, format.rotationDegrees).also { painter = it }).draw(p, timeUs * 1000)
+    }
 
     override fun isEnded() = decoder.ended && picture == null
     override fun release() { picture = null; painter?.close(); painter = null; decoder.close() }

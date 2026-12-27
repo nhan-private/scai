@@ -309,14 +309,28 @@ internal class Kit(val photo: FramePhoto, val info: PhotoInfo, val style: FrameS
 
     /** Light letters on a photo keep a soft dark edge, so that they can be read on water and sky: a wide one and a narrow one. */
     fun onPhoto(b: Block, strength: Float = .42f): Block = if (b.w <= 0) b else Shadowed(Shadowed(b, 4f, 1f, strength * .75f), 18f, 2f, strength)
-    /** White, or dark where the photo itself is nearly white: on snow a shade behind white letters would look like dirt. */
-    fun inkOn(area: RectF): Int = if (brightness(area) > .42f) INK else Color.WHITE
+    /** The person's choice; otherwise white, or dark where the photo itself is nearly white: on snow a shade behind white letters would look like dirt. */
+    fun inkOn(area: RectF): Int = when (style.letters) { Letters.WHITE -> Color.WHITE; Letters.BLACK -> INK; Letters.AUTO -> if (brightness(area) > .42f) INK else Color.WHITE }
 
     /** How bright the photo is behind an area, 0..1. */
     fun brightness(area: RectF): Float = photo.brightness(area)
 
+    /**
+     * Letters on the photo that stay readable everywhere: their colour, and how dark a shade has to be behind them so that white stands out at
+     * least 4:1 even from the brightest part. A video gets white letters and always a little shade, because its picture changes.
+     */
+    fun lettersOn(area: RectF): Pair<Int, Float> {
+        val (dark, bright) = photo.extremes(area); val moves = photo.movie != null
+        val ink = when (style.letters) { Letters.WHITE -> Color.WHITE; Letters.BLACK -> INK; Letters.AUTO -> if (!moves && dark > .4f) INK else Color.WHITE }
+        if (ink != Color.WHITE) return ink to 0f
+        val needed = if (bright <= READABLE) 0f else 1 - (READABLE / bright).pow(1 / 2.2f)
+        return ink to needed.coerceIn(if (moves) .22f else 0f, .56f)
+    }
+
     companion object {
         const val INK = 0xFF1D1D1F.toInt()
+        /** The brightest ground from which white stands out 4:1. */
+        private const val READABLE = .2125f
         const val GREY = 0xFF85888F.toInt()
         const val ORANGE = 0xFFF0641E.toInt()
         const val G_ORANGE = 0xFFCC4900.toInt()
