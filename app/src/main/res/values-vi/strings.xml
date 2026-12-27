@@ -7,6 +7,13 @@
     <string name="notif_saving">Đang lưu tệp từ máy ảnh</string>
     <string name="notif_transfers">Còn lại: %1$d tệp · Đã lưu: %2$d</string>
     <string name="notif_saved">Đã lưu: %1$d tệp</string>
+    <string name="notif_movies">Lưu video có khung</string>
+    <string name="notif_movie">Đang lưu video</string>
+    <string name="notif_movie_percent">%1$d%%</string>
+    <string name="notif_movie_of">Tệp %1$d trong %2$d · %3$d%%</string>
+    <string name="notif_movie_done">Đã lưu video</string>
+    <string name="notif_movie_failed">Chưa lưu được video</string>
+    <string name="notif_movie_open">Nhấn để mở SCAI.</string>
 
     <string name="crash_title">SCAI đã dừng đột ngột</string>
     <string name="crash_body">Sao chép hoặc gửi báo cáo này cho người làm ứng dụng để tìm lỗi. Báo cáo không có mật khẩu hay tệp riêng của bạn.</string>

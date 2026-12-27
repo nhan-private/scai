@@ -7,6 +7,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.update
 import org.json.JSONObject
 import java.util.UUID
+import app.scai.core.video.MovieSettings
 
 enum class FormatFilter { ALL, JPEG_ONLY, RAW_ONLY }
 enum class TransferSize { ORIGINAL, OPTIMIZED_PREVIEW }
@@ -265,6 +266,8 @@ data class AppSettings(
     val gearPictures: Boolean = true,
     /** The same for the lenses of SIGMA, TAMRON, VILTROX, ZEISS and ARRI: off until the person has read whose pictures they are. */
     val makerPictures: Boolean = false,
+    /** How framed videos are saved. */
+    val movie: MovieSettings = MovieSettings(),
 )
 
 /**
@@ -337,6 +340,7 @@ class SettingsRepository(context: Context) {
             newestProtocol = store.getBoolean("v4.newestProtocol", true),
             gearPictures = store.getBoolean("v5.gearPictures", true),
             makerPictures = store.getBoolean("v5.makerPictures", false),
+            movie = store.getString("v5.movie", null)?.let { runCatching { MovieSettings.of(JSONObject(it)) }.getOrNull() } ?: MovieSettings(),
         )
     }
 
@@ -407,6 +411,12 @@ class SettingsRepository(context: Context) {
     fun setMakerPictures(on: Boolean) {
         _settings.update { it.copy(makerPictures = on) }
         store.edit().putBoolean("v5.makerPictures", on).apply()
+    }
+
+    /** The next video starts with these. Its bitrate and its pictures per second are its own matter. */
+    fun setMovie(m: MovieSettings) {
+        _settings.update { it.copy(movie = m.copy(mbps = null, fps = null)) }
+        store.edit().putString("v5.movie", m.toJson().toString()).apply()
     }
 
     fun setOnboardingDone() {

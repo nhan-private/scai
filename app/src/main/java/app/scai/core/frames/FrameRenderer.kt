@@ -82,6 +82,12 @@ class FrameRenderer(context: Context, private val pictures: Pictures, private va
         return MovieSheet(fit.w, fit.h, still, mask, sheet.parts)
     }
 
+    /** The same for playing on the screen, at most [maxW] × [maxH] pixels. */
+    internal fun moving(photo: FramePhoto, style: FrameStyle, maxW: Int, maxH: Int): MovieSheet {
+        val c = compose(photo, style); val f = min(maxW / c.w, maxH / c.h)
+        return movie(photo, style, Fit.of(c, f, 2, 2))
+    }
+
     /** Width : height of the finished picture, to keep its place free before it is drawn. */
     fun shape(photo: FramePhoto, style: FrameStyle): Float = compose(photo, style).let { it.w / it.h }
 

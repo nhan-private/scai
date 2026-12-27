@@ -408,7 +408,7 @@ private fun PhoneLibrary(vm: AppViewModel, view: LibraryView, onView: (LibraryVi
         SelectionBar(selecting, selected.size, bottom, onCancel = { selected.clear() }, onDelete = { confirmDelete = chosen }, deleteName = t("Delete")) {
             GlassIconButton(Glyph.SelectAll, t("Select all"), { selected.clear(); selected.addAll(ordered.map { it.key }) })
             GlassIconButton(Glyph.Share, t("Share"), { if (!share(context, chosen)) vm.toast("Too many files to share at once. Choose fewer.", ToastKind.PROBLEM) })
-            if (chosen.any { it.kind != MediaKind.VIDEO }) GlassIconButton(Glyph.Frame, t("Photo frame"), { vm.graph.frames.open(chosen.filter { it.kind != MediaKind.VIDEO }.map { it.uri }) })
+            GlassIconButton(Glyph.Frame, if (chosen.isNotEmpty() && chosen.all { it.kind == MediaKind.VIDEO }) t("Video frame") else t("Photo frame"), { vm.graph.frames.open(chosen.map { it.uri }) })
             GlassIconButton(Glyph.Heart, t("Favourite"), { vm.graph.media.setFavorite(chosen, !chosen.all { it.key in favorites }) })
             GlassIconButton(Glyph.FolderAdd, t("Add to album"), { albumPicker = true })
             if (chosen.any { it.location != MediaLocation.GALLERY }) GlassIconButton(Glyph.ImageAdd, t("Save to Gallery"), { vm.saveToGallery(chosen) { vm.refreshLibrary(view.all) }; selected.clear() })

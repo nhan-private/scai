@@ -83,11 +83,11 @@ import kotlinx.coroutines.withContext
 private const val ALL = "all"; private const val HOT = "hot"; private const val NEW = "new"; private const val LIKED = "liked"
 private const val CARD_WIDTH = 460
 
-/** The question for photos: Android's own photo picker, which needs no permission. */
+/** The question for photos and videos: Android's own photo picker, which needs no permission. */
 @Composable
 internal fun rememberPhotoPicker(onPicked: (List<android.net.Uri>) -> Unit): () -> Unit {
     val launcher = rememberLauncherForActivityResult(ActivityResultContracts.PickMultipleVisualMedia(FramesController.MOST_PHOTOS)) { if (it.isNotEmpty()) onPicked(it) }
-    return { launcher.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }
+    return { launcher.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageAndVideo)) }
 }
 
 /** All frames, shown with SCAI's example pictures or with the person's own photos. A tap on one asks for photos and opens the editor. */

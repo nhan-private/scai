@@ -5,8 +5,11 @@ import android.content.ContentValues
 import android.content.Context
 import android.net.Uri
 import android.os.Environment
+import android.os.ParcelFileDescriptor
 import android.provider.DocumentsContract
 import android.provider.MediaStore
+import android.system.Os
+import android.system.OsConstants
 import androidx.core.content.FileProvider
 import androidx.documentfile.provider.DocumentFile
 import app.scai.core.ptp.PtpObjectInfo
@@ -170,7 +173,15 @@ class WriteTarget(
     private val sizeOnDisk: () -> Long,
     private val doPublish: () -> Uri,
     private val doAbort: () -> Unit,
+    private val doOpen: () -> ParcelFileDescriptor? = { null },
 ) {
+    /** The same file, still empty, for reading and writing at any place; null where that is not possible. [output] is not used then. */
+    fun open(): ParcelFileDescriptor? {
+        val f = runCatching { doOpen() }.getOrNull() ?: return null
+        // Some folders belong to an online drive and only take one byte after the other.
+        if (runCatching { Os.lseek(f.fileDescriptor, 0, OsConstants.SEEK_CUR) }.isFailure) { runCatching { f.close() }; return null }
+        runCatching { output.close() }; return f
+    }
     fun storedSize(): Long = runCatching { sizeOnDisk() }.getOrDefault(-1L)
     fun publish(): Uri = doPublish()
     fun abort() = runCatching { output.close() }.also { runCatching { doAbort() } }
@@ -258,6 +269,7 @@ class MediaWriter(private val context: Context) {
                 uri
             },
             doAbort = { resolver.delete(uri, null, null) },
+            doOpen = { resolver.openFileDescriptor(uri, "rw") },
         )
     }
 
@@ -284,6 +296,7 @@ class MediaWriter(private val context: Context) {
                 uri
             },
             doAbort = { part.delete() },
+            doOpen = { ParcelFileDescriptor.open(part, ParcelFileDescriptor.MODE_READ_WRITE) },
         )
     }
 
@@ -307,6 +320,7 @@ class MediaWriter(private val context: Context) {
                 DocumentsContract.renameDocument(resolver, doc.uri, finalName) ?: doc.uri
             },
             doAbort = { doc.delete() },
+            doOpen = { resolver.openFileDescriptor(doc.uri, "rw") },
         )
     }
 

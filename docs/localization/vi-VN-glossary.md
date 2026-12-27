@@ -38,7 +38,7 @@ Thêm hoặc sửa thuật ngữ: xem [README](README.md#them-hoac-sua-mot-thuat
 | library | thư viện | | kho lưu trữ | tệp | | Mở Thư viện | cao | SP |
 | temporary file | tệp tạm | | bộ nhớ đệm; cache | tệp | | Xóa tệp tạm | cao | SP |
 | free space | chỗ trống | trống; dung lượng; chỗ | khả dụng | tệp | | Điện thoại không đủ chỗ trống | vừa | SP |
-| file size | dung lượng | kích thước | kích cỡ | tệp | Số MB của tệp. Số điểm ảnh gọi là kích thước | Dung lượng | vừa | S1 A1 |
+| file size | dung lượng | kích thước; nặng; nhẹ | kích cỡ | tệp | Số MB của tệp. Số điểm ảnh gọi là kích thước | Dung lượng | vừa | S1 A1 |
 | copy | chép | sao chép; bản; copy | nhân bản | hành động | “chép” tệp giữa thẻ nhớ và điện thoại; “sao chép” chữ | Chép về điện thoại | cao | S1 A1 |
 | save | lưu | giữ; cất | lưu trữ | hành động | | Lưu ngay sau khi chụp | cao | S1 A1 |
 | delete | xóa | | xoá; gỡ bỏ; loại bỏ | hành động | Viết “xóa”, không viết “xoá” (xem chính tả) | Xóa tệp | cao | S1 A1 |
@@ -115,7 +115,7 @@ Bảng này cũng là danh sách các từ tiếng Anh được phép có mặt 
 | P; A; S; M; C; F; B; G; MF; AF; AF-S; AF-C; AF-A; AF-D; DMF; AEL; AE; EV; EI; WB; DRO; Auto HDR; HDR; ISO; Base ISO; Cine EI; Cine EI Quick; Quick; PL; LPL; NR; Hi; Mid; Lo; MR; APS-C; Super 35; REC; HFR; S&Q; Interval REC; Timelapse; MotionShot; Bracket; LPF; flash; Kelvin; zoom | máy ảnh | Ký hiệu trên máy ảnh và ống kính | S1 S2 |
 | Picture Profile; Creative Look; Creative Style; S-Log2; S-Log3; S-Cinetone; HLG; Rec.709; BT.709; gamma; Look; Standard; Fine; Light; Extra; Extra fine; stop; anamorphic | màu và gamma | Tên trong menu, từ nghề | S1 SP |
 | LUT; .cube; Zebra; Focus Peaking; peaking; False Color; Histogram; Waveform; RGB Parade; RGB; Vectorscope; Luma; DOMAIN_MIN; DOMAIN_MAX; LUT_1D_SIZE; LUT_3D_SIZE; 1D; 3D | công cụ hình | Tên công cụ dùng chung trong nghề | SP |
-| RAW; JPEG; HEIF; ARW; cRAW; MXF; AVCHD; XAVC; codec; bitrate; bit; video; album; GPS; SHA; SHA-256; MP; MB; GB; px; mm; GHz; fps; Full HD; HD; 4K; UAC; SD | tệp | Định dạng, đơn vị, từ đã Việt hóa trong dùng hằng ngày | S1 A1 |
+| RAW; JPEG; HEIF; ARW; cRAW; MXF; AVCHD; XAVC; ProRes; All-Intra; H.264; H.265; SDR; codec; bitrate; Mbps; bit; video; album; GPS; SHA; SHA-256; MP; MB; GB; px; mm; GHz; fps; Full HD; HD; 4K; UAC; SD | tệp | Định dạng, đơn vị, từ đã Việt hóa trong dùng hằng ngày | S1 A1 |
 | menu; pin; internet; web; QR; micrô; firmware; vlog; full-frame; α7 IV | chung | Từ mượn đã quen, ký hiệu dòng máy | A1 SP |
 | OK | nút của Android | Tên nút trong hộp thoại của Android; Android tiếng Việt cũng viết “OK” | A1 |
 | OTG | cài đặt của điện thoại | Công tắc để điện thoại nhận thiết bị cắm cáp. Trang hỗ trợ của vivo, realme và Xiaomi đều gọi như vậy; mới thấy qua kết quả tìm kiếm ngày 2026-12-26, chưa mở được trang | SP |

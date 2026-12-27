@@ -12,6 +12,13 @@
     <string name="notif_saving">Saving files from the camera</string>
     <string name="notif_transfers">Files left: %1$d · Saved: %2$d</string>
     <string name="notif_saved">Files saved: %1$d</string>
+    <string name="notif_movies">Saving framed videos</string>
+    <string name="notif_movie">Saving the video</string>
+    <string name="notif_movie_percent">%1$d%%</string>
+    <string name="notif_movie_of">%1$d of %2$d · %3$d%%</string>
+    <string name="notif_movie_done">Video saved</string>
+    <string name="notif_movie_failed">The video could not be saved</string>
+    <string name="notif_movie_open">Tap to open SCAI.</string>
 
     <!-- Report shown once after the app has stopped unexpectedly -->
     <string name="crash_title">SCAI stopped unexpectedly</string>

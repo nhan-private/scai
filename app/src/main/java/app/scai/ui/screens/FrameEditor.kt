@@ -96,7 +96,9 @@ import app.scai.core.frames.FrameStyle
 import app.scai.core.frames.FrameTemplate
 import app.scai.core.frames.FrameTemplates
 import app.scai.core.frames.Ground
+import app.scai.core.frames.MovieLoader
 import app.scai.core.frames.Ratio
+import app.scai.core.video.MovieSettings
 import app.scai.domain.DraftPhoto
 import app.scai.domain.FrameDraft
 import app.scai.domain.FrameSaving
@@ -161,7 +163,7 @@ private fun FrameEditor(vm: AppViewModel, draft: FrameDraft) {
     }
 }
 
-private class Opened(val photo: FramePhoto?, val of: DraftPhoto)
+private class Opened(val photo: FramePhoto?, val of: DraftPhoto, /** What SCAI can say about a file that does not open. */ val why: String? = null)
 
 /** Air at both sides of a row; the row itself runs from edge to edge. */
 internal val EDGE = 16.dp
@@ -179,7 +181,7 @@ internal fun EditorPage(vm: AppViewModel, draft: FrameDraft) {
     val frames = vm.graph.frames
     val opened by produceState<Opened?>(null, draft.photo) {
         // The photo before stays on the screen until the next one is ready.
-        value = try { Opened(frames.photo(draft.photo), draft.photo) } catch (e: CancellationException) { throw e } catch (_: Exception) { Opened(null, draft.photo) }
+        value = try { Opened(frames.photo(draft.photo), draft.photo) } catch (e: CancellationException) { throw e } catch (e: Exception) { Opened(null, draft.photo, e.message.takeIf { it == MovieLoader.UNREADABLE || it == MovieLoader.IS_RAW }) }
     }
     val photo = opened?.photo
     val template = FrameTemplates[draft.style.template]
@@ -199,10 +201,10 @@ internal fun EditorPage(vm: AppViewModel, draft: FrameDraft) {
         val panel: @Composable (Modifier) -> Unit = { m -> Panel(vm, draft, photo, template, tabs, tab, { tab = it }, m) }
         val high = maxHeight
         if (maxWidth > maxHeight && maxWidth > 560.dp) Row(Modifier.fillMaxSize().safeDrawingPadding().padding(horizontal = 12.dp, vertical = 10.dp), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-            Column(Modifier.weight(1f)) { TopLine(vm, draft); Preview(vm, draft, opened, Modifier.weight(1f).fillMaxWidth().padding(top = 10.dp)) }
+            Column(Modifier.weight(1f)) { TopLine(vm, draft, opened); Preview(vm, draft, opened, Modifier.weight(1f).fillMaxWidth().padding(top = 10.dp)) }
             panel(Modifier.width(380.dp).fillMaxHeight().clip(RoundedCornerShape(26.dp)).background(PANEL))
         } else Column(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal))) {
-            TopLine(vm, draft, Modifier.padding(horizontal = 14.dp, vertical = 8.dp))
+            TopLine(vm, draft, opened, Modifier.padding(horizontal = 14.dp, vertical = 8.dp))
             Preview(vm, draft, opened, Modifier.weight(1f).fillMaxWidth().padding(start = 12.dp, end = 12.dp, top = 6.dp, bottom = 16.dp))
             // The panel reaches the lower edge of the screen, behind Android's own bar.
             panel(Modifier.fillMaxWidth().height(if (lowWindow()) (high * .56f).coerceAtLeast(280.dp) else (high * .49f).coerceIn(300.dp, 420.dp)).clip(RoundedCornerShape(topStart = 26.dp, topEnd = 26.dp)).background(PANEL).windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom)))
@@ -215,18 +217,21 @@ internal fun EditorPage(vm: AppViewModel, draft: FrameDraft) {
 private val PANEL = Color(0x8A0E1118)
 
 @Composable
-private fun TopLine(vm: AppViewModel, draft: FrameDraft, modifier: Modifier = Modifier) {
+private fun TopLine(vm: AppViewModel, draft: FrameDraft, opened: Opened?, modifier: Modifier = Modifier) {
     var ask by remember { mutableStateOf(false) }
-    val frames = vm.graph.frames
+    val frames = vm.graph.frames; val movie = draft.photo.movie; val movies = draft.photos.count { it.movie }
+    val ready = opened?.photo?.takeIf { opened.of == draft.photo && it.movie != null }
     Row(modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
         GlassIconButton(Glyph.ChevronLeft, t("Back"), frames::close, size = 44.dp, onPicture = true)
-        Text(t("Photo frame"), style = ScaiType.title, color = Color.White, maxLines = 1, autoSize = TextAutoSize.StepBased(13.sp, ScaiType.title.fontSize, 1.sp), overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f).semantics { heading() })
-        GlassButton(t("Save"), { if (draft.photos.size > 1) ask = true else frames.save(false) }, icon = Glyph.Download, kind = ButtonKind.Primary)
+        Text(if (movie) t("Video frame") else t("Photo frame"), style = ScaiType.title, color = Color.White, maxLines = 1, autoSize = TextAutoSize.StepBased(13.sp, ScaiType.title.fontSize, 1.sp), overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f).semantics { heading() })
+        GlassButton(t("Save"), { if (movie || draft.photos.size > 1) ask = true else frames.save(false) }, icon = Glyph.Download, kind = ButtonKind.Primary, enabled = !movie || ready != null)
     }
-    if (ask) GlassDialog({ ask = false }, maxWidth = 400.dp) {
-        DialogTitle(t("Which photos?"))
-        Text(t("Every photo gets this frame with its own details. Your photos stay as they are; SCAI saves new files."), style = ScaiType.body, color = ScaiColors.TextSecondary)
-        GlassButton(t("Save all %d photos", draft.photos.size), { ask = false; frames.save(true) }, Modifier.fillMaxWidth(), icon = Glyph.SelectAll, kind = ButtonKind.Primary)
+    if (ask && movie) ready?.let { MovieSaveDialog(vm, draft, it) { ask = false } }
+    else if (ask) GlassDialog({ ask = false }, maxWidth = 400.dp) {
+        DialogTitle(if (movies == 0) t("Which photos?") else t("Which files?"))
+        Text(if (movies == 0) t("Every photo gets this frame with its own details. Your photos stay as they are; SCAI saves new files.") else t("Every file gets this frame with its own details. The originals stay as they are; SCAI saves new files."), style = ScaiType.body, color = ScaiColors.TextSecondary)
+        if (movies > 0) Text(if (vm.graph.settings.current.movie.mode == MovieSettings.Mode.STRAIGHT) t("Videos are saved straight. To choose otherwise, open a video first and tap Save there.") else t("Videos are compressed as you set it last. To choose otherwise, open a video first and tap Save there."), style = ScaiType.caption, color = ScaiColors.TextTertiary)
+        GlassButton(if (movies == 0) t("Save all %d photos", draft.photos.size) else t("Save all %d files", draft.photos.size), { ask = false; frames.save(true) }, Modifier.fillMaxWidth(), icon = Glyph.SelectAll, kind = ButtonKind.Primary)
         GlassButton(t("Only this photo"), { ask = false; frames.save(false) }, Modifier.fillMaxWidth(), icon = Glyph.Image)
         GlassButton(t("Cancel"), { ask = false }, Modifier.fillMaxWidth(), kind = ButtonKind.Plain)
     }
@@ -248,8 +253,9 @@ private fun Preview(vm: AppViewModel, draft: FrameDraft, opened: Opened?, modifi
     }
     val name = t("Preview: %s", t(FrameTemplates[draft.style.template].title))
     Box(modifier.onSizeChanged { size = it }, contentAlignment = Alignment.Center) {
-        if (opened != null && opened.photo == null) EmptyState(Glyph.Warning, t("SCAI cannot open this photo."), t("The file may be damaged or in a format that this phone does not know."), tone = Tone.Orange)
+        if (opened != null && opened.photo == null) EmptyState(Glyph.Warning, if (draft.photo.movie) t("SCAI cannot open this video.") else t("SCAI cannot open this photo."), opened.why?.let { t(it) } ?: t("The file may be damaged or in a format that this phone does not know."), tone = Tone.Orange)
         else shown?.let { Image(it.asImageBitmap(), name, Modifier.fillMaxSize(), contentScale = ContentScale.Fit) } ?: Spinner(size = 28.dp, color = Color.White)
+        opened?.photo?.let { p -> if (p.movie != null && shown != null) FramedVideo(vm, p, draft.style, size) }
     }
 }
 
@@ -372,12 +378,13 @@ private fun PhotoStrip(vm: AppViewModel, draft: FrameDraft) {
                     Box(Modifier.fillMaxSize().clip(RoundedCornerShape(11.dp)).background(Color.White.copy(alpha = .12f)).then(if (on) Modifier.border(2.dp, Color.White, RoundedCornerShape(11.dp)) else Modifier)
                         .selectable(on, role = Role.Tab) { frames.show(i) }.semantics { contentDescription = p.name }) {
                         small?.let { Image(it.asImageBitmap(), null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop) }
+                        if (p.movie) Box(Modifier.align(Alignment.BottomStart).padding(3.dp).clip(CircleShape).background(Color(0x99000000)).padding(3.dp)) { ScaiIcon(Glyph.Play, null, Modifier.size(11.dp), tint = Color.White) }
                     }
                     if (draft.photos.size > 1 && on) GlassIconButton(Glyph.Close, t("Take %s out", p.name), { frames.removePhoto(i) }, Modifier.align(Alignment.TopEnd), size = 24.dp, onPicture = true)
                 }
             }
         }
-        val name = t("Add photos")
+        val name = t("Add photos or videos")
         if (draft.photos.size < FramesController.MOST_PHOTOS) Box(Modifier.size(side).clip(RoundedCornerShape(11.dp)).background(Color.White.copy(alpha = .16f)).clickable(role = Role.Button, onClick = add).semantics { contentDescription = name }, contentAlignment = Alignment.Center) { ScaiIcon(Glyph.Plus, null, Modifier.size(22.dp), tint = Color.White) }
     }
 }
@@ -489,7 +496,7 @@ private fun SavingDialog(vm: AppViewModel) {
     val frames = vm.graph.frames; val context = LocalContext.current
     when (val s = frames.saving.collectAsState().value) {
         FrameSaving.Idle -> {}
-        is FrameSaving.Working -> GlassDialog({}, maxWidth = 380.dp) {
+        is FrameSaving.Working -> if (s.part != null) MovieWorkingDialog(vm, s) else GlassDialog({}, maxWidth = 380.dp) {
             DialogTitle(if (s.all == 1) t("Saving the photo…") else t("Saving photo %1\$d of %2\$d…", s.done + 1, s.all))
             if (s.all == 1) Spinner(size = 28.dp) else LiquidProgress(s.done.toFloat() / s.all)
             if (s.all > 1) GlassButton(t("Stop"), frames::stopSaving, Modifier.fillMaxWidth(), kind = ButtonKind.Plain)
@@ -497,13 +504,14 @@ private fun SavingDialog(vm: AppViewModel) {
         is FrameSaving.Done -> GlassDialog(frames::savingSeen, maxWidth = 400.dp) {
             val good = s.saved.isNotEmpty()
             GlassIcon(if (good) Glyph.Check else Glyph.Alert, tone = if (good) Tone.Green else Tone.Orange, size = 52.dp)
-            DialogTitle(when { !good -> t("Nothing was saved"); s.saved.size == 1 -> t("Photo saved"); else -> t("%d photos saved", s.saved.size) })
-            if (good) Text(t("New files in %s. Your photos stay as they were.", t(s.place)), style = ScaiType.body, color = ScaiColors.TextSecondary)
+            DialogTitle(when { !good -> t("Nothing was saved"); s.movies == 0 -> if (s.saved.size == 1) t("Photo saved") else t("%d photos saved", s.saved.size); s.movies < s.saved.size -> t("%d files saved", s.saved.size); s.movies == 1 -> t("Video saved"); else -> t("%d videos saved", s.movies) })
+            s.movie?.let { MovieFacts(it) }
+            if (good) Text(if (s.movies == 0) t("New files in %s. Your photos stay as they were.", t(s.place)) else t("New files in %s. The originals stay as they were.", t(s.place)), style = ScaiType.body, color = ScaiColors.TextSecondary)
             if (s.smaller) Text(t("This phone has too little memory for the full size, so the picture is a little smaller."), style = ScaiType.caption, color = ScaiColors.Warn)
             s.failed.take(4).forEach { Text(it.substringBefore(": ") + ": " + t(it.substringAfter(": ")), style = ScaiType.caption, color = ScaiColors.Warn) }
             if (s.failed.size > 4) Text(t("and %d more", s.failed.size - 4), style = ScaiType.caption, color = ScaiColors.Warn)
             Column(Modifier.padding(top = 2.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                if (good) GlassButton(t("Share"), { if (!sharePictures(context, s.saved)) vm.toast("Too many files to share at once. Choose fewer.", app.scai.ui.ToastKind.PROBLEM) }, Modifier.fillMaxWidth(), icon = Glyph.Share, kind = ButtonKind.Primary)
+                if (good) GlassButton(t("Share"), { if (!shareFiles(context, s.saved, if (s.movies == 0) "image/jpeg" else if (s.movies == s.saved.size) "video/mp4" else "*/*")) vm.toast("Too many files to share at once. Choose fewer.", app.scai.ui.ToastKind.PROBLEM) }, Modifier.fillMaxWidth(), icon = Glyph.Share, kind = ButtonKind.Primary)
                 GlassButton(t("Keep editing"), frames::savingSeen, Modifier.fillMaxWidth())
                 GlassButton(t("Done"), { frames.savingSeen(); frames.close() }, Modifier.fillMaxWidth(), kind = ButtonKind.Plain)
             }
@@ -511,9 +519,9 @@ private fun SavingDialog(vm: AppViewModel) {
     }
 }
 
-private fun sharePictures(context: Context, uris: List<Uri>): Boolean {
+private fun shareFiles(context: Context, uris: List<Uri>, type: String): Boolean {
     val intent = if (uris.size == 1) Intent(Intent.ACTION_SEND).putExtra(Intent.EXTRA_STREAM, uris[0]) else Intent(Intent.ACTION_SEND_MULTIPLE).putParcelableArrayListExtra(Intent.EXTRA_STREAM, ArrayList(uris))
-    intent.type = "image/jpeg"
+    intent.type = type
     intent.clipData = ClipData.newRawUri("", uris[0]).apply { uris.drop(1).forEach { addItem(ClipData.Item(it)) } }
     intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
     return runCatching { context.startActivity(Intent.createChooser(intent, null)) }.isSuccess

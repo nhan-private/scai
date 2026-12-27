@@ -15,12 +15,16 @@ import app.scai.core.frames.FrameTemplates
 import app.scai.core.frames.Gear
 import app.scai.core.frames.GearPictures
 import app.scai.core.frames.Maker
+import app.scai.core.frames.MovieExporter
+import app.scai.core.frames.MoviePlan
+import app.scai.core.frames.MovieService
 import app.scai.core.frames.PhotoInfo
 import app.scai.core.frames.PhotoLoader
 import app.scai.core.frames.SamplePhoto
 import app.scai.core.frames.Slot
 import app.scai.core.log.ScaiLog
 import app.scai.core.transfer.MediaWriter
+import app.scai.core.video.MovieSettings
 import app.scai.settings.AppSettings
 import app.scai.settings.SettingsRepository
 import kotlinx.coroutines.CoroutineScope
@@ -41,6 +45,7 @@ import org.json.JSONObject
 import java.io.File
 import java.util.Locale
 import java.util.UUID
+import kotlin.math.roundToInt
 
 /** A style that the person saved under a name. */
 data class FrameRecipe(val id: String, val name: String, val style: FrameStyle)
@@ -74,8 +79,8 @@ class FrameStore(private val file: File) {
     }
 }
 
-/** A photo in the editor; [info] holds the details once the person changed them. */
-data class DraftPhoto(val uri: String, val name: String, val info: PhotoInfo? = null)
+/** A photo or a video in the editor; [info] holds the details once the person changed them. */
+data class DraftPhoto(val uri: String, val name: String, val info: PhotoInfo? = null, val movie: Boolean = false)
 
 /** What the editor shows: the photos, which of them is on the screen, and one style for all of them. */
 data class FrameDraft(val photos: List<DraftPhoto>, val current: Int, val style: FrameStyle) {
@@ -84,18 +89,32 @@ data class FrameDraft(val photos: List<DraftPhoto>, val current: Int, val style:
 
 sealed interface FrameSaving {
     data object Idle : FrameSaving
-    data class Working(val done: Int, val all: Int) : FrameSaving
-    data class Done(val saved: List<Uri>, val place: String, val smaller: Boolean, val failed: List<String>) : FrameSaving
+    data class Working(
+        val done: Int, val all: Int,
+        /** For a video: how much of it is finished, from 0 to 1. */
+        val part: Float? = null,
+        /** Seconds that the video probably still needs; null until that can be told. */
+        val left: Int? = null,
+    ) : FrameSaving {
+        /** Of everything together. */
+        val whole: Float get() = (done + (part ?: 0f)) / all
+    }
+    data class Done(
+        val saved: List<Uri>, val place: String, val smaller: Boolean, val failed: List<String>, /** How many of the files are videos. */ val movies: Int = 0,
+        /** What was really written, when it was one video. */
+        val movie: MovieExporter.Saved? = null,
+    ) : FrameSaving
 }
 
 /** Whether the person lets SCAI load pictures of this maker's products. */
 fun AppSettings.loads(maker: Maker): Boolean = if (maker == Maker.SONY) gearPictures else makerPictures
 
 /** Photo frames: what is being edited, the saved styles, and the way from a photo to a finished file. */
-class FramesController(context: Context, private val settings: SettingsRepository, writer: MediaWriter, private val errors: ErrorReporter, private val scope: CoroutineScope, private val store: FrameStore = FrameStore(File(context.filesDir, "frames/frames.json")), val pictures: GearPictures = GearPictures(context), locale: () -> Locale = { Locale.US }) {
+class FramesController(private val context: Context, private val settings: SettingsRepository, writer: MediaWriter, private val errors: ErrorReporter, private val scope: CoroutineScope, private val store: FrameStore = FrameStore(File(context.filesDir, "frames/frames.json")), val pictures: GearPictures = GearPictures(context), locale: () -> Locale = { Locale.US }) {
     val renderer = FrameRenderer(context, pictures, locale)
     val loader = PhotoLoader(context)
     private val exporter = FrameExporter(context, loader, renderer, writer) { settings.current.transfer }
+    private val movies = MovieExporter(context, renderer, writer) { settings.current.transfer }
 
     private val _memory = MutableStateFlow(FrameMemory()); val memory: StateFlow<FrameMemory> = _memory
     private val _draft = MutableStateFlow<FrameDraft?>(null)
@@ -117,13 +136,15 @@ class FramesController(context: Context, private val settings: SettingsRepositor
         return d.info?.let(p::with) ?: p
     }
 
+    private fun draft(uri: Uri): DraftPhoto = loader.name(uri).let { DraftPhoto(uri.toString(), it, movie = loader.isMovie(uri, it)) }
+
     // ---- editor
 
     fun open(uris: List<Uri>, template: String? = null) {
         if (uris.isEmpty()) return
         scope.launch {
             ready.join()
-            val list = withContext(Dispatchers.IO) { uris.distinct().take(MOST_PHOTOS).map { DraftPhoto(it.toString(), loader.name(it)) } }
+            val list = withContext(Dispatchers.IO) { uris.distinct().take(MOST_PHOTOS).map(::draft) }
             start(list, template)
         }
     }
@@ -149,7 +170,7 @@ class FramesController(context: Context, private val settings: SettingsRepositor
     fun show(index: Int) = _draft.update { d -> d?.copy(current = index.coerceIn(0, d.photos.lastIndex)) }
     fun addPhotos(uris: List<Uri>) {
         scope.launch {
-            val more = withContext(Dispatchers.IO) { uris.map { DraftPhoto(it.toString(), loader.name(it)) } }
+            val more = withContext(Dispatchers.IO) { uris.map(::draft) }
             _draft.update { d -> if (d == null) null else (d.photos + more).distinctBy { it.uri }.take(MOST_PHOTOS).let { l -> d.copy(photos = l, current = if (l.size > d.photos.size) d.photos.size else d.current) } }
         }
     }
@@ -179,7 +200,7 @@ class FramesController(context: Context, private val settings: SettingsRepositor
 
     // ---- gallery
 
-    fun tryWith(uris: List<Uri>) { scope.launch { _trial.value = withContext(Dispatchers.IO) { uris.distinct().take(MOST_PHOTOS).map { DraftPhoto(it.toString(), loader.name(it)) } } } }
+    fun tryWith(uris: List<Uri>) { scope.launch { _trial.value = withContext(Dispatchers.IO) { uris.distinct().take(MOST_PHOTOS).map(::draft) } } }
     fun favorite(template: String) = remember { m -> m.copy(favorites = if (template in m.favorites) m.favorites - template else m.favorites + template) }
 
     // ---- what is remembered
@@ -208,24 +229,45 @@ class FramesController(context: Context, private val settings: SettingsRepositor
 
     // ---- saving
 
-    fun save(all: Boolean) {
+    /** What a video would become with these wishes; null when this phone cannot encode it at all. */
+    internal suspend fun plan(photo: FramePhoto, style: FrameStyle, wishes: MovieSettings): MoviePlan? = withContext(Dispatchers.Default) { movies.plan(photo, style, wishes) }
+
+    /** [wishes] are for the videos among the files. */
+    fun save(all: Boolean, wishes: MovieSettings = settings.current.movie) {
         val d = _draft.value ?: return; if (job?.isActive == true) return
         val list = if (all) d.photos else listOf(d.photo)
         _saving.value = FrameSaving.Working(0, list.size)
         job = scope.launch(Dispatchers.IO) {
-            val saved = ArrayList<Uri>(); val failed = ArrayList<String>(); var smaller = false; var place = ""
+            val saved = ArrayList<Uri>(); val failed = ArrayList<String>(); var smaller = false; var place = ""; val films = ArrayList<MovieExporter.Saved>()
+            // A video takes a while: from here on Android lets SCAI finish it when another app is on the screen.
+            if (list.any { it.movie }) MovieService.start(context)
             try {
                 for ((i, p) in list.withIndex()) {
                     ensureActive(); _saving.value = FrameSaving.Working(i, list.size)
-                    try { val s = exporter.save(photo(p), d.style); saved += s.uri; smaller = smaller || s.smaller; place = s.place } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) {
+                    try {
+                        val f = photo(p)
+                        if (f.movie != null) { val s = movies.save(f, d.style, wishes, Pacer(i, list.size)); saved += s.uri; place = s.place; films += s }
+                        else { val s = exporter.save(f, d.style); saved += s.uri; smaller = smaller || s.smaller; place = s.place }
+                    } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) {
                         ScaiLog.w("Frames", "Saving ${p.name} failed: ${e.javaClass.simpleName}: ${e.message}"); failed += "${p.name}: ${ErrorMapper.map(e, fallback = ErrorMapper.FILE).message}"
                     }
                 }
-            } finally { _saving.value = if (saved.isEmpty() && failed.isEmpty()) FrameSaving.Idle else FrameSaving.Done(saved, place, smaller, failed) }
+            } finally { _saving.value = if (saved.isEmpty() && failed.isEmpty()) FrameSaving.Idle else FrameSaving.Done(saved, place, smaller, failed, films.size, films.singleOrNull()?.takeIf { saved.size == 1 }) }
             remember { it.copy(last = d.style) }
         }
     }
-    /** Stops after the photo that is being written; finished files stay. */
+    /** Tells how far a video is, and guesses from that how long it still takes. */
+    private inner class Pacer(private val done: Int, private val all: Int) : (Float) -> Unit {
+        private var from = 0L; private var told = -1f
+        override fun invoke(part: Float) {
+            val now = System.nanoTime(); if (from == 0L || part < told) { from = now; told = -1f }
+            if (part - told < .002f && part < 1f) return
+            val gone = (now - from) / 1e9; told = part
+            _saving.value = FrameSaving.Working(done, all, part, if (gone > 4 && part > .02f) (gone * (1 - part) / part).roundToInt() else null)
+        }
+    }
+
+    /** Stops after the photo that is being written, and in the middle of a video; finished files stay. */
     fun stopSaving() { job?.cancel() }
     fun savingSeen() { if (_saving.value is FrameSaving.Done) _saving.value = FrameSaving.Idle }
 
