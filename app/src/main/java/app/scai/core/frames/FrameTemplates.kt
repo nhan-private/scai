@@ -117,9 +117,9 @@ object FrameTemplates {
     /** The colours of the photo, from the one that covers most of it. */
     private fun Kit.colours(n: Int): List<Int> = palette.take(n).map { it.color }
 
-    /** The name of a lens with ZEISS' red T*. */
+    /** The name of a lens beside its maker's mark, with ZEISS' red T*. */
     private fun Kit.lensName(size: Float, color: Int = ink, face: Typeface = faces.semi): Block {
-        val name = lens ?: return Nothing; val at = name.indexOf("T*"); if (at < 0) return txt(name, size, color, face)
+        val name = lensBeside ?: return Nothing; val at = name.indexOf("T*"); if (at < 0) return txt(name, size, color, face)
         return Row(listOf(txt(name.substring(0, at).trim(), size, color, face), txt("T*", size, Kit.T_RED, face), txt(name.substring(at + 2).trim(), size, color, face)), size * .27f)
     }
 
@@ -145,7 +145,7 @@ object FrameTemplates {
     // ------------------------------------------------------------------ the frames
 
     val all: List<FrameTemplate> = buildList {
-        // ---- camera and lens: made for Sony and ZEISS products
+        // ---- camera and lens
         val gear = ALL + Control.DEVICE
         add(t("gear_pair", "Camera with its lens", Category.GEAR, uses = gear, badge = Badge.HOT) {
             val names = Row(listOf(head(camera, 25f), rule(22f, 1.6f, 0xFFC4C6CB.toInt()), txt(lens, 25f, ink, faces.light)), 18f)
@@ -168,7 +168,8 @@ object FrameTemplates {
         })
         add(t("gear_zeiss", "ZEISS blue", Category.GEAR, uses = gear, badge = Badge.HOT) {
             around(0f, 0f, 0f, 172f) {
-                val sign = if (style.mark == Mark.AUTO) shield(92f * markScale.coerceAtMost(1.3f)) else mark(24f)
+                // Large only for ZEISS itself: another lens in this frame stands beside the mark of its own maker.
+                val sign = if (style.mark == Mark.AUTO && lensOwn == Mark.ZEISS) shield(92f * markScale.coerceAtMost(1.3f)) else mark(24f, own = lensOwn)
                 val names = Col(listOf(lensName(27f).let { if (it.w > 0) it else head(camera) }, line(listOf(camera, settings.joinToString("  ").ifEmpty { null }), TINY + 1, soft, faces.regular, "   ")), 18f, Align.START)
                 put(Ends.of(w - 100f, Row(listOf(sign, names), 36f), device(220f, 132f, Device.LENS), maxH = 134f), w / 2, on.bottom + 86f, .5f, .5f)
             }
@@ -187,9 +188,11 @@ object FrameTemplates {
         add(t("gear_alpha", "Alpha", Category.GEAR, uses = gear) {
             around(0f, 0f, 0f, 178f) {
                 val name = txt(camera?.removePrefix("α")?.trim(), 78f, ink, faces.light)
-                val a = if (style.mark == Mark.AUTO) mark(33f, own = Mark.ALPHA) else mark(30f)
+                // The α belongs to the names of Alpha cameras only: an FX30 or a VENICE 2 stands below the sign of its own line.
+                val alpha = camera?.startsWith("α") != false
+                val left = if (style.mark != Mark.AUTO) Row(listOf(mark(30f), name), 20f) else if (alpha) Row(listOf(mark(33f, own = Mark.ALPHA), name), 20f) else Col(listOf(mark(15f, own = info.body?.mark ?: Mark.SONY), name), 20f, Align.START)
                 val right = Row(listOf(Col(listOf(settingsLine(22f, ink, faces.medium), quiet(lens ?: dateTime, TINY + 1)), 17f, Align.END), device(190f, 118f, Device.BODY)), 40f)
-                put(Ends.of(w - 100f, Row(listOf(a, name), 20f), right, maxH = 130f), w / 2, on.bottom + 89f, .5f, .5f)
+                put(Ends.of(w - 100f, left, right, maxH = 130f), w / 2, on.bottom + 89f, .5f, .5f)
             }
         })
 

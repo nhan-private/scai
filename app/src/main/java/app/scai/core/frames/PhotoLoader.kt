@@ -34,8 +34,12 @@ class PhotoLoader(context: Context) {
 
     private fun exif(uri: Uri): ExifInterface? = runCatching { resolver.openInputStream(uri)?.use { ExifInterface(it) } }.getOrNull()
 
+    /** What the photo says about itself, without opening the picture. */
+    fun details(uri: Uri): PhotoInfo = details(exif(uri))
+    private fun details(e: ExifInterface?): PhotoInfo = e?.let { runCatching { PhotoInfo.of(it) }.getOrNull() } ?: PhotoInfo()
+
     fun open(uri: Uri, name: String = name(uri), long: Int = FramePhoto.SMALL): FramePhoto {
-        val e = exif(uri); val info = e?.let { runCatching { PhotoInfo.of(it) }.getOrNull() } ?: PhotoInfo()
+        val e = exif(uri); val info = details(e)
         if (raw(uri, name)) {
             // SCAI does not develop RAW files for a frame: it uses the finished JPEG that the camera puts into each of them.
             val jpeg = RawPicture.largest(resolver, uri); val turn = e.turn()

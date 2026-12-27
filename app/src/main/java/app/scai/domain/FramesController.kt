@@ -14,12 +14,14 @@ import app.scai.core.frames.FrameStyle
 import app.scai.core.frames.FrameTemplates
 import app.scai.core.frames.Gear
 import app.scai.core.frames.GearPictures
+import app.scai.core.frames.Maker
 import app.scai.core.frames.PhotoInfo
 import app.scai.core.frames.PhotoLoader
 import app.scai.core.frames.SamplePhoto
 import app.scai.core.frames.Slot
 import app.scai.core.log.ScaiLog
 import app.scai.core.transfer.MediaWriter
+import app.scai.settings.AppSettings
 import app.scai.settings.SettingsRepository
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -85,6 +87,9 @@ sealed interface FrameSaving {
     data class Working(val done: Int, val all: Int) : FrameSaving
     data class Done(val saved: List<Uri>, val place: String, val smaller: Boolean, val failed: List<String>) : FrameSaving
 }
+
+/** Whether the person lets SCAI load pictures of this maker's products. */
+fun AppSettings.loads(maker: Maker): Boolean = if (maker == Maker.SONY) gearPictures else makerPictures
 
 /** Photo frames: what is being edited, the saved styles, and the way from a photo to a finished file. */
 class FramesController(context: Context, private val settings: SettingsRepository, writer: MediaWriter, private val errors: ErrorReporter, private val scope: CoroutineScope, private val store: FrameStore = FrameStore(File(context.filesDir, "frames/frames.json")), val pictures: GearPictures = GearPictures(context), locale: () -> Locale = { Locale.US }) {
@@ -155,6 +160,23 @@ class FramesController(context: Context, private val settings: SettingsRepositor
     /** New details for the photo on the screen; null puts back what the file says. */
     fun details(info: PhotoInfo?) = _draft.update { d -> d?.copy(photos = d.photos.mapIndexed { i, p -> if (i == d.current) p.copy(info = info) else p }) }
 
+    /**
+     * Gives all photos the camera or the [lens] of the one on the screen, whose details are [from]. Every photo keeps the rest of its own details, and its own focal length and
+     * f-number as far as that lens has them. [then] hears how many photos there are.
+     */
+    fun toAll(from: PhotoInfo, lens: Boolean, then: (Int) -> Unit) {
+        val d = _draft.value ?: return; val now = d.photo.uri
+        scope.launch {
+            val files = withContext(Dispatchers.IO) { d.photos.filter { it.uri != now }.associate { it.uri to loader.details(Uri.parse(it.uri)) } }
+            _draft.update { x -> x?.copy(photos = x.photos.map { p ->
+                val file = files[p.uri] ?: return@map p; val i = p.info ?: file; val body = from.body; val glass = from.glass
+                val new = if (lens) (if (glass != null) i.with(glass, file) else i.copy(lens = from.lens)).copy(lensText = from.lensText) else (if (body != null) i.with(body, file) else i.copy(make = from.make, model = from.model)).copy(cameraText = from.cameraText)
+                p.copy(info = new.takeIf { it != file })
+            }) }
+            then(d.photos.size)
+        }
+    }
+
     // ---- gallery
 
     fun tryWith(uris: List<Uri>) { scope.launch { _trial.value = withContext(Dispatchers.IO) { uris.distinct().take(MOST_PHOTOS).map { DraftPhoto(it.toString(), loader.name(it)) } } } }
@@ -179,8 +201,8 @@ class FramesController(context: Context, private val settings: SettingsRepositor
         if (_memory.value.avatar == name) remember { it.copy(avatar = null) }
     }
 
-    /** Loads Sony's picture of [gear] unless it is on the phone already or the person has turned this off. */
-    fun fetch(gear: Gear, again: Boolean = false, back: Boolean = false) { if (settings.current.gearPictures) scope.launch { pictures.fetch(gear, again, back) } }
+    /** Loads the maker's picture of [gear] unless it is on the phone already or the person does not want it. */
+    fun fetch(gear: Gear, again: Boolean = false, back: Boolean = false) { if (settings.current.loads(gear.maker)) scope.launch { pictures.fetch(gear, again, back) } }
     /** The cameras and lenses in the gallery's examples. */
     fun fetchExamples(again: Boolean = false) = SamplePhoto.gear.forEach { (g, back) -> fetch(g, again, back) }
 

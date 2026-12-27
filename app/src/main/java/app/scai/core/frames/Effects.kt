@@ -3,6 +3,9 @@ package app.scai.core.frames
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
+import android.graphics.Paint
+import android.graphics.Path
+import android.graphics.RectF
 import kotlin.math.abs
 import kotlin.math.cbrt
 import kotlin.math.max
@@ -197,7 +200,7 @@ object CutOut {
     /** [x], [y]: where the part lies in the whole picture. */
     class Part(val pixels: IntArray, val width: Int, val height: Int, val area: Int, val x: Int, val y: Int) { fun bitmap(): Bitmap = Bitmap.createBitmap(pixels, width, height, Bitmap.Config.ARGB_8888) }
 
-    fun of(b: Bitmap, floor: Int = b.height, open: Boolean = false, rings: Boolean = false): List<Part> { val px = IntArray(b.width * b.height); b.getPixels(px, 0, b.width, 0, 0, b.width, b.height); return parts(px, b.width, b.height, floor, open, rings) }
+    fun of(b: Bitmap, floor: Int = b.height, open: Boolean = false, rings: Boolean = false, veil: Boolean = false): List<Part> { val px = IntArray(b.width * b.height); b.getPixels(px, 0, b.width, 0, 0, b.width, b.height); return parts(px, b.width, b.height, floor, open, rings, veil) }
 
     /** A picture that is transparent around the product already: only the empty edge goes. */
     fun trimmed(b: Bitmap): Part? {
@@ -210,14 +213,41 @@ object CutOut {
     }
 
     /**
+     * One lens of a picture that shows several, or that stands on a mirror: only what lies inside the outline counts, and there the white is
+     * taken off as usual. Null when this is not the picture that the outline was made for.
+     */
+    internal fun inside(b: Bitmap, o: Outline, veil: Boolean = false): Part? {
+        val f = b.width.toFloat() / o.width; if (abs(b.height - o.height * f) > 2f) return null
+        val way = Path().apply { for (i in o.points.indices step 2) if (i == 0) moveTo(o.points[0] * f, o.points[1] * f) else lineTo(o.points[i] * f, o.points[i + 1] * f); close() }
+        val box = RectF().also { @Suppress("DEPRECATION") way.computeBounds(it, true) }
+        val x0 = max(0, box.left.toInt() - EDGE); val y0 = max(0, box.top.toInt() - EDGE); val w = min(b.width, box.right.toInt() + EDGE) - x0; val h = min(b.height, box.bottom.toInt() + EDGE) - y0
+        val px = IntArray(w * h); b.getPixels(px, 0, w, x0, y0, w, h)
+        val cover = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888).let { m -> Canvas(m).run { translate(-x0.toFloat(), -y0.toFloat()); drawPath(way, Paint(Paint.ANTI_ALIAS_FLAG)) }; IntArray(w * h).also { m.getPixels(it, 0, w, 0, 0, w, h) } }
+        val all = px.copyOf(); for (i in px.indices) if (cover[i] ushr 24 < 6) px[i] = Color.WHITE
+        val p = parts(px, w, h, open = o.open, veil = veil).firstOrNull() ?: return null
+        for (y in 0 until p.height) for (x in 0 until p.width) {
+            val i = y * p.width + x; val j = (y + p.y) * w + x + p.x; if (p.pixels[i] ushr 24 == 0) continue
+            // Where the outline and not the white ground ends the lens, its edge is as bright as it looks.
+            val c = if (whiteNear(all, x + p.x, y + p.y, w, h, veil)) p.pixels[i] else all[j] or (255 shl 24)
+            p.pixels[i] = ((c ushr 24) * (cover[j] ushr 24) / 255 shl 24) or (c and 0xFFFFFF)
+        }
+        return Part(p.pixels, p.width, p.height, p.area, p.x + x0, p.y + y0)
+    }
+    private fun white(c: Int): Boolean { val r = c shr 16 and 255; val g = c shr 8 and 255; val b = c and 255; val lo = min(r, min(g, b)); return lo >= WHITE && max(r, max(g, b)) - lo <= 9 }
+    private fun whiteNear(px: IntArray, x: Int, y: Int, w: Int, h: Int, veil: Boolean): Boolean {
+        for (dy in -2..2) for (dx in -2..2) { val nx = x + dx; val ny = y + dy; if (nx in 0 until w && ny in 0 until h && px[ny * w + nx].let { white(it) || veil && light(it) >= 245 }) return true }
+        return false
+    }
+
+    /**
      * The separate products of the picture, largest first: Sony shows some cameras in two colours at once. Captions are left out.
      * From the row [floor] down lies the shadow that the product throws on the ground; it becomes a shadow on any ground. [open]: the ground
      * also shows through the openings of the product, such as the one below a handle. [rings]: and through the rings of a camera's strap.
+     * [veil]: the picture's compression has left nearly white pixels all around the product.
      */
-    fun parts(px: IntArray, w: Int, h: Int, floor: Int = h, open: Boolean = false, rings: Boolean = false): List<Part> {
+    fun parts(px: IntArray, w: Int, h: Int, floor: Int = h, open: Boolean = false, rings: Boolean = false, veil: Boolean = false): List<Part> {
         val outside = BooleanArray(px.size)
         val queue = IntArray(px.size); var head = 0; var tail = 0
-        fun white(c: Int): Boolean { val r = c shr 16 and 255; val g = c shr 8 and 255; val b = c and 255; val lo = min(r, min(g, b)); return lo >= WHITE && max(r, max(g, b)) - lo <= 9 }
         fun visit(i: Int) { if (!outside[i] && white(px[i])) { outside[i] = true; queue[tail++] = i } }
         for (x in 0 until w) { visit(x); visit((h - 1) * w + x) }
         for (y in 0 until h) { visit(y * w); visit(y * w + w - 1) }
@@ -226,6 +256,16 @@ object CutOut {
             if (x > 0) visit(i - 1); if (x < w - 1) visit(i + 1); if (y > 0) visit(i - w); if (y < h - 1) visit(i + w)
         }
         for (i in floor.coerceAtMost(h) * w until px.size) if (light(px[i]) >= 250) outside[i] = true
+        if (veil) {
+            // From the ground inwards, not further than the veil can reach: a light on the product stays.
+            tail = 0; for (i in px.indices) if (outside[i]) queue[tail++] = i
+            head = 0
+            repeat(VEIL) {
+                val end = tail
+                fun lift(j: Int) { if (!outside[j] && light(px[j]) >= 238) { outside[j] = true; queue[tail++] = j } }
+                while (head < end) { val i = queue[head++]; val x = i % w; if (x > 0) lift(i - 1); if (x < w - 1) lift(i + 1); if (i >= w) lift(i - w); if (i < px.size - w) lift(i + w) }
+            }
+        }
         val seen = BooleanArray(px.size)
         /** Pure white around [start] that the product encloses: its pixels are the first [tail] of the queue. */
         fun enclosed(start: Int) {
@@ -325,4 +365,6 @@ object CutOut {
     }
     private const val WHITE = 253
     private const val OPENING = 90
+    private const val EDGE = 6
+    private const val VEIL = 10
 }

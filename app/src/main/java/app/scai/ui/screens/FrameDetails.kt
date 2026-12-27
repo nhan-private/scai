@@ -36,6 +36,7 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.ImeAction
@@ -129,10 +130,10 @@ internal fun DetailsTab(vm: AppViewModel, draft: FrameDraft, photo: FramePhoto?,
         if (draft.photo.info != null) GlassChip(t("Details from the file"), false, { frames.details(null) }, icon = Glyph.Restore)
     }
     editing?.let { f ->
-        val done: (PhotoInfo) -> Unit = { editing = null; frames.details(it) }
+        val done: (PhotoInfo) -> Unit = { editing = null; frames.details(it.takeIf { i -> i != photo.file }) }
         when (f) {
-            Field.MODEL -> GearPicker(t("Choose the camera"), GearDatabase.bodies, info.cameraName, { done(info.copy(make = "SONY", model = it.code)) }, { done(info.copy(make = null, model = it)) }) { editing = null }
-            Field.LENS -> GearPicker(t("Choose the lens"), GearDatabase.lenses, info.lensName, { done(info.copy(lens = it.label)) }, { done(info.copy(lens = it)) }) { editing = null }
+            Field.MODEL -> GearPicker(t("Choose the camera"), GearDatabase.bodies, info.cameraName, { done(info.with(it, photo.file)) }, { done(info.named(it, lens = false)) }) { editing = null }
+            Field.LENS -> GearPicker(t("Choose the lens"), GearDatabase.lensesFor(info.body), info.lensName, { done(info.with(it, photo.file)) }, { done(info.named(it, lens = true)) }) { editing = null }
             else -> TextDialog(t(f.label), DetailText.of(f, info), DetailText.example(f), t("Empty = not shown."), numbers = f != Field.DATE && f != Field.TIME && f != Field.SHUTTER,
                 check = { if (DetailText.apply(f, it, info) == null) "SCAI cannot read this. Write it like the example." else null }, onDismiss = { editing = null }) { s -> DetailText.apply(f, s, info)?.let(done) }
         }
@@ -175,7 +176,7 @@ private fun AvatarRow(vm: AppViewModel, draft: FrameDraft) {
 }
 
 @Composable
-private fun TextDialog(title: String, initial: String, example: String, note: String, numbers: Boolean = false, check: (String) -> String? = { null }, onDismiss: () -> Unit, onDone: (String) -> Unit) = GlassDialog(onDismiss, maxWidth = 420.dp) {
+internal fun TextDialog(title: String, initial: String, example: String, note: String, numbers: Boolean = false, check: (String) -> String? = { null }, onDismiss: () -> Unit, onDone: (String) -> Unit) = GlassDialog(onDismiss, maxWidth = 420.dp) {
     var text by remember { mutableStateOf(initial) }
     val problem = check(text)
     DialogTitle(title)
@@ -189,9 +190,9 @@ private fun TextDialog(title: String, initial: String, example: String, note: St
     }
 }
 
-/** Finds a Sony camera or a lens by any part of its name or code; a name that is not in the list can be used as it is written. */
+/** Finds a camera or a lens by any part of its name or code; a name that is not in the list can be used as it is written. */
 @Composable
-private fun <T : Gear> GearPicker(title: String, all: List<T>, now: String?, onPick: (T) -> Unit, onName: (String?) -> Unit, onDismiss: () -> Unit) = GlassDialog(onDismiss, maxWidth = 460.dp, padding = 0.dp, gap = 0.dp, scroll = false) {
+internal fun <T : Gear> GearPicker(title: String, all: List<T>, now: String?, onPick: (T) -> Unit, onName: (String?) -> Unit, onDismiss: () -> Unit) = GlassDialog(onDismiss, maxWidth = 460.dp, padding = 0.dp, gap = 0.dp, scroll = false) {
     var text by remember { mutableStateOf("") }
     val found = remember(text) { val w = text.trim().lowercase().replace("a", "α").let { listOf(text.trim().lowercase(), it) }.distinct(); all.filter { g -> w.any { q -> q.split(' ').all { p -> g.label.lowercase().contains(p) || g.code.lowercase().replace("-", "").contains(p.replace("-", "")) } } } }
     SheetHeader(title, onDismiss, Modifier.padding(start = 22.dp, end = 12.dp, top = 14.dp, bottom = 6.dp))
@@ -199,7 +200,10 @@ private fun <T : Gear> GearPicker(title: String, all: List<T>, now: String?, onP
     LazyColumn(Modifier.weight(1f, fill = false).heightIn(max = 420.dp), contentPadding = PaddingValues(start = 10.dp, end = 10.dp, bottom = 12.dp)) {
         if (text.isNotBlank() && found.none { it.label.equals(text.trim(), true) }) item(key = "own") { PickRow(t("Use “%s”", text.trim()), false) { onName(text.trim()) } }
         if (text.isBlank()) item(key = "none") { PickRow(t("Show nothing"), now == null) { onName(null) } }
-        items(found, key = { it.code }) { g -> PickRow(g.label, g.label == now) { onPick(g) } }
+        found.groupBy { it.group }.forEach { (group, gear) ->
+            item(key = group.name) { Text(t(group.label), style = ScaiType.label, color = ScaiColors.TextTertiary, modifier = Modifier.padding(start = 14.dp, top = 12.dp, bottom = 4.dp).semantics { heading() }) }
+            items(gear, key = { it.code }) { g -> PickRow(g.label, g.label == now) { onPick(g) } }
+        }
     }
 }
 

@@ -3,22 +3,37 @@ package app.scai.core.frames
 import app.scai.core.compat.CameraDatabase
 import app.scai.core.compat.CameraModel
 import app.scai.core.compat.Family
+import java.util.Optional
+import java.util.concurrent.ConcurrentHashMap
 import kotlin.math.abs
 
+/** Who made a camera or a lens; its picture comes from the maker's own [site]. */
+enum class Maker(val label: String, val site: String) {
+    SONY("Sony", "sony.jp"), ZEISS("ZEISS", "zeiss.com"), SIGMA("SIGMA", "sigma-global.com"), TAMRON("TAMRON", "tamron.com"), VILTROX("VILTROX", "viltrox.com"), ARRI("ARRI", "arri.com")
+}
+
+/** What a lens fits on. ARRI's LPL is wider than PL: such a lens needs a camera or an adapter with that mount. */
+enum class Mount { E, A, PL, LPL }
+
 /** The maker's line that a lens belongs to; it decides which mark a frame shows beside the lens. */
-enum class LensLine { G_MASTER, G, ZEISS, SONY, OTHER }
+enum class LensLine { G_MASTER, G, ZEISS, SONY, SIGMA, TAMRON, VILTROX, ARRI }
 
 /** The parts of a long row of cameras or lenses, in the order of the row. */
 enum class GearGroup(val label: String) {
     ALPHA("Alpha"), FX("FX, FS"), CINE_ALTA("CineAlta"), ZV("ZV"), RX("RX"), CAMERAS("Others"),
-    G_MASTER("G Master"), G("G"), ZEISS("ZEISS"), E_MOUNT("E, FE"), A_MOUNT("A-mount"),
+    G_MASTER("G Master"), G("G"), ZEISS("ZEISS"), E_MOUNT("E, FE"), SIGMA("SIGMA"), TAMRON("TAMRON"), VILTROX("VILTROX"), ZEISS_CINE("ZEISS Cine"), ARRI("ARRI"), A_MOUNT("A-mount"),
 }
 
-/** Something that a frame can show a picture of: a camera or a lens. [code] is the maker's model code. */
-sealed interface Gear { val code: String; val label: String; val group: GearGroup }
+/**
+ * Something that a frame can show a picture of: a camera or a lens. [code] is the maker's model code and safe as the name of a file.
+ * [pictured] is the code of what stands in the picture: another lens of the same line when the maker shows only that one.
+ */
+sealed interface Gear { val code: String; val label: String; val group: GearGroup; val maker: Maker; val pictured: String }
 
 /** [mark]: the line that a cinema camera belongs to; Sony's name for all others. */
 data class Body(override val code: String, override val label: String, val family: Family, val zeissLens: Boolean, val mark: Mark = Mark.SONY) : Gear {
+    override val maker: Maker get() = Maker.SONY
+    override val pictured: String get() = code
     override val group: GearGroup get() = when {
         mark == Mark.CINE_ALTA -> GearGroup.CINE_ALTA
         family == Family.CINEMA -> GearGroup.FX
@@ -29,11 +44,26 @@ data class Body(override val code: String, override val label: String, val famil
     }
     /** "ILME-FX30" is written "FX30" on the camera, "ILCE-7M4" is "α7 IV". */
     val alpha: Boolean get() = label.startsWith("α")
+    /** Cinema cameras with a PL mount, of their own or on the adapter that comes with them. */
+    val pl: Boolean get() = mark == Mark.CINE_ALTA || code == "PMW-F3L"
+    /** The lens is built in: no other lens can stand beside this camera. */
+    val fixed: Boolean get() = FIXED.containsMatchIn(code)
+    /** α and SLT cameras with the A-mount. */
+    val aMount: Boolean get() = code.startsWith("ILCA-") || code.startsWith("SLT-") || code.startsWith("DSLR-")
+
+    private companion object { val FIXED = Regex("^(DSC|HDR|FDR|ZV-1)") }
 }
 
-data class Lens(override val code: String, override val label: String, val line: LensLine) : Gear {
+/** [like]: code of the lens whose picture stands for this one, see [OtherLenses]. */
+data class Lens(override val code: String, override val label: String, val line: LensLine, override val maker: Maker = Maker.SONY, val mount: Mount = Mount.E, val like: String? = null) : Gear {
+    override val pictured: String get() = like ?: code
     override val group: GearGroup get() = when {
-        code.startsWith("SAL") -> GearGroup.A_MOUNT
+        mount == Mount.A -> GearGroup.A_MOUNT
+        maker == Maker.SIGMA -> GearGroup.SIGMA
+        maker == Maker.TAMRON -> GearGroup.TAMRON
+        maker == Maker.VILTROX -> GearGroup.VILTROX
+        maker == Maker.ARRI -> GearGroup.ARRI
+        maker == Maker.ZEISS && stop == "T" -> GearGroup.ZEISS_CINE
         line == LensLine.G_MASTER -> GearGroup.G_MASTER
         line == LensLine.G -> GearGroup.G
         line == LensLine.ZEISS -> GearGroup.ZEISS
@@ -44,8 +74,8 @@ data class Lens(override val code: String, override val label: String, val line:
     val tele: Double get() = numbers.focal.endInclusive
     val aperture: Double? get() = numbers.aperture
     val zoom: Boolean get() = tele > wide
-    /** ZEISS's own families and the lenses that Sony and ZEISS made together. */
-    val zeiss: Boolean get() = line == LensLine.ZEISS
+    /** The name without its maker, for places where the maker's mark stands beside it: "35mm F1.4 DG II | Art", "Master Prime 35/T1.3". */
+    val plain: String get() = if (maker == Maker.SONY) label else label.substringAfter(' ')
     /** Cinema lenses are marked with T-stops. */
     val stop: String get() = if (T_STOP.containsMatchIn(label)) "T" else "f/"
     private companion object { val T_STOP = Regex("""\bT\d""") }
@@ -57,6 +87,8 @@ internal object LensName {
 
     private val MILLIMETRES = Regex("""(\d+(?:\.\d+)?)(?:\s*-\s*(\d+(?:\.\d+)?))?\s*mm""", RegexOption.IGNORE_CASE)
     private val F_NUMBER = Regex("""(?:\bF/?|\bf/?|\bT)\s?(\d+(?:\.\d+)?)""")
+    /** "Signature Prime 35/T1.8", "Alura Zoom 18-80/T2.6", "Ultra Prime 8R/T2.8": ARRI's way. */
+    private val T_LAST = Regex("""(\d+(?:\.\d+)?)(?:-(\d+(?:\.\d+)?))?R?/T(\d+(?:\.\d+)?)""")
     /** "ZEISS Batis 1.8/85", "Loxia 2/35": f-number first. */
     private val F_FIRST = Regex("""(\d+(?:\.\d+)?)\s*/\s*(\d+(?:\.\d+)?)""")
 
@@ -65,13 +97,14 @@ internal object LensName {
             val a = m.groupValues[1].toDouble()
             return Numbers(a..(m.groupValues[2].toDoubleOrNull() ?: a).coerceAtLeast(a), F_NUMBER.find(name, m.range.last)?.groupValues?.get(1)?.toDoubleOrNull())
         }
+        T_LAST.find(name)?.let { m -> val a = m.groupValues[1].toDouble(); return Numbers(a..(m.groupValues[2].toDoubleOrNull() ?: a), m.groupValues[3].toDouble()) }
         F_FIRST.find(name)?.let { m -> val f = m.groupValues[2].toDouble(); return Numbers(f..f, m.groupValues[1].toDoubleOrNull()) }
         return Numbers(0.0..0.0, null)
     }
 }
 
 /**
- * Sony's cameras and lenses, and the lenses of ZEISS for Sony cameras, as far as frames need them: the name to print, the mark
+ * Sony's cameras and lenses and the lenses of other makers for them, as far as frames need them: the name to print, the mark
  * that goes with it. Names of lenses on sale are those of Sony's own product list (sony.jp, read 2026-12-26);
  * docs/PHOTO_FRAMES.md lists the sources.
  */
@@ -102,10 +135,10 @@ object GearDatabase {
 
     private fun l(code: String, name: String) = Lens(code, name, when {
         Regex("""\bGM\b""").containsMatchIn(name) -> LensLine.G_MASTER
-        "T*" in name || "ZEISS" in name -> LensLine.ZEISS
+        "T*" in name -> LensLine.ZEISS
         Regex("""\bG\b""").containsMatchIn(name) -> LensLine.G
         else -> LensLine.SONY
-    })
+    }, mount = if (code.startsWith("SAL")) Mount.A else Mount.E)
 
     /** E-mount. */
     private val e = listOf(
@@ -145,14 +178,16 @@ object GearDatabase {
         l("SAL300F28G2", "300mm F2.8 G SSM II"), l("SAL500F40G", "500mm F4 G SSM"), l("SAL500F80", "500mm F8 Reflex"),
     )
 
-    /** ZEISS's own lenses with autofocus or contacts for the E-mount. */
-    private val zeiss = listOf(
-        l("BATIS-18", "ZEISS Batis 18mm F2.8"), l("BATIS-25", "ZEISS Batis 25mm F2"), l("BATIS-40", "ZEISS Batis 40mm F2 CF"), l("BATIS-85", "ZEISS Batis 85mm F1.8"), l("BATIS-135", "ZEISS Batis 135mm F2.8"),
-        l("LOXIA-21", "ZEISS Loxia 21mm F2.8"), l("LOXIA-25", "ZEISS Loxia 25mm F2.4"), l("LOXIA-35", "ZEISS Loxia 35mm F2"), l("LOXIA-50", "ZEISS Loxia 50mm F2"), l("LOXIA-85", "ZEISS Loxia 85mm F2.4"),
-        l("TOUIT-12", "ZEISS Touit 12mm F2.8"), l("TOUIT-32", "ZEISS Touit 32mm F1.8"), l("TOUIT-50", "ZEISS Touit 50mm F2.8 Macro"),
-    )
+    /** Lenses that write their name into photos the way Sony does. */
+    private val photo = e + OtherLenses.zeissPhoto + a
+    val lenses: List<Lens> = (photo + OtherLenses.sigma + OtherLenses.tamron + OtherLenses.viltrox + OtherLenses.zeissCine + OtherLenses.arri).sortedBy { it.group }
+    private val byCode = lenses.associateBy { it.code }
 
-    val lenses: List<Lens> = (e + zeiss + a).sortedBy { it.group }
+    /** All lenses, those that fit the camera first: a VENICE with its PL mount is shown with ARRI's and ZEISS's cinema lenses, an α99 II with A-mount lenses. */
+    fun lensesFor(body: Body?): List<Lens> {
+        val first = when { body?.pl == true -> listOf(GearGroup.ZEISS_CINE, GearGroup.ARRI); body?.aMount == true -> listOf(GearGroup.A_MOUNT); else -> return lenses }
+        return lenses.sortedBy { l -> first.indexOf(l.group).let { if (it < 0) first.size else it } }
+    }
 
     /** The camera that wrote a photo, by the model in the file ("ILME-FX30") or by its name ("VENICE 2"); null for anything that is not a Sony camera SCAI knows. */
     fun body(exifModel: String?): Body? {
@@ -160,7 +195,10 @@ object GearDatabase {
         return cinema.firstOrNull { it.code == code || it.label.uppercase() == code } ?: CameraDatabase.find(exifModel)?.let { m -> bodies.firstOrNull { it.code == m.code } }
     }
 
-    fun lens(code: String?): Lens? = lenses.firstOrNull { it.code == code }
+    fun lens(code: String?): Lens? = byCode[code]
+
+    /** Names are looked up again and again while a frame is drawn. */
+    private val found = ConcurrentHashMap<String, Optional<Lens>>()
 
     /**
      * The lens named in a photo. The exact name is enough; otherwise the focal length, the f-number and the line must agree, because makers
@@ -168,18 +206,29 @@ object GearDatabase {
      */
     fun lensNamed(exifLens: String?): Lens? {
         val said = exifLens?.trim()?.takeIf { it.isNotEmpty() } ?: return null
+        if (found.size > 400) found.clear()
+        return found.getOrPut(said) { Optional.ofNullable(named(said)) }.orElse(null)
+    }
+
+    private fun named(said: String): Lens? {
         val plain = plain(said)
         lenses.firstOrNull { plain(it.label) == plain }?.let { return it }
         lenses.firstOrNull { it.code.equals(said, true) }?.let { return it }
-        // Another maker's lens with the same numbers is another lens.
-        if (OTHER_MAKERS.any { said.contains(it, true) }) return null
+        OLD_NAMES[said.uppercase().replace("F/", "F").removePrefix("TAMRON ")]?.let { return lens(it) }
         val n = LensName.numbers(said)
         if (n.focal.start <= 0.0) return null
+        // Another maker's lens with the same numbers is another lens.
+        when {
+            said.contains("VILTROX", true) -> return viltrox(said, n)
+            said.contains("TAMRON", true) || TAMRON_CODE.containsMatchIn(said) || said.contains("Di III", true) -> return tamron(said, n)
+            said.contains("SIGMA", true) || SIGMA_LINE.containsMatchIn(said) || SIGMA_KIND.containsMatchIn(said) -> return sigma(said, n)
+            OTHER_MAKERS.any { said.contains(it, true) } -> return null
+        }
         val words = words(said)
-        // A word that stands in no name of the list ("DG DN", "Di III", "AF") belongs to another maker.
+        // A word that stands in no name of the list ("AF", "SP", "XR") belongs to another maker.
         if ((words - vocabulary).isNotEmpty()) return null
         val mount = words intersect MOUNTS
-        val fit = lenses.filter { mount.isEmpty() || (words(it.label) intersect MOUNTS) == mount }.filter { abs(it.wide - n.focal.start) < .6 && abs(it.tele - n.focal.endInclusive) < .6 && (n.aperture == null || it.aperture == null || abs(it.aperture!! - n.aperture) < .06) }
+        val fit = photo.filter { (mount.isEmpty() || (words(it.label) intersect MOUNTS) == mount) && same(it, n) }
         val best = fit.map { it to (words(it.label) intersect words).size * 2 - (words(it.label) - words).size - (words - words(it.label)).size }.sortedByDescending { it.second }
         if (best.isEmpty()) return null
         // "24-70mm F2.8" alone may be one of three lenses: better the name as it stands in the file than a wrong picture.
@@ -187,11 +236,47 @@ object GearDatabase {
         return best[0].first.takeIf { (words(it.label) - words - WEAK).isEmpty() }
     }
 
-    private val vocabulary by lazy { lenses.flatMap { words(it.label) }.toSet() }
+    private fun same(l: Lens, n: LensName.Numbers) = abs(l.wide - n.focal.start) < .6 && abs(l.tele - n.focal.endInclusive) < .6 && (n.aperture == null || l.aperture == null || abs(l.aperture!! - n.aperture) < .06)
+
+    /** "24-70mm F2.8 DG DN | Art 019": numbers, line and year; the letters tell the versions apart when the year is missing. */
+    private fun sigma(said: String, n: LensName.Numbers): Lens? {
+        val line = SIGMA_LINE.find(said); val kind = kind(said) - setOf("SIGMA", "ART", "CONTEMPORARY", "SPORT", "SPORTS", "E", "FE", "FOR", "SONY", "|")
+        val fit = OtherLenses.sigma.filter { l -> same(l, n) && (line == null || l.code[6] == line.groupValues[1][0].lowercaseChar() && line.groupValues[2].let { it.isEmpty() || l.code.startsWith(it, 7) }) }
+        fun kindOf(l: Lens) = kind(l.plain.substringBefore(" |"))
+        return fit.singleOrNull { kindOf(it) == kind } ?: fit.singleOrNull()?.takeIf { (kind - kindOf(it)).isEmpty() }
+    }
+
+    /** "E 70-180mm F2.8 A056": the model number decides; without it the name must be complete. */
+    private fun tamron(said: String, n: LensName.Numbers): Lens? {
+        TAMRON_CODE.find(said)?.let { return lens("TAMRON-${it.groupValues[1].uppercase()}") }
+        val kind = kind(said) - setOf("TAMRON", "E", "FE", "FOR", "SONY")
+        return OtherLenses.tamron.filter { same(it, n) && kind(it.plain) == kind }.singleOrNull()
+    }
+
+    /** "Viltrox 35mm F1.8 II FE EVO", "Viltrox 25mm F1.7 E": a second version and the EVO line are always named, the others not always. */
+    private fun viltrox(said: String, n: LensName.Numbers): Lens? {
+        val kind = kind(said) intersect setOf("LAB", "PRO", "AIR", "EVO", "II")
+        val fit = OtherLenses.viltrox.filter { l -> same(l, n) && l.stop == (if (T_STOP.containsMatchIn(said)) "T" else "f/") }.map { it to kind(it.plain) }.filter { (_, k) -> ("EVO" in k) == ("EVO" in kind) && ("II" !in k || "II" in kind) && (kind - k - "II").isEmpty() }
+        return (fit.singleOrNull { (_, k) -> (k intersect setOf("LAB", "PRO", "AIR", "EVO", "II")) == kind } ?: fit.singleOrNull())?.first
+    }
+
+    /** Everything of a name but its numbers: "DG", "DN", "II", "G2". */
+    private fun kind(s: String) = s.uppercase().split(' ', '|').filter { w -> w.isNotEmpty() && !w.first().isDigit() && !NUMBER_WORD.matches(w) }.toSet()
+    private val NUMBER_WORD = Regex("""[FT]/?[\d.-]+|\d{3}""")
+    private val T_STOP = Regex("""\bT\d""", RegexOption.IGNORE_CASE)
+    private val TAMRON_CODE = Regex("""\b([ABF]0\d{2})[A-Z]?\b""", RegexOption.IGNORE_CASE)
+    private val SIGMA_LINE = Regex("""\b(Art|Contemporary|Sports?)\b\s*(\d{3})?""", RegexOption.IGNORE_CASE)
+    private val SIGMA_KIND = Regex("""\bD[GC]\b""")
+
+    /** What cameras wrote before the makers updated them, as recorded by ExifTool and Lensfun. */
+    private val OLD_NAMES = mapOf("E 28-75MM F2.8-2.8" to "TAMRON-A036", "E 17-28MM F2.8-2.8" to "TAMRON-A046", "E 24MM F2.8" to "TAMRON-F051",
+        "E 25MM F2" to "BATIS-25", "E 85MM F1.8" to "BATIS-85", "E 21MM F2.8" to "LOXIA-21", "E 50MM F2" to "LOXIA-50", "E 12MM F2.8" to "TOUIT-12", "E 32MM F1.8" to "TOUIT-32")
+
+    private val vocabulary by lazy { photo.flatMap { words(it.label) }.toSet() }
     private val MOUNTS = setOf("FE", "E", "DT")
     /** Parts of a name that some cameras leave out. */
     private val WEAK = setOf("FE", "E", "DT", "OSS", "SSM", "SAM", "ZA", "T*", "ZEISS", "MACRO", "VARIO-TESSAR", "VARIO-SONNAR", "SONNAR", "PLANAR", "DISTAGON", "CF")
-    private val OTHER_MAKERS = listOf("SIGMA", "TAMRON", "SAMYANG", "ROKINON", "VILTROX", "VOIGTLANDER", "TOKINA", "LAOWA", "MEIKE", "TTARTISAN", "7ARTISANS", "YONGNUO", "SIRUI", "THYPOCH", "BROTHIN", "CANON", "NIKON", "LEICA")
+    private val OTHER_MAKERS = listOf("SAMYANG", "ROKINON", "VOIGTLANDER", "TOKINA", "LAOWA", "MEIKE", "TTARTISAN", "7ARTISANS", "YONGNUO", "SIRUI", "THYPOCH", "BROTHIN", "CANON", "NIKON", "LEICA")
     private fun plain(s: String) = s.uppercase().replace("F/", "F").filter { it.isLetterOrDigit() || it == '.' || it == '-' }
     private fun words(s: String) = s.uppercase().split(' ').filter { w -> w.isNotEmpty() && w.none(Char::isDigit) || w == "T*" }.toSet()
 }

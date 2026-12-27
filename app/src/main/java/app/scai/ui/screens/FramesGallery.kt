@@ -57,7 +57,6 @@ import app.scai.core.frames.FramePhoto
 import app.scai.core.frames.FrameTemplate
 import app.scai.core.frames.FrameTemplates
 import app.scai.core.frames.GearPicture
-import app.scai.core.frames.GearSource
 import app.scai.core.frames.SamplePhoto
 import app.scai.domain.FramesController
 import app.scai.ui.AppViewModel
@@ -142,7 +141,7 @@ internal fun FramesGallery(vm: AppViewModel, bottom: Dp) {
             }
             if (list.isNotEmpty()) item(span = StaggeredGridItemSpan.FullLine, key = "sources") {
                 Text(
-                    listOfNotNull(if (settings.gearPictures) t("Pictures of cameras and lenses: Sony, loaded from %s for private use.", GearSource.SITE) else null, if (trial.isEmpty()) t("The example photos are free of rights; their shooting details are made up.") else null).joinToString(" "),
+                    listOfNotNull(if (settings.gearPictures) t("Product pictures belong to their makers. SCAI loads them from the makers' sites for private use.") else null, if (trial.isEmpty()) t("The example photos are free of rights; their shooting details are made up.") else null).joinToString(" "),
                     style = ScaiType.label, color = ScaiColors.TextTertiary, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 10.dp),
                 )
             }
@@ -156,7 +155,7 @@ private fun PicturesMissing(vm: AppViewModel) {
     val states by vm.graph.frames.pictures.states.collectAsState()
     if (states.values.none { it is GearPicture.Failed } || states.values.any { it == GearPicture.Loading }) return
     Row(Modifier.padding(start = 4.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-        Text(t("Pictures of cameras and lenses could not be loaded from %s.", GearSource.SITE), style = ScaiType.caption, color = ScaiColors.TextSecondary, modifier = Modifier.weight(1f))
+        Text(t("The pictures of cameras and lenses could not be loaded."), style = ScaiType.caption, color = ScaiColors.TextSecondary, modifier = Modifier.weight(1f))
         GlassChip(t("Try again"), false, { vm.graph.frames.fetchExamples(again = true) }, icon = Glyph.Refresh)
     }
 }

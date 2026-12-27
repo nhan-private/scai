@@ -4,7 +4,10 @@ import org.json.JSONArray
 import org.json.JSONObject
 
 /** The mark beside the details. AUTO is Sony's word mark, or the mark of the lens where a frame is about the lens. */
-enum class Mark(val label: String) { AUTO("Automatic"), NONE("No logo"), SONY("SONY"), ALPHA("α"), G_MASTER("G Master"), G("G lens"), ZEISS("ZEISS"), CINEMA_LINE("Cinema Line"), CINE_ALTA("CineAlta"), OWN("Your logo") }
+enum class Mark(val label: String) {
+    AUTO("Automatic"), NONE("No logo"), SONY("SONY"), ALPHA("α"), G_MASTER("G Master"), G("G lens"), ZEISS("ZEISS"), CINEMA_LINE("Cinema Line"), CINE_ALTA("CineAlta"), OWN("Your logo"),
+    SIGMA("SIGMA"), TAMRON("TAMRON"), VILTROX("VILTROX"), ARRI("ARRI")
+}
 
 enum class Device(val label: String) { BODY("Camera"), LENS("Lens"), BOTH("Camera and lens"), OWN("Your picture"), NONE("No picture") }
 

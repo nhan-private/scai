@@ -29,7 +29,7 @@ import androidx.compose.ui.unit.dp
 import androidx.documentfile.provider.DocumentFile
 import app.scai.BuildConfig
 import app.scai.R
-import app.scai.core.frames.GearSource
+import app.scai.core.frames.Maker
 import app.scai.settings.CameraSaveTarget
 import app.scai.settings.FormatFilter
 import app.scai.settings.InputProfile
@@ -75,6 +75,7 @@ fun SettingsScreen(vm: AppViewModel, bars: PaddingValues, onLanguageChanged: () 
     var pick by rememberSaveable { mutableStateOf<Pick?>(null) }
     var restore by rememberSaveable { mutableStateOf(false) }
     var licences by rememberSaveable { mutableStateOf(false) }
+    var makers by rememberSaveable { mutableStateOf(false) }
     val chooseFolder = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri: Uri? ->
         if (uri != null) {
             runCatching { context.contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION) }
@@ -143,9 +144,11 @@ fun SettingsScreen(vm: AppViewModel, bars: PaddingValues, onLanguageChanged: () 
             SectionHeader(t("Photo frames"))
             GlassCard {
                 ToggleRow(t("Load Sony's product pictures"), s.gearPictures, { v -> repo.setGearPictures(v) },
-                    t("Pictures of cameras and lenses come from %s, stay on this phone and are for private use only.", GearSource.SITE), Glyph.Camera, Tone.Violet)
+                    t("Pictures of cameras and lenses come from %s, stay on this phone and are for private use only.", Maker.SONY.site), Glyph.Camera, Tone.Violet)
                 Hairline()
-                SettingRow(t("Delete Sony's pictures"), t("They are loaded again when a frame needs them."), Glyph.Trash, Tone.Red, onClick = { vm.graph.frames.pictures.forgetFetched(); vm.toast("Pictures deleted", ToastKind.DONE) })
+                ToggleRow(t("Load pictures of other lenses"), s.makerPictures, { v -> if (v) makers = true else repo.setMakerPictures(false) }, t("SIGMA, TAMRON, VILTROX, ZEISS and ARRI, each from its own site."), Glyph.Aperture, Tone.Blue)
+                Hairline()
+                SettingRow(t("Delete the product pictures"), t("They are loaded again when a frame needs them."), Glyph.Trash, Tone.Red, onClick = { vm.graph.frames.pictures.forgetFetched(); vm.toast("Pictures deleted", ToastKind.DONE) })
             }
 
             SectionHeader(t("About SCAI"))
@@ -176,6 +179,7 @@ fun SettingsScreen(vm: AppViewModel, bars: PaddingValues, onLanguageChanged: () 
         }, { pick = null })
         null -> {}
     }
+    if (makers) MakerPicturesDialog({ makers = false }) { makers = false; repo.setMakerPictures(true) }
     if (restore) ConfirmDialog(Glyph.Restore, t("Reset monitoring tools?"), t("Zebra, peaking, scopes and guides go back to their defaults. Your LUTs stay."), t("Reset"),
         { repo.restoreMonitorDefaults(); restore = false; vm.toast("Monitoring tools reset", ToastKind.DONE) }, { restore = false }, danger = false, dismiss = t("Cancel"))
     if (licences) Licences { licences = false }

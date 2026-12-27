@@ -36,10 +36,9 @@ import kotlin.math.roundToInt
 
 /**
  * Where Sony shows its products on a white ground, seen from the front and from behind. The addresses are the ones that Sony's own product
- * pages use; every name was checked one by one (docs/PHOTO_FRAMES.md).
+ * pages use; every name was checked one by one (docs/PHOTO_FRAMES.md). Other makers' lenses stand in [OtherLenses].
  */
 object GearSource {
-    const val SITE = "sony.jp"
     private const val PICTURES = "https://www.sony.jp/products/picture/"
     private const val SCENE7 = "https://sony.scene7.com/is/image/sonyglobalsolutions/"
 
@@ -85,13 +84,14 @@ object GearSource {
         "DSC-RX1RM2" to b("DSC-RX1RM2_rear", 94, 153, 395, 380), "DSC-RX0M2" to b("DSC-RX0M2_rear", 250, 155, 461, 315), "DSC-RX10M4" to b("DSC-RX10M4_rear", 147, 211, 373, 382),
     )
 
-    /** Names of the pictures of a product from the front, one for each colour; empty for products that Sony shows no such picture of and for lenses that are not Sony's. */
+    /** Names of Sony's pictures of a product from the front, one for each colour; empty for products that Sony shows no such picture of and for lenses that are not Sony's. */
     internal fun looks(gear: Gear): List<String> = when {
-        gear.code in NONE || gear is Lens && !gear.code.startsWith("SEL") && !gear.code.startsWith("SAL") -> emptyList()
+        gear.maker != Maker.SONY || gear.code in NONE -> emptyList()
         else -> NAMES[gear.code] ?: listOf(gear.code)
     }
     fun back(gear: Gear): Back? = BACKS[gear.code]
-    fun exists(gear: Gear): Boolean = looks(gear).isNotEmpty()
+    /** Whether the maker shows a picture that a frame can use. */
+    fun exists(gear: Gear): Boolean = looks(gear).isNotEmpty() || OtherLenses.shots(gear.pictured).isNotEmpty()
 
     /** The products of Sony's picture [name] without its white ground. */
     internal fun cut(name: String, picture: Bitmap): List<CutOut.Part> = CutOut.of(picture, FLOOR[name] ?: picture.height, name in OPEN, rings = !name.startsWith("SEL") && !name.startsWith("SAL"))
@@ -105,9 +105,9 @@ sealed interface GearPicture {
     /** SCAI has not looked yet. */
     data object Unknown : GearPicture
     data object Loading : GearPicture
-    /** On the phone; [parts] when Sony shows the product in more than one colour. */
+    /** On the phone; [parts] when the maker shows the product in more than one colour. */
     data class Ready(val parts: Int) : GearPicture
-    /** Sony shows no picture that SCAI can use. */
+    /** The maker shows no picture that SCAI can use. */
     data object None : GearPicture
     data class Failed(val reason: String, internal val at: Long = System.nanoTime()) : GearPicture
 }
@@ -115,8 +115,9 @@ sealed interface GearPicture {
 /**
  * Pictures of cameras and lenses for the frames, and the person's own pictures (a device, a logo, a portrait).
  *
- * Sony's product photos belong to Sony and are not part of SCAI. The phone loads them straight from Sony's site when a frame shows that
- * camera or lens, for private use, and keeps them in SCAI's own folder; a switch in Settings turns this off.
+ * Product photos belong to their makers and are not part of SCAI. The phone loads them straight from the maker's site when a frame shows that
+ * camera or lens, for private use, and keeps them in SCAI's own folder; two switches in Settings decide about it, one for Sony's pictures and
+ * one, off until the person agrees, for those of the other makers.
  */
 class GearPictures(private val context: Context, private val open: (URL, Network?) -> HttpURLConnection = { u, n -> web(u, n) }) : Pictures {
     private val home = File(context.filesDir, "frames")
@@ -153,12 +154,12 @@ class GearPictures(private val context: Context, private val open: (URL, Network
     }
     private val screens = ConcurrentHashMap<String, RectF>()
 
-    fun part(gear: Gear, index: Int): Bitmap? = load(File(shop, "${gear.code}.$index.png"))
+    fun part(gear: Gear, index: Int): Bitmap? = load(File(shop, "${gear.pictured}.$index.png"))
     override fun own(name: String?): Bitmap? = name?.takeIf { n -> n.all { it.isLetterOrDigit() || it == '-' } }?.let { load(File(mine, "$it.png")) }
 
     private fun load(f: File): Bitmap? = memory.get(f.name) ?: (if (f.exists()) BitmapFactory.decodeFile(f.path) else null)?.also { memory.put(f.name, it) }
 
-    /** "0", "1"… for one of the colours that Sony shows, [OWN] + name for a picture of the person's own. */
+    /** "0", "1"… for one of the colours that the maker shows, [OWN] + name for a picture of the person's own. */
     fun choice(gear: Gear): String = choices[gear.code] ?: "0"
 
     fun choose(gear: Gear, value: String) {
@@ -168,34 +169,34 @@ class GearPictures(private val context: Context, private val open: (URL, Network
     private fun changed(what: String? = null) { if (what == null) all.incrementAndGet() else stamps.merge(what, 1, Int::plus); _version.update { it + 1 } }
     private val stamps = ConcurrentHashMap<String, Int>(); private val all = AtomicInteger()
     /** Changes when a picture of [gear] changes: a frame that shows other gear does not have to be drawn again. */
-    fun stamp(vararg gear: Gear?): String = gear.joinToString("-", "${all.get()}:") { g -> if (g == null) "" else "${stamps[g.code] ?: 0}.${GearSource.back(g)?.let { stamps[it.name] } ?: 0}" }
+    fun stamp(vararg gear: Gear?): String = gear.joinToString("-", "${all.get()}:") { g -> if (g == null) "" else "${stamps[g.code] ?: 0}.${stamps[g.pictured] ?: 0}.${GearSource.back(g)?.let { stamps[it.name] } ?: 0}" }
 
-    // ---- Sony's pictures
+    // ---- the makers' pictures
 
-    fun state(gear: Gear): GearPicture = _states.value[gear.code] ?: look(gear)
+    fun state(gear: Gear): GearPicture = _states.value[gear.pictured] ?: look(gear)
     private fun look(gear: Gear): GearPicture {
-        val n = generateSequence(0) { it + 1 }.takeWhile { File(shop, "${gear.code}.$it.png").exists() }.count()
+        val n = generateSequence(0) { it + 1 }.takeWhile { File(shop, "${gear.pictured}.$it.png").exists() }.count()
         return if (n > 0) GearPicture.Ready(n) else if (!GearSource.exists(gear)) GearPicture.None else GearPicture.Unknown
     }
 
     /** Loads what a frame shows of [gear], once: the picture from the front and, with [back], the one from behind. */
     suspend fun fetch(gear: Gear, again: Boolean = false, back: Boolean = false) {
-        if (underway.add(gear.code)) try { few.withPermit { load(gear, again) } } finally { underway.remove(gear.code) }
+        if (underway.add(gear.pictured)) try { few.withPermit { load(gear, again) } } finally { underway.remove(gear.pictured) }
         val b = if (back) GearSource.back(gear) else null
         if (b != null && underway.add(b.name)) try { few.withPermit { load(b, again) } } finally { underway.remove(b.name) }
     }
 
     private suspend fun load(gear: Gear, again: Boolean) {
-        val now = look(gear); val known = _states.value[gear.code]
+        val now = look(gear); val known = _states.value[gear.pictured]
         if (now != GearPicture.Unknown) { set(gear, now); return }
         if (!wanted(known, again)) return
         set(gear, GearPicture.Loading)
-        val result = tried(gear.code) {
+        val result = tried(gear.pictured) {
             // Every colour is a picture of its own; one that is missing does not cost the others.
-            val parts = GearSource.looks(gear).flatMap { n -> get(n)?.let { cut(n, it) }.orEmpty() }
-            if (parts.isEmpty()) GearPicture.None else { store(gear.code, parts.map { it.bitmap() }); GearPicture.Ready(parts.size) }
+            val parts = GearSource.looks(gear).flatMap { n -> get(GearSource.addresses(n))?.let { cut(n, it) }.orEmpty() } + OtherLenses.shots(gear.pictured).mapNotNull { s -> get(listOf(s.address))?.let { cut(s, it) } }
+            if (parts.isEmpty()) GearPicture.None else { store(gear.pictured, parts.map { limited(it.bitmap()) }); GearPicture.Ready(parts.size) }
         }
-        set(gear, result); if (result is GearPicture.Ready) changed(gear.code)
+        set(gear, result); if (result is GearPicture.Ready) changed(gear.pictured)
     }
     /** After a failure the next try waits a little, unless the person asks for it. */
     private fun wanted(known: GearPicture?, again: Boolean) = again || known != GearPicture.None && (known !is GearPicture.Failed || System.nanoTime() - known.at > 20_000_000_000)
@@ -204,7 +205,7 @@ class GearPictures(private val context: Context, private val open: (URL, Network
         val known = _states.value[back.name]
         if (File(shop, "${back.name}.back.png").exists() || !wanted(known, again)) return
         val result = tried(back.name) {
-            val p = get(back.name)?.let(::decode)?.let(CutOut::of)?.firstOrNull()
+            val p = get(GearSource.addresses(back.name))?.let(::decode)?.let(CutOut::of)?.firstOrNull()
             if (p == null) GearPicture.None else {
                 val s = back.screen; shop.mkdirs()
                 File(shop, "${back.name}.back.txt").writeText("${(s[0] - p.x) / p.width.toFloat()} ${(s[1] - p.y) / p.height.toFloat()} ${(s[2] - p.x) / p.width.toFloat()} ${(s[3] - p.y) / p.height.toFloat()}")
@@ -217,17 +218,20 @@ class GearPictures(private val context: Context, private val open: (URL, Network
     private suspend fun tried(what: String, f: suspend () -> GearPicture): GearPicture = withContext(Dispatchers.IO) {
         try { f() } catch (e: IOException) {
             ScaiLog.w("Frames", "Picture of $what: ${e.javaClass.simpleName}: ${e.message}")
-            GearPicture.Failed("No connection to Sony's site. Check the phone's internet connection, then try again.")
+            GearPicture.Failed("The picture could not be loaded. Check the phone's internet connection, then try again.")
         } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) {
             ScaiLog.w("Frames", "Picture of $what: ${e.javaClass.simpleName}: ${e.message}")
             GearPicture.Failed("The picture could not be used.")
         }
     }
 
-    private fun set(gear: Gear, s: GearPicture) = _states.update { it + (gear.code to s) }
+    private fun set(gear: Gear, s: GearPicture) = _states.update { it + (gear.pictured to s) }
 
     private fun decode(bytes: ByteArray): Bitmap = BitmapFactory.decodeByteArray(bytes, 0, bytes.size) ?: throw IllegalArgumentException("not a picture")
     private fun cut(name: String, bytes: ByteArray): List<CutOut.Part> = decode(bytes).let { b -> if (hasHoles(b)) listOfNotNull(CutOut.trimmed(b)) else GearSource.cut(name, b) }
+    private fun cut(shot: Shot, bytes: ByteArray): CutOut.Part? = decode(bytes).let { b -> if (hasHoles(b)) CutOut.trimmed(b) else if (shot.outline != null) CutOut.inside(b, shot.outline, shot.veil) else CutOut.of(b, veil = shot.veil).firstOrNull() }
+    /** Large enough for any frame and no larger: some makers show their lenses 3000 pixels wide. */
+    private fun limited(b: Bitmap): Bitmap = FramePhoto.fits(b.width, b.height, LARGEST).let { f -> if (f >= 1f) b else Raster.sized(b, max(1, (b.width * f).roundToInt()), max(1, (b.height * f).roundToInt())) }
 
     private fun store(code: String, parts: List<Bitmap>) {
         shop.mkdirs()
@@ -242,10 +246,10 @@ class GearPictures(private val context: Context, private val open: (URL, Network
         memory.remove(f.name)
     }
 
-    /** The picture from the first of Sony's servers that has it; null when none does. */
-    private suspend fun get(name: String): ByteArray? {
+    /** The picture from the first of the [addresses] that has it; null when none does. */
+    private suspend fun get(addresses: List<String>): ByteArray? {
         var trouble: IOException? = null
-        for (a in GearSource.addresses(name)) try { internet { download(URL(a), it) }?.let { return it } } catch (e: IOException) { trouble = e }
+        for (a in addresses) try { internet { download(URL(a), it) }?.let { return it } } catch (e: IOException) { trouble = e }
         trouble?.let { throw it }; return null
     }
 
@@ -310,8 +314,8 @@ class GearPictures(private val context: Context, private val open: (URL, Network
 
     companion object {
         const val OWN = "own:"
-        /** The way to Sony's site; tests put their own in its place. */
+        /** The way to the makers' sites; tests put their own in its place. */
         internal var web: (URL, Network?) -> HttpURLConnection = { u, n -> (n?.openConnection(u) ?: u.openConnection()) as HttpURLConnection }
-        private const val MOST = 8_000_000; private const val OWN_SIZE = 1200
+        private const val MOST = 8_000_000; private const val OWN_SIZE = 1200; private const val LARGEST = 1600
     }
 }

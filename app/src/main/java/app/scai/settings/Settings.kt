@@ -263,6 +263,8 @@ data class AppSettings(
     val newestProtocol: Boolean = true,
     /** Photo frames load Sony's own pictures of cameras and lenses from Sony's site. */
     val gearPictures: Boolean = true,
+    /** The same for the lenses of SIGMA, TAMRON, VILTROX, ZEISS and ARRI: off until the person has read whose pictures they are. */
+    val makerPictures: Boolean = false,
 )
 
 /**
@@ -334,6 +336,7 @@ class SettingsRepository(context: Context) {
             onboardingDone = store.getBoolean("v4.onboarding", false),
             newestProtocol = store.getBoolean("v4.newestProtocol", true),
             gearPictures = store.getBoolean("v5.gearPictures", true),
+            makerPictures = store.getBoolean("v5.makerPictures", false),
         )
     }
 
@@ -399,6 +402,11 @@ class SettingsRepository(context: Context) {
     fun setGearPictures(on: Boolean) {
         _settings.update { it.copy(gearPictures = on) }
         store.edit().putBoolean("v5.gearPictures", on).apply()
+    }
+
+    fun setMakerPictures(on: Boolean) {
+        _settings.update { it.copy(makerPictures = on) }
+        store.edit().putBoolean("v5.makerPictures", on).apply()
     }
 
     fun setOnboardingDone() {

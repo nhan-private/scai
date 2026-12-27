@@ -9,7 +9,6 @@ import android.graphics.ColorMatrixColorFilter
 import android.graphics.LinearGradient
 import android.graphics.Paint
 import android.graphics.Path
-import android.graphics.RadialGradient
 import android.graphics.RectF
 import android.graphics.Shader
 import android.graphics.Typeface
@@ -157,8 +156,14 @@ internal class Kit(val photo: FramePhoto, val info: PhotoInfo, val style: FrameS
     private val foreign: Boolean get() = info.body == null && !info.make.orEmpty().contains("sony", true)
     /** The mark that a frame shows unless the person chose another. */
     fun chosen(own: Mark): Mark = style.mark.let { if (it != Mark.AUTO) it else if (foreign) Mark.NONE else own }
-    /** The mark of the lens in use: G Master, G or ZEISS; Sony's name for any other lens. */
-    val lensOwn: Mark get() = when (lensLine) { LensLine.G_MASTER -> Mark.G_MASTER; LensLine.G -> Mark.G; LensLine.ZEISS -> Mark.ZEISS; else -> Mark.SONY }
+    /** The mark of the lens in use: G Master, G, ZEISS or the name of another maker; Sony's name for any other lens. */
+    val lensOwn: Mark get() = when (lensLine) {
+        LensLine.G_MASTER -> Mark.G_MASTER; LensLine.G -> Mark.G; LensLine.ZEISS -> Mark.ZEISS
+        LensLine.SIGMA -> Mark.SIGMA; LensLine.TAMRON -> Mark.TAMRON; LensLine.VILTROX -> Mark.VILTROX; LensLine.ARRI -> Mark.ARRI
+        else -> Mark.SONY
+    }
+    /** The name of the lens beside its own mark: where the maker's mark stands, the name does not repeat it. */
+    val lensBeside: String? get() = lens?.let { name -> info.glass?.takeIf { info.lensText == null && it.maker != Maker.SONY && chosen(lensOwn) == lensOwn }?.plain ?: name }
 
     /** The mark, [h] units high as designed for the word mark. */
     fun mark(h: Float, color: Int = ink, own: Mark = Mark.SONY): Block = brand(chosen(own), h * markScale, color)
@@ -172,6 +177,10 @@ internal class Kit(val photo: FramePhoto, val info: PhotoInfo, val style: FrameS
         Mark.ZEISS -> shield(h * 2.5f)
         Mark.CINEMA_LINE -> Txt("Cinema Line", h * 1.5f, color, faces.light, .16f)
         Mark.CINE_ALTA -> Row(listOf(ribbon(h * 2.1f), Emblem(Marks.CINE_WORD, h * 1.02f, color)), h * .62f)
+        Mark.SIGMA -> Emblem(Marks.SIGMA, h * 1.1f, color)
+        Mark.TAMRON -> Emblem(Marks.TAMRON, h * .92f, color)
+        Mark.VILTROX -> Emblem(Marks.VILTROX, h * .95f, color)
+        Mark.ARRI -> Emblem(Marks.ARRI, h * 1.25f, color)
         Mark.OWN -> pictures.own(style.ownMark)?.let { Picture(it, h * 1.9f).fit(h * 9, h * 1.9f) } ?: Nothing
     }
 

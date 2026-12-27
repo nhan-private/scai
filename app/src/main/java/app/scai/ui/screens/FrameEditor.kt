@@ -142,11 +142,12 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 private enum class EditorTab(val label: String) {
-    FRAME("Frame"), LOGO("Logo"), DETAILS("Settings shown"), GROUND("Background"), SHADOW("Drop shadow"), MARGINS("Margins"), RECIPES("Styles");
+    FRAME("Frame"), DEVICE("Device"), LOGO("Logo"), DETAILS("Settings shown"), GROUND("Background"), SHADOW("Drop shadow"), MARGINS("Margins"), RECIPES("Styles");
 
     fun fits(f: FrameTemplate): Boolean = when (this) {
         FRAME, MARGINS, RECIPES, DETAILS -> true
-        LOGO -> Control.MARK in f.uses || Control.DEVICE in f.uses
+        DEVICE -> Control.DEVICE in f.uses || Control.FIELDS in f.uses || Control.MARK in f.uses
+        LOGO -> Control.MARK in f.uses
         GROUND -> Control.GROUND in f.uses
         SHADOW -> Control.SHADOW in f.uses || Control.CORNER in f.uses
     }
@@ -173,7 +174,7 @@ private fun FrameEditor(vm: AppViewModel, draft: FrameDraft) {
 private class Opened(val photo: FramePhoto?, val of: DraftPhoto)
 
 /** Air at both sides of a row; the row itself runs from edge to edge. */
-private val EDGE = 16.dp
+internal val EDGE = 16.dp
 
 /**
  * The page has one order from bottom to top: the subject, its choices, the pictures to choose from, the photos and the frame. The photo
@@ -191,9 +192,9 @@ internal fun EditorPage(vm: AppViewModel, draft: FrameDraft) {
     var tab by rememberSaveable { mutableStateOf(EditorTab.FRAME) }
     val tabs = EditorTab.entries.filter { it.fits(template) }
     if (tab !in tabs) tab = EditorTab.FRAME
-    // Sony's pictures of this camera and this lens come by themselves.
+    // The pictures of this camera and this lens come by themselves, as far as the person lets SCAI load them.
     val settings by vm.settings.collectAsState()
-    LaunchedEffect(photo?.info?.body, photo?.info?.glass, settings.gearPictures) { photo?.info?.body?.let { frames.fetch(it, back = true) }; photo?.info?.glass?.let { frames.fetch(it) } }
+    LaunchedEffect(photo?.info?.body, photo?.info?.glass, settings.gearPictures, settings.makerPictures) { photo?.info?.body?.let { frames.fetch(it, back = true) }; photo?.info?.glass?.let { frames.fetch(it) } }
 
     BoxWithConstraints(Modifier.fillMaxSize().background(Color(0xFF14171E))) {
         photo?.let { p ->
@@ -269,13 +270,20 @@ private fun Panel(vm: AppViewModel, draft: FrameDraft, photo: FramePhoto?, templ
     // "" = favourites
     var group by rememberSaveable { mutableStateOf(template.category.name) }
     var part by rememberSaveable { mutableStateOf(LogoPart.SUGGESTED) }
+    var device by rememberSaveable { mutableStateOf(if (designedDevice(template) == Device.LENS) DevicePart.LENS else DevicePart.CAMERA) }
+    if (!device.fits(template)) device = DevicePart.CAMERA
     var naming by remember { mutableStateOf(false) }
     Column(modifier) {
         PhotoStrip(vm, draft)
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(vertical = 9.dp), verticalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterVertically)) {
             when (tab) {
                 EditorTab.FRAME -> FrameTab(vm, draft, photo, group)
-                EditorTab.LOGO -> LogoTab(vm, draft, photo, template, part)
+                EditorTab.DEVICE -> DeviceTab(vm, draft, photo, template, device)
+                EditorTab.LOGO -> when (part) {
+                    LogoPart.SUGGESTED -> MarkGrid(vm, style, photo)
+                    LogoPart.MINE -> OwnPictures(vm, style, logo = true)
+                    LogoPart.SIZE -> Column(Modifier.padding(horizontal = EDGE)) { Size(t("Size"), style.markSize) { v -> frames.edit { it.copy(markSize = v) } } }
+                }
                 EditorTab.DETAILS -> Column(Modifier.padding(horizontal = EDGE), verticalArrangement = Arrangement.spacedBy(4.dp)) { DetailsTab(vm, draft, photo, template) }
                 EditorTab.GROUND -> GroundTab(vm, style, photo, template)
                 EditorTab.SHADOW -> Column(Modifier.padding(horizontal = EDGE)) { ShadowTab(vm, style, template) }
@@ -286,6 +294,7 @@ private fun Panel(vm: AppViewModel, draft: FrameDraft, photo: FramePhoto?, templ
         // The choices of a subject stand right above its name, within reach of the thumb.
         when (tab) {
             EditorTab.FRAME -> Choices { if (memory.favorites.isNotEmpty()) GlassChip(t("Favourites"), group == "", { group = "" }, icon = Glyph.Heart); Category.entries.forEach { c -> GlassChip(t(c.label), group == c.name, { group = c.name }) } }
+            EditorTab.DEVICE -> Choices(middle = true) { DevicePart.entries.filter { it.fits(template) }.forEach { p -> GlassChip(t(p.label), device == p, { device = p }) } }
             EditorTab.LOGO -> Choices(middle = true) { LogoPart.entries.forEach { p -> GlassChip(t(p.label), part == p, { part = p }) } }
             EditorTab.GROUND -> Choices { Ground.entries.forEach { g -> GlassChip(t(g.label), (style.ground ?: template.ground) == g, { frames.edit { it.copy(ground = g) } }) } }
             EditorTab.MARGINS -> Choices { Ratio.entries.forEach { r -> GlassChip(t(r.label), style.ratio == r, { frames.edit { it.copy(ratio = r) } }) } }
@@ -298,7 +307,7 @@ private fun Panel(vm: AppViewModel, draft: FrameDraft, photo: FramePhoto?, templ
 }
 
 @Composable
-private fun Choices(middle: Boolean = false, content: @Composable RowScope.() -> Unit) {
+internal fun Choices(middle: Boolean = false, content: @Composable RowScope.() -> Unit) {
     val scroll = rememberScrollState()
     Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
         Row((if (middle) Modifier else Modifier.fillMaxWidth()).horizontalScroll(scroll).padding(horizontal = EDGE, vertical = 2.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), content = content)
@@ -335,14 +344,14 @@ internal fun ChoiceTile(name: String, on: Boolean, onClick: () -> Unit, modifier
 
 /** A word inside a tile, where there is no picture. */
 @Composable
-private fun TileWord(text: String) = Text(text, style = ScaiType.label, fontSize = 10.sp, lineHeight = 12.sp, fontWeight = FontWeight.SemiBold, color = Color(0xFF3A3F4B), textAlign = TextAlign.Center, maxLines = 3, overflow = TextOverflow.Ellipsis)
+internal fun TileWord(text: String) = Text(text, style = ScaiType.label, fontSize = 10.sp, lineHeight = 12.sp, fontWeight = FontWeight.SemiBold, color = Color(0xFF3A3F4B), textAlign = TextAlign.Center, maxLines = 3, overflow = TextOverflow.Ellipsis)
 
 @Composable
-private fun Tiles(state: LazyListState = rememberLazyListState(), content: LazyListScope.() -> Unit) = LazyRow(Modifier.fillMaxWidth(), state, contentPadding = PaddingValues(horizontal = EDGE), horizontalArrangement = Arrangement.spacedBy(9.dp), content = content)
+internal fun Tiles(state: LazyListState = rememberLazyListState(), content: LazyListScope.() -> Unit) = LazyRow(Modifier.fillMaxWidth(), state, contentPadding = PaddingValues(horizontal = EDGE), horizontalArrangement = Arrangement.spacedBy(9.dp), content = content)
 
 /** What a row is about, and what is chosen in it. */
 @Composable
-private fun RowTitle(text: String, chosen: String?, end: @Composable RowScope.() -> Unit = {}) = Row(Modifier.fillMaxWidth().padding(horizontal = EDGE), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+internal fun RowTitle(text: String, chosen: String?, end: @Composable RowScope.() -> Unit = {}) = Row(Modifier.fillMaxWidth().padding(horizontal = EDGE), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
     Text(text, style = ScaiType.caption, color = ScaiColors.TextSecondary, maxLines = 1)
     Text(chosen.orEmpty(), style = ScaiType.caption, fontWeight = FontWeight.SemiBold, color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
     end()
@@ -407,169 +416,15 @@ private fun Sample(name: String, picture: Bitmap?, on: Boolean, onClick: () -> U
     }
 }
 
-// ------------------------------------------------------------------------------------------------ logo, camera and lens
-
-@Composable
-private fun LogoTab(vm: AppViewModel, draft: FrameDraft, photo: FramePhoto?, template: FrameTemplate, part: LogoPart) {
-    val frames = vm.graph.frames; val style = draft.style
-    val gear = Control.DEVICE in template.uses; val mark = Control.MARK in template.uses
-    when (part) {
-        LogoPart.SUGGESTED -> {
-            if (gear && photo != null) {
-                val device = style.device ?: designedDevice(template); val lens = device == Device.LENS
-                val info = photo.info
-                RowTitle(t(if (lens) "Lens" else "Camera"), if (device == Device.NONE) t("No picture") else (if (lens) info.lensName else info.cameraName)) {
-                    listOf(Device.BODY, Device.LENS, Device.BOTH).forEach { d -> Toggle(t(if (d == Device.BOTH) "Both" else d.label), device == d) { frames.edit { it.copy(device = d) } } }
-                }
-                Trouble(vm, photo)
-                val none = device == Device.NONE; val hide = { frames.edit { it.copy(device = Device.NONE) } }; val show = { d: Device -> if (none) frames.edit { it.copy(device = d) } }
-                if (!lens) GearRow(vm, photo, info.body, GearDatabase.bodies, none, hide) { b -> show(Device.BODY); frames.details(info.copy(make = "SONY", model = b.code)) }
-                if (lens || device == Device.BOTH) GearRow(vm, photo, info.glass, GearDatabase.lenses, none, hide) { l -> show(Device.LENS); frames.details(info.copy(lens = l.label)) }
-            }
-            if (mark) MarkRow(vm, style, photo)
-        }
-        LogoPart.MINE -> OwnPictures(vm, style, gear, mark)
-        LogoPart.SIZE -> Column(Modifier.padding(horizontal = EDGE)) {
-            if (gear) Size(t("Camera and lens"), style.deviceSize) { v -> frames.edit { it.copy(deviceSize = v) } }
-            if (mark) Size(t("Logo"), style.markSize) { v -> frames.edit { it.copy(markSize = v) } }
-        }
-    }
-}
-
-private fun designedDevice(f: FrameTemplate) = when (f.id) { "gear_lens", "gear_master", "gear_zeiss" -> Device.LENS; "gear_pair" -> Device.BOTH; else -> Device.BODY }
-
 /** A word that is on or off, smaller than a chip. */
 @Composable
-private fun Toggle(text: String, on: Boolean, onClick: () -> Unit) = Text(
+internal fun Toggle(text: String, on: Boolean, onClick: () -> Unit) = Text(
     text, style = ScaiType.label, fontWeight = FontWeight.SemiBold, color = if (on) Color(0xFF12151C) else Color.White, maxLines = 1,
     modifier = Modifier.clip(CircleShape).selectable(on, role = Role.RadioButton, onClick = onClick).background(if (on) Color(0xF2FFFFFF) else Color(0x24FFFFFF)).padding(horizontal = 11.dp, vertical = 7.dp),
 )
 
 @Composable
 internal fun Size(label: String, value: Float, enabled: Boolean = true, onChange: (Float) -> Unit) = SliderRow(label, value * 100, 0f..100f, "${(value * 100).toInt()}", { onChange(it / 100) }, enabled = enabled)
-
-/** Why there is no picture of this photo's camera or lens. */
-@Composable
-private fun Trouble(vm: AppViewModel, photo: FramePhoto) {
-    val settings by vm.settings.collectAsState(); val states by vm.graph.frames.pictures.states.collectAsState()
-    val gear = listOfNotNull(photo.info.body, photo.info.glass)
-    val failed = gear.firstNotNullOfOrNull { g -> (states[g.code] as? GearPicture.Failed)?.let { g to it.reason } }
-    if (settings.gearPictures && failed == null) return
-    Row(Modifier.padding(horizontal = EDGE), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-        Text(if (failed != null && settings.gearPictures) failed.first.label + ": " + t(failed.second) else t("Loading Sony's pictures is turned off."), style = ScaiType.caption, color = ScaiColors.Warn, modifier = Modifier.weight(1f))
-        if (settings.gearPictures) GlassChip(t("Try again"), false, { gear.forEach { vm.graph.frames.fetch(it, again = true) } }, icon = Glyph.Refresh)
-        else GlassChip(t("Turn on"), false, { vm.graph.settings.setGearPictures(true) })
-    }
-}
-
-/**
- * All cameras or lenses that SCAI knows, in the groups of the maker. The row opens at the one of this photo, with one neighbour before it;
- * the words above lead to the other groups. Pictures come while the row moves past them.
- */
-@Composable
-private fun <T : Gear> GearRow(vm: AppViewModel, photo: FramePhoto, now: T?, all: List<T>, none: Boolean, onNone: () -> Unit, onPick: (T) -> Unit) {
-    val frames = vm.graph.frames
-    val settings by vm.settings.collectAsState(); val states by frames.pictures.states.collectAsState(); val version by frames.pictures.version.collectAsState()
-    key(photo.key, all) { Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
-        val state = rememberLazyListState((all.indexOfFirst { it.code == now?.code } - 1).coerceAtLeast(0))
-        GearGroups(all, state)
-        Row(Modifier.padding(start = EDGE), horizontalArrangement = Arrangement.spacedBy(9.dp)) {
-            ChoiceTile(t("No picture"), none, onNone, ground = Color.White.copy(alpha = .14f)) { ScaiIcon(Glyph.None, null, Modifier.size(24.dp), tint = Color.White) }
-            LazyRow(Modifier.weight(1f).clip(RoundedCornerShape(topStart = 12.dp, bottomStart = 12.dp)), state, contentPadding = PaddingValues(end = EDGE), horizontalArrangement = Arrangement.spacedBy(9.dp)) {
-                items(all, key = { it.code }) { g ->
-                    LaunchedEffect(g.code, settings.gearPictures) { frames.fetch(g) }
-                    val picture by produceState<Bitmap?>(null, g.code, version) { value = withContext(Dispatchers.Default) { frames.renderer.gearPicture(g, 168) } }
-                    ChoiceTile(g.label, !none && g.code == now?.code, { onPick(g) }) {
-                        picture?.let { Image(it.asImageBitmap(), null, Modifier.fillMaxSize(), contentScale = ContentScale.Fit) } ?: if (states[g.code] == GearPicture.Loading) Spinner(size = 18.dp, color = Color(0xFF5A6070)) else TileWord(g.label)
-                    }
-                }
-            }
-        }
-    } }
-    if (now != null && !none) LooksRow(vm, now, states[now.code] ?: frames.pictures.state(now), version)
-}
-
-/** The groups of a long row as words: the one on the screen is lit, a tap goes there. */
-@Composable
-private fun GearGroups(all: List<Gear>, state: LazyListState) {
-    val groups = remember(all) { all.map { it.group }.distinct() }
-    val seen by remember(all) { derivedStateOf { state.layoutInfo.visibleItemsInfo.let { v -> v.firstOrNull { it.offset + it.size / 2 >= 0 } ?: v.firstOrNull() }?.let { all.getOrNull(it.index)?.group } } }
-    val scope = rememberCoroutineScope(); val scroll = rememberScrollState()
-    Row(Modifier.fillMaxWidth().fadeEnds(scroll).horizontalScroll(scroll).padding(horizontal = EDGE - 9.dp)) {
-        groups.forEach { g ->
-            val on = g == seen
-            Text(
-                t(g.label), style = ScaiType.caption, fontWeight = if (on) FontWeight.SemiBold else FontWeight.Medium, color = if (on) Color.White else ScaiColors.TextTertiary, maxLines = 1,
-                modifier = Modifier.clip(RoundedCornerShape(10.dp)).selectable(on, role = Role.Tab) { scope.launch { state.scrollToItem(all.indexOfFirst { it.group == g }) } }.padding(horizontal = 9.dp, vertical = 5.dp),
-            )
-        }
-    }
-}
-
-/** The colours that Sony shows a camera in, and the person's own pictures in its place. */
-@Composable
-private fun LooksRow(vm: AppViewModel, g: Gear, state: GearPicture, version: Int) {
-    val pictures = vm.graph.frames.pictures
-    val own by pictures.own.collectAsState()
-    val parts = (state as? GearPicture.Ready)?.parts ?: 0
-    if (state == GearPicture.None) Text(t("Sony shows no picture of %s that SCAI can use.", g.label), style = ScaiType.caption, color = ScaiColors.TextTertiary, modifier = Modifier.padding(horizontal = EDGE))
-    if (parts < 2 && own.isEmpty()) return
-    val choice = remember(g.code, version) { pictures.choice(g) }
-    Tiles {
-        items(parts, key = { "part$it" }) { i ->
-            val b by produceState<Bitmap?>(null, g.code, i, version) { value = withContext(Dispatchers.IO) { pictures.part(g, i) } }
-            ChoiceTile(t("Colour %d", i + 1), choice == "$i", { pictures.choose(g, "$i") }, side = 48.dp) { b?.let { Image(it.asImageBitmap(), null, Modifier.fillMaxSize(), contentScale = ContentScale.Fit) } }
-        }
-        items(own, key = { it }) { name ->
-            val b by produceState<Bitmap?>(null, name) { value = withContext(Dispatchers.IO) { pictures.own(name) } }
-            ChoiceTile(t("Your picture"), choice == GearPictures.OWN + name, { pictures.choose(g, GearPictures.OWN + name) }, side = 48.dp) { b?.let { Image(it.asImageBitmap(), null, Modifier.fillMaxSize(), contentScale = ContentScale.Fit) } }
-        }
-    }
-}
-
-@Composable
-private fun MarkRow(vm: AppViewModel, style: FrameStyle, photo: FramePhoto?) {
-    val frames = vm.graph.frames
-    Tiles {
-        items(listOf(Mark.NONE, Mark.AUTO, Mark.SONY, Mark.ALPHA, Mark.G_MASTER, Mark.G, Mark.ZEISS, Mark.CINEMA_LINE, Mark.CINE_ALTA) + listOfNotNull(if (style.ownMark != null) Mark.OWN else null), key = { it.name }) { m ->
-            val b by produceState<Bitmap?>(null, m, photo?.key, style.ownMark) {
-                value = when (m) { Mark.NONE, Mark.AUTO -> null; Mark.OWN -> withContext(Dispatchers.IO) { frames.pictures.own(style.ownMark) }; else -> photo?.let { p -> withContext(Dispatchers.Default) { frames.renderer.markPicture(p, m, 170) } } }
-            }
-            ChoiceTile(t(m.label), style.mark == m, { frames.edit { it.copy(mark = m) } }, ground = if (m == Mark.NONE) Color.White.copy(alpha = .14f) else Color(0xFFDFE1E6)) {
-                when (m) { Mark.NONE -> ScaiIcon(Glyph.None, null, Modifier.size(24.dp), tint = Color.White); Mark.AUTO -> TileWord(t(m.label)); else -> b?.let { Image(it.asImageBitmap(), null, Modifier.fillMaxSize().padding(1.dp), contentScale = ContentScale.Fit) } }
-            }
-        }
-    }
-}
-
-/** The person's own logo, camera or lens. */
-@Composable
-private fun OwnPictures(vm: AppViewModel, style: FrameStyle, gear: Boolean, mark: Boolean) {
-    val frames = vm.graph.frames
-    val own by frames.pictures.own.collectAsState()
-    // What a tapped picture becomes in this frame.
-    var asLogo by rememberSaveable { mutableStateOf(!gear) }
-    if (!gear) asLogo = true else if (!mark) asLogo = false
-    var removing by remember { mutableStateOf<String?>(null) }
-    fun use(name: String) = frames.edit { if (asLogo) it.copy(mark = Mark.OWN, ownMark = name) else it.copy(device = Device.OWN, ownDevice = name) }
-    val pick = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri -> if (uri != null) frames.addPicture(uri, cut = true) { use(it) } }
-    if (gear && mark) RowTitle(t("Use as"), null) { Toggle(t("Camera or lens"), !asLogo) { asLogo = false }; Toggle(t("Logo"), asLogo) { asLogo = true } }
-    Tiles {
-        item(key = "add") { ChoiceTile(t("Add"), false, { pick.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }, ground = Color.White.copy(alpha = .14f)) { ScaiIcon(Glyph.Plus, null, Modifier.size(24.dp), tint = Color.White) } }
-        items(own, key = { it }) { name ->
-            val b by produceState<Bitmap?>(null, name) { value = withContext(Dispatchers.IO) { frames.pictures.own(name) } }
-            val on = if (asLogo) style.mark == Mark.OWN && style.ownMark == name else style.device == Device.OWN && style.ownDevice == name
-            Box {
-                ChoiceTile(t("Your picture"), on, { use(name) }) { b?.let { Image(it.asImageBitmap(), null, Modifier.fillMaxSize(), contentScale = ContentScale.Fit) } }
-                GlassIconButton(Glyph.Trash, t("Delete this picture"), { removing = name }, Modifier.align(Alignment.TopEnd), size = 26.dp, onPicture = true)
-            }
-        }
-    }
-    Text(t("Pick a picture of your camera, your lens or your logo. SCAI removes a white background."), style = ScaiType.caption, color = ScaiColors.TextTertiary, modifier = Modifier.padding(horizontal = EDGE))
-    removing?.let { name ->
-        ConfirmDialog(Glyph.Trash, t("Delete this picture from SCAI?"), t("Frames and styles that use it go back to the design. The original on this phone stays."), t("Delete"), onConfirm = { removing = null; frames.removePicture(name) }, onDismiss = { removing = null })
-    }
-}
 
 // ------------------------------------------------------------------------------------------------ background, shadow, margins
 

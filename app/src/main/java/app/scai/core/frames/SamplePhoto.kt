@@ -79,7 +79,7 @@ object SamplePhoto {
             val (name, kit) = PLAN[t.id] ?: ("lake" to A7M4); val s = SHOTS.getValue(name); val b = picture(context, name)
             // The focal length has to be one that the lens has.
             val own = LensName.numbers(kit.lens); val focal = if (own.focal.start > 0) s.focal.coerceIn(own.focal) else s.focal; val aperture = maxOf(s.aperture, own.aperture ?: 0.0)
-            val info = PhotoInfo("SONY", kit.model, kit.lens, focal, null, aperture, s.shutter, s.iso, s.at, 21.0285, 105.8542)
+            val info = PhotoInfo("SONY", kit.model, kit.lens, focal, aperture, s.shutter, s.iso, s.at, 21.0285, 105.8542)
             FramePhoto("$KEY${t.id}", "DSC0${4100 + PLAN.keys.indexOf(t.id) * 7}.JPG", b, b.width, b.height, info, if (Control.AVATAR in t.uses) avatar(context) else null).also { cache.put(t.id, it) }
         }
     }
