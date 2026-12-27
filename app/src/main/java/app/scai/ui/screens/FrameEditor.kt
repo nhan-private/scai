@@ -281,7 +281,7 @@ private fun Panel(vm: AppViewModel, draft: FrameDraft, photo: FramePhoto?, templ
         PhotoStrip(vm, draft)
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(7.dp, if (tab == EditorTab.DEVICE) Alignment.Top else Alignment.CenterVertically)) {
             when (tab) {
-                EditorTab.FRAME -> { NamelessNote(vm, photo, template) { device = DevicePart.CAMERA; onTab(EditorTab.DEVICE) }; FrameTab(vm, draft, photo, group) }
+                EditorTab.FRAME -> { NamelessNote(vm, photo, draft.style) { device = DevicePart.CAMERA; onTab(EditorTab.DEVICE) }; FrameTab(vm, draft, photo, group) }
                 EditorTab.PLACE -> PlaceTab(vm, style, template)
                 EditorTab.GLASS -> GlassTab(vm, style)
                 EditorTab.DEVICE -> DeviceTab(vm, draft, photo, template, device)

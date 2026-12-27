@@ -30,7 +30,7 @@ export function kit(theme) {
   const topLight = `inset 0px 1px 0px 0px ${d ? 'rgba(255, 255, 255, 0.17)' : 'rgba(255, 255, 255, 0.95)'}`
   const line = d ? 'rgba(255, 255, 255, 0.10)' : 'rgba(255, 255, 255, 0.90)'
   const glass = `linear-gradient(180deg, ${raw('fillTop')} 0%, ${raw('fill')} 100%)`
-  const icon = (g, o = {}) => I(g, { theme, ...o })
+  const icon = (g, o = {}, p) => I(g, { theme, ...o }, p)
   const k = { theme, c, raw, glass, line, lift, topLight, icon }
 
   k.line16 = (g, size = 20, tone = 'neutral', p) => I(g, { theme, shape: 'line', tone, size }, p)

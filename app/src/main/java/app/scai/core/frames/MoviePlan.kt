@@ -25,12 +25,14 @@ internal class MoviePlan(
     /** Bytes of the finished file, more or less. */
     val bytes: Long,
     val notes: Set<Note>,
+    /** The file is to keep the bitrate of the recording, even where the encoder thinks that fewer bits would do. */
+    val exact: Boolean,
 ) {
     /** Where the finished video cannot be what the recording is. */
     enum class Note { SIZE, CODEC, BITRATE, INTRA, CHROMA, BITS, HDR, SOFT, SILENT }
 
     /** The same with another encoder, after the planned one refused. */
-    fun with(e: Encoder) = MoviePlan(e, fit, scale, min(bitrate, e.most), fps, false, sound, false, false, bytes, notes + buildSet { if (deep) add(Note.BITS); if (e.mime != encoder.mime) add(Note.CODEC); if (e.most < bitrate) add(Note.BITRATE); if (intra) add(Note.INTRA); if (hdr) add(Note.HDR) })
+    fun with(e: Encoder) = MoviePlan(e, fit, scale, min(bitrate, e.most), fps, false, sound, false, false, bytes, notes + buildSet { if (deep) add(Note.BITS); if (e.mime != encoder.mime) add(Note.CODEC); if (e.most < bitrate) add(Note.BITRATE); if (intra) add(Note.INTRA); if (hdr) add(Note.HDR) }, exact)
 
     enum class Sound { NONE, /** Bit by bit as recorded, by Media3. */ SAME, /** Bit by bit as recorded, by [app.scai.core.video.CameraData]: Media3 cannot write it. */ COPIED, AAC }
 
@@ -75,7 +77,7 @@ internal class MoviePlan(
                 if (m.sound != null && sound == Sound.NONE) add(Note.SILENT)
             }
             val heard = when (sound) { Sound.NONE -> 0L; Sound.AAC -> SOUND.toLong(); else -> m.soundBitrate }
-            return MoviePlan(e, fit, fit.f / full, bitrate, fps, intra, sound, hdr, deep, (bitrate + heard) * m.millis / 8000, notes)
+            return MoviePlan(e, fit, fit.f / full, bitrate, fps, intra, sound, hdr, deep, (bitrate + heard) * m.millis / 8000, notes, straight)
         }
 
         /** The frame with [f] pixels per unit, or with fewer if the encoder does not take so many. */

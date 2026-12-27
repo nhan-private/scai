@@ -807,6 +807,8 @@ internal object Vi {
         "White border" to "Viền trắng",
         "Blurred background" to "Nền mờ",
         "With the camera" to "Kèm máy ảnh",
+        "Logo and camera" to "Logo và tên máy",
+        "Camera bar" to "Dải tên máy",
         "Shot on" to "Shot on",
         "Two lines" to "Hai dòng",
         "With lens and settings" to "Kèm ống kính và thông số",

@@ -19,12 +19,13 @@ smaller beside it, the last photo on the left.
 Help Guide: FX30, FX3, FX3A, FX2, ZV-E1, ZV-E10, ZV-E10 II, ZV-1, ZV-1A, ZV-1F, ZV-1 II, RX0, RX0 II, ILX-LR1, α5000, α5100, NEX-5R, NEX-5T, QX and
 Action Cam. Cameras with a dial do not get it. [Table](docs/SHOOTING_MODES.md).
 
-**Frames for photos and videos.** Library → Frames: 71 frames with camera, lens, logo and shooting details. [Details](docs/PHOTO_FRAMES.md).
+**Frames for photos and videos.** Library → Frames: 73 frames with camera, lens, logo and shooting details. [Details](docs/PHOTO_FRAMES.md).
 * The cameras and lenses are the makers' own product pictures, loaded by the phone: 96 Sony cameras from α, FX and ZV to VENICE 2 and BURANO, and 450
   lenses of Sony, ZEISS, SIGMA, TAMRON, VILTROX and ARRI. A light or a shadow behind them keeps black cameras visible on black, and white
   lenses on white.
 * Tab *Device*: another camera or lens than in the file, with its name, picture and values.
-* Group *Shot on*: the camera's name on the picture itself, in nine styles and at nine places.
+* Group *Shot on*: the camera's name like the device watermark of DJI Mimo, in eleven styles; two follow DJI's own example pictures (logo and
+  model in one line, on the picture or on a light bar below it). Nine places for a mark on the picture.
 * The same frames for videos. *Straight* keeps size, frame rate, bitrate, sound and camera data; *Smaller* lets one choose bitrate, resolution and
   frame rate from 1 fps on. 4:2:2 10 bit, All-Intra and ProRes can be read too. [Formats and quality](docs/VIDEO_FRAMES.md).
 * Frames with a glass pane have a tab *Glass*: from milky over the design to clear, dark or light. The letters stay readable.

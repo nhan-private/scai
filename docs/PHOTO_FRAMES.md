@@ -33,7 +33,7 @@ RAW files: SCAI uses the finished JPEG that the camera stores inside the ARW fil
 
 ## The frames
 
-71 frames in 17 groups. The groups, the arrangement of the gallery and the editor follow the app that the owner of SCAI showed as an
+73 frames in 17 groups. The groups, the arrangement of the gallery and the editor follow the app that the owner of SCAI showed as an
 example, 光影边框 ([official site](https://www.dzbqb.com/index.html), [App Store](https://apps.apple.com/cn/app/id6446897199),
 [web version](https://web.dzbqb.com/), [post of its developer](https://meta.appinn.net/t/topic/98048); its screenshots and a screen
 recording by the owner). Compared with it were also
@@ -46,7 +46,7 @@ Sony and ZEISS ones.
 | Group | Number | Frames |
 |---|---|---|
 | Cameras and lenses | 6 | Camera with its lens, Lens portrait, G Master stripe, ZEISS blue, Cinema camera, Alpha |
-| Shot on | 9 | Two lines, One line, With lens and settings, With the camera, With your portrait, Time and date, Film credits, Recording data, Glass label |
+| Shot on | 11 | Two lines, Logo and camera, Camera bar, One line, With lens and settings, With the camera, With your portrait, Time and date, Film credits, Recording data, Glass label |
 | White border | 4 | Border and details, Border only, Border and logo, Border and settings |
 | Blurred background | 3 | Simple date, Blurred background, Blurred border |
 | With the camera | 6 | Viewfinder, Camera below, Camera stand, Camera on the right, Camera on the left, Camera and settings |
@@ -84,12 +84,20 @@ gallery already; without a portrait the first letter of the last word stands in 
 
 ### “Shot on”
 
-Nine frames that leave the picture as it is and only write the camera into it, in the way DJI Mimo and the cameras of phones do. What the
-makers say about theirs:
+Eleven frames that name the camera, in the way DJI Mimo and the cameras of phones do. Ten write it onto the picture and leave the rest as it
+is; one adds a light bar below. What the makers show and say about theirs:
 
-- DJI, [version history of Mimo](https://apps.apple.com/us/app/dji-mimo/id1431720653): a “device watermark” for exported footage, Live
-  frames and stickers, in 2026 also with a portrait of one's own and for several files at once; [mimo page](https://www.dji.com/mimo).
-- [note.com](https://note.com/kawases/n/nc62d003c0485?hl=en), [ZOL](https://dcdv.zol.com.cn/1105/11059193.html),
+- DJI, [page of Mimo](https://www.dji.com/mimo), “Live Photos & Device Watermarks”: “add a device watermark to highlight your refined taste in
+  every detail”, for the Osmo Pocket 3, Action 4, Nano, 360 and later. Its two example pictures show the watermark itself: DJI's logo and the
+  name of the model in capitals on **one line, in the middle below**, once in white on the picture and once in black on a light grey bar below it.
+  The words “Shot on” are not there. Measured in those pictures (1,241 pixels wide): letters 19 pixels high, the whole line 27 % of the width,
+  the bar 17 % of the height, its grey #ECECEC; the name medium, the number bold, “PRO” light.
+  → *Logo and camera* and *Camera bar* follow this arrangement with the maker's mark and the names of Sony.
+- DJI, [version history of Mimo](https://apps.apple.com/us/app/dji-mimo/id1431720653): for exported footage, Live frames and stickers, in
+  2026 also with a portrait of one's own and for several files at once.
+- [A photographer's guide](https://note.com/kawases/n/nc62d003c0485) with a picture of Mimo's export page: resolution (720p to 4K), frame rate,
+  bitrate (lower, recommended, higher), 10-bit colour, watermark on or off, and the expected size of the file.
+- [ZOL](https://dcdv.zol.com.cn/1105/11059193.html),
   [smzdm](https://post.smzdm.com/zz/p/agw36o26/), [smzdm 2026](https://post.smzdm.com/p/a262r8dp/): the styles combine the camera's name, the
   time and DJI's logo; the mark stands at the lower left or in the middle, as a sticker anywhere, and is part of the picture after saving.
 - [Insta360](https://onlinemanual.insta360.com/app/en-us/operation-tutorial/file-export/watermarks): style and place are chosen once and stay.
@@ -98,12 +106,12 @@ makers say about theirs:
   [Shot On Camera Watermark Pro](https://play.google.com/store/apps/details?id=in.shotby.shoton),
   [ShotStamp](https://play.google.com/store/apps/details?id=com.ketchstudio.exifImage).
 
-These sources were read as search results, store pages and store pictures; no source gives DJI's exact typeface and sizes. DJI's artwork
-is not used: the nine layouts, their proportions and texts are SCAI's own.
+DJI's page, the guide and the version histories were read in full; the other sources only as search results, store pages and store pictures.
+DJI's logo, typeface and pictures are not used, and the other nine layouts are SCAI's own.
 
 - The letters are white with a soft shade behind them, strong enough for a contrast of 4 : 1 against the brightest third of the ground
   below; on a photo that is bright everywhere they become black. In a video the ground moves, so the letters stay white.
-- “Shot on” stands there only when a camera is known. For a file without a camera name the editor offers the camera that SCAI saw last.
+- “Shot on” stands there only when a camera is known. For a file without a camera name (a photo from a messenger, many videos) the editor says so in every frame that shows a camera and offers the one that SCAI saw last.
 - The sizes follow the shorter side of the picture, so an upright video for a phone gets a mark that can be read.
 
 Not taken over:

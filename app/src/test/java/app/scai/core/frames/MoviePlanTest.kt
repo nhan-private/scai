@@ -42,7 +42,7 @@ class MoviePlanTest {
 
     @Test fun `straight keeps size, format, bitrate, pictures and sound`() {
         val p = plan(long, 3840, 2160, over(3840, 2160)); assertEquals(avc, p.encoder.mime); assertTrue(p.encoder.hardware); assertEquals(3840, p.fit.w); assertEquals(2160, p.fit.h); assertEquals(1f, p.scale, 1e-4f)
-        assertEquals(100_000_000, p.bitrate); assertEquals(long.fps, p.fps, 0.0); assertEquals(Sound.SAME, p.sound); assertFalse(p.intra); assertEquals(emptySet<Note>(), p.notes); assertEquals((100_000_000L + 1_536_000) * 60 / 8, p.bytes)
+        assertEquals(100_000_000, p.bitrate); assertEquals(long.fps, p.fps, 0.0); assertEquals(Sound.SAME, p.sound); assertFalse(p.intra); assertEquals(emptySet<Note>(), p.notes); assertEquals((100_000_000L + 1_536_000) * 60 / 8, p.bytes); assertTrue(p.exact)
     }
 
     @Test fun `with a margin every pixel of the video stays, so the format changes if it has to`() {
@@ -68,7 +68,7 @@ class MoviePlanTest {
 
     @Test fun `smaller - size, format, bitrate and pictures as chosen`() {
         val p = plan(long, 3840, 2160, margin(3840, 2160), small(Size.FHD, Codec.AVC, 12.5, 24)); assertEquals(avc, p.encoder.mime); assertEquals(1080, p.fit.h); assertEquals(0, p.fit.w % 2); assertEquals(12_500_000, p.bitrate); assertEquals(24 / 1.001, p.fps, 1e-9)
-        assertEquals(Sound.AAC, p.sound); assertEquals(emptySet<Note>(), p.notes); assertEquals((12_500_000L + 256_000) * 60 / 8, p.bytes)
+        assertEquals(Sound.AAC, p.sound); assertEquals(emptySet<Note>(), p.notes); assertEquals((12_500_000L + 256_000) * 60 / 8, p.bytes); assertFalse(p.exact)
         val u = plan(long, 2160, 3840, margin(2160, 3840), small(Size.HD)); assertEquals(720, u.fit.w); assertTrue(u.fit.h > 1200)
         // Never larger than the recording.
         assertEquals(1f, plan(long, 1280, 720, over(1280, 720), small(Size.UHD)).scale, 1e-4f)

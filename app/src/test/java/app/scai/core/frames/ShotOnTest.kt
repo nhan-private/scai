@@ -90,10 +90,10 @@ abstract class LettersOnPhotos {
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 @Config(sdk = [35], application = Application::class)
 class ShotOnTest : LettersOnPhotos() {
-    private val frames = FrameTemplates.all.filter { it.category == Category.SHOT_ON }
+    private val frames = FrameTemplates.all.filter { it.category == Category.SHOT_ON && Control.SPOT in it.uses }
 
-    @Test fun `nine frames, each with nine places for its mark`() {
-        assertEquals(9, frames.size); val ground = light(0xFF5A5F66.toInt()); val made = ArrayList<Pair<String, Bitmap>>()
+    @Test fun `ten frames, each with nine places for its mark`() {
+        assertEquals(10, frames.size); val ground = light(0xFF5A5F66.toInt()); val made = ArrayList<Pair<String, Bitmap>>()
         for (t in frames) for (upright in listOf(false, true)) for (s in Spot.entries) {
             val p = if (upright) plain(0xFF5A5F66.toInt(), 800, 1200) else plain(0xFF5A5F66.toInt()); val b = renderer.preview(p, t.style().copy(spot = s), 600, 600); val name = "${t.id} $s ${if (upright) "upright" else ""}"
             val r = box(b) { abs(it - ground) > .04 }; assertTrue("$name: no mark", r != null); r!!; val left = r.left; val right = b.width - 1 - r.right; val top = r.top; val below = b.height - 1 - r.bottom
@@ -143,13 +143,23 @@ class ShotOnTest : LettersOnPhotos() {
             // The portrait and the date are known without a camera; nothing else is written.
             if (t.id != "shot_name") assertEquals("${t.id}: nothing to say", null, written(t, PhotoInfo()))
             val named = written(t, PhotoInfo(cameraText = "FX30")); assertTrue("${t.id}: $named", named != null)
-            if (t.id != "shot_format") assertTrue("${t.id}: the person's own words", written(t, PhotoInfo(), t.style().copy(texts = mapOf(Slot.TITLE to "Đà Lạt"))) != null)
+            if (t.id != "shot_format" && t.id != "shot_mark") assertTrue("${t.id}: the person's own words", written(t, PhotoInfo(), t.style().copy(texts = mapOf(Slot.TITLE to "Đà Lạt"))) != null)
         }
         assertTrue(written(FrameTemplates["shot_time"], PhotoInfo(taken = taken)) != null)
     }
 
+    @Test fun `the bar carries logo and model in its middle and leaves the photo alone`() {
+        val t = FrameTemplates["shot_bar"]; val red = 0xFFB03020.toInt()
+        for ((w, h) in listOf(1920 to 1080, 1080 to 1920)) for (g in listOf(Ground.GREY, Ground.WHITE, Ground.BLACK)) {
+            val b = renderer.preview(plain(red, w, h), t.style().copy(ground = g), 900, 900); val px = pixels(b); val photo = (0 until b.height).last { y -> (0 until b.width).all { x -> px[y * b.width + x] == red } } + 1
+            assertTrue("the photo keeps its shape: ${b.width} x $photo", abs(b.width / photo.toFloat() / (w / h.toFloat()) - 1) < .01f)
+            val ground = light(px[(b.height - 3) * b.width + 4]); val lower = Bitmap.createBitmap(b, 0, photo + 2, b.width, b.height - photo - 2); val r = box(lower) { abs(it - ground) > .3 }!!
+            assertTrue("$g: in the middle, $r of ${lower.width}x${lower.height}", abs(r.exactCenterX() - lower.width / 2f) < 4 && abs(r.exactCenterY() - lower.height / 2f) < 4); assertTrue("$g: ${r.width()} wide", r.width() in (b.width * .12f).toInt()..(b.width * .6f).toInt())
+        }
+    }
+
     @Test fun `on an upright picture the mark is as large as on a lying one`() {
-        for (t in frames.filter { it.id in setOf("shot_classic", "shot_camera", "shot_glass", "shot_cinema") }) {
+        for (t in frames.filter { it.id in setOf("shot_classic", "shot_mark", "shot_camera", "shot_glass", "shot_cinema") }) {
             fun part(w: Int, h: Int) = box(renderer.preview(plain(0xFF303236.toInt(), w, h), t.style(), 700, 700)) { it > .6 }!!.width() / (700f * min(w, h) / max(w, h))
             val lying = part(1920, 1080); val upright = part(1080, 1920); assertTrue("${t.id}: $lying of the short side, upright $upright", abs(upright / lying - 1) < .12f)
         }

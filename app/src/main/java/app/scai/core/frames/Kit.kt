@@ -54,6 +54,8 @@ internal class Comp(val w: Float, val h: Float, val back: (Canvas.(RectF) -> Uni
     var before: () -> Unit = {}
     /** From the units of the design to the pixels of the canvas that it is being drawn on. */
     var space = Matrix()
+    /** A place of this frame stays empty because the file does not say which camera took the photo. */
+    var nameless = false
 }
 internal class Placed(val block: Block, val x: Float, val y: Float)
 
@@ -141,7 +143,11 @@ internal class Kit(val photo: FramePhoto, val info: PhotoInfo, val style: FrameS
     /** A text of the person. The example place and name of a design are shown only on SCAI's own example pictures: a real photo must not claim them. */
     fun slot(s: Slot): String = style.texts[s] ?: (if (photo.example || s == Slot.TITLE || s == Slot.LINE && Slot.PLACE !in template.texts) template.texts[s] else null) ?: ""
 
-    val camera: String? get() = info.cameraName?.takeIf { shows(Field.MODEL) }
+    /** Whether this frame wanted the camera's name, its maker's mark or its picture, and the file does not name its camera. */
+    var nameless = false; private set
+    private fun <T> T.ofCamera(): T { if (info.cameraName == null) nameless = true; return this }
+
+    val camera: String? get() = if (shows(Field.MODEL)) info.cameraName.ofCamera() else null
     val lens: String? get() = info.lensName?.takeIf { shows(Field.LENS) }
     val focal: String? get() = info.focalText?.takeIf { shows(Field.FOCAL) }
     val aperture: String? get() = info.apertureText?.takeIf { shows(Field.APERTURE) }
@@ -169,7 +175,7 @@ internal class Kit(val photo: FramePhoto, val info: PhotoInfo, val style: FrameS
     /** Other makers' cameras do not get Sony's name by themselves. */
     private val foreign: Boolean get() = info.body == null && !info.make.orEmpty().contains("sony", true)
     /** The mark that a frame shows unless the person chose another. */
-    fun chosen(own: Mark): Mark = style.mark.let { if (it != Mark.AUTO) it else if (foreign) Mark.NONE else own }
+    fun chosen(own: Mark): Mark = style.mark.let { if (it != Mark.AUTO) it else if (foreign) Mark.NONE.ofCamera() else own }
     /** The mark of the lens in use: G Master, G, ZEISS or the name of another maker; Sony's name for any other lens. */
     val lensOwn: Mark get() = when (lensLine) {
         LensLine.G_MASTER -> Mark.G_MASTER; LensLine.G -> Mark.G; LensLine.ZEISS -> Mark.ZEISS
@@ -221,14 +227,14 @@ internal class Kit(val photo: FramePhoto, val info: PhotoInfo, val style: FrameS
         return when (style.device ?: designed) {
             Device.NONE -> Nothing
             Device.OWN -> pictures.own(style.ownDevice)?.let { product(it, w, h) } ?: Nothing
-            Device.BODY -> info.body?.let(pictures::of)?.let { product(it, w, h) } ?: Nothing
+            Device.BODY -> info.body.ofCamera()?.let(pictures::of)?.let { product(it, w, h) } ?: Nothing
             Device.LENS -> (info.glass?.let(pictures::of) ?: info.body?.takeIf { it.zeissLens }?.let(pictures::of))?.let { product(it, w, h) } ?: Nothing
             Device.BOTH -> pair(w, h, h * .3f)
         }
     }
     /** Camera and lens beside each other on one line, as they would stand on a table. */
     fun pair(w: Float, h: Float, gap: Float): Block {
-        val b = info.body?.let(pictures::of); val l = info.glass?.let(pictures::of)
+        val b = info.body.ofCamera()?.let(pictures::of); val l = info.glass?.let(pictures::of)
         if (b == null || l == null) return (b ?: l)?.let { product(it, w, h) } ?: Nothing
         return Row(listOf(product(b, w, h), product(l, w * .7f, h * 1.02f)), gap, Align.END).fit(w * 1.7f, h * 1.02f)
     }
@@ -239,7 +245,7 @@ internal class Kit(val photo: FramePhoto, val info: PhotoInfo, val style: FrameS
 
     /** The back of the camera with this photo on its display; nothing for a camera whose back Sony does not show. */
     fun viewfinder(maxW: Float, maxH: Float): Block {
-        val b = info.body?.let(pictures::back) ?: return Nothing
+        val b = info.body.ofCamera()?.let(pictures::back) ?: return Nothing
         val p = Picture(b.picture, maxH * deviceScale).fit(maxW * deviceScale, maxH * deviceScale)
         return lift(Shape(p.w, p.h) { x, y ->
             p.draw(this, x, y)

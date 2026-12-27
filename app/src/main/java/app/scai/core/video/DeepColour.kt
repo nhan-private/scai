@@ -1,5 +1,7 @@
 package app.scai.core.video
 
+import android.opengl.EGL14
+import android.opengl.EGLConfig
 import android.opengl.EGLContext
 import android.opengl.EGLDisplay
 import android.opengl.EGLSurface
@@ -34,4 +36,14 @@ internal class DeepColour : GlObjectsProvider {
     }
 
     override fun release(display: EGLDisplay) = own.release(display)
+
+    companion object {
+        /** Whether this phone's graphics chip can draw onto surfaces with ten bits per colour at all. */
+        val possible: Boolean by lazy {
+            runCatching {
+                val d = EGL14.eglGetDisplay(EGL14.EGL_DEFAULT_DISPLAY); val v = IntArray(2); val n = IntArray(1)
+                EGL14.eglInitialize(d, v, 0, v, 1) && EGL14.eglChooseConfig(d, GlUtil.EGL_CONFIG_ATTRIBUTES_RGBA_1010102, 0, arrayOfNulls<EGLConfig>(1), 0, 1, n, 0) && n[0] > 0
+            }.getOrDefault(false)
+        }
+    }
 }

@@ -78,7 +78,7 @@ internal fun ProfileCard(vm: AppViewModel) {
         Row(Modifier.fillMaxWidth().clickable(role = Role.Button) { open = true }.padding(16.dp).semantics(mergeDescendants = true) {}, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(15.dp)) {
             Portrait(vm, memory.author, 58.dp)
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Text(memory.author.ifBlank { t("Add your name and portrait") }, style = ScaiType.title, color = ScaiColors.TextPrimary, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                Text(memory.author.ifBlank { t("Add your name and portrait") }, style = if (memory.author.isBlank()) ScaiType.headline else ScaiType.title, color = ScaiColors.TextPrimary, maxLines = 2, overflow = TextOverflow.Ellipsis)
                 Text(t("Shown on frames that carry a name"), style = ScaiType.caption, color = ScaiColors.TextSecondary)
             }
             Chevron()

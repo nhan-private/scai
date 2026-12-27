@@ -18,6 +18,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.produceState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.BiasAlignment
 import androidx.compose.ui.Modifier
@@ -27,7 +28,6 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
-import app.scai.core.frames.Category
 import app.scai.core.frames.Control
 import app.scai.core.frames.FramePhoto
 import app.scai.core.frames.FrameStyle
@@ -42,6 +42,8 @@ import app.scai.ui.t
 import app.scai.ui.theme.Motion
 import app.scai.ui.theme.ScaiColors
 import app.scai.ui.theme.ScaiType
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 /** Where the mark lies on the picture: nine places, laid out as on the picture itself, each with a sketch of the mark. */
 @Composable
@@ -82,11 +84,12 @@ private fun Place(spot: Spot, on: Boolean, onClick: () -> Unit) {
     }
 }
 
-/** A frame that says what a picture was shot on needs a camera; some files do not name theirs. The camera that SCAI knows from before is one tap away. */
+/** Photos that came through a messenger and many videos do not name their camera, and a frame that shows one stays empty there. The camera that SCAI knows from before is one tap away. */
 @Composable
-internal fun NamelessNote(vm: AppViewModel, photo: FramePhoto?, template: FrameTemplate, onChoose: () -> Unit) {
+internal fun NamelessNote(vm: AppViewModel, photo: FramePhoto?, style: FrameStyle, onChoose: () -> Unit) {
     val frames = vm.graph.frames; val memory by frames.memory.collectAsState(); val session by vm.session.collectAsState()
-    if (photo == null || template.category != Category.SHOT_ON || photo.info.cameraName != null) return
+    val empty by produceState(false, photo?.key, photo?.info, style) { value = photo != null && withContext(Dispatchers.Default) { frames.renderer.nameless(photo, style) } }
+    if (photo == null || !empty || photo.info.cameraName != null) return
     val mine = GearDatabase.body(session?.identity?.model) ?: GearDatabase.body(memory.body)
     Row(Modifier.fillMaxWidth().padding(horizontal = EDGE), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         Text(t("This file does not name its camera."), style = ScaiType.caption, color = ScaiColors.TextSecondary, modifier = Modifier.weight(1f))

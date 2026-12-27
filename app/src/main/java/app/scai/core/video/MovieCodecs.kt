@@ -6,6 +6,7 @@ import android.media.MediaCodecInfo.CodecProfileLevel
 import android.media.MediaCodecList
 import android.media.MediaFormat
 import android.media.metrics.LogSessionId
+import android.os.Build
 import android.view.Surface
 import androidx.annotation.OptIn
 import androidx.media3.common.C
@@ -50,6 +51,8 @@ internal class Order(
     val encoder: Encoder, val bitrate: Int, val fps: Double, val intra: Boolean, val hdr: Boolean, /** Ordinary colours with ten bits. */ val deep: Boolean,
     /** Only what every encoder understands; for a second try. */
     val plain: Boolean,
+    /** Use the whole bitrate; see [app.scai.core.frames.MoviePlan.exact]. */
+    val exact: Boolean,
 )
 
 /** Sets up exactly the encoder that was planned, instead of leaving size, bitrate and choice to Media3. */
@@ -70,6 +73,8 @@ internal class MovieEncoders(private val context: Context, private val order: Or
         // All-Intra gets the same number of bits for every picture, as in the camera. Otherwise difficult pictures may take more than easy ones.
         val mode = if (o.intra) MediaCodecInfo.EncoderCapabilities.BITRATE_MODE_CBR else MediaCodecInfo.EncoderCapabilities.BITRATE_MODE_VBR
         if (can?.encoderCapabilities?.isBitrateModeSupported(mode) == true) m.setInteger(MediaFormat.KEY_BITRATE_MODE, mode)
+        // By itself an encoder stops at some fineness and leaves the rest of the bitrate unused. Here it may go down to the finest one.
+        if (o.exact && !o.plain && Build.VERSION.SDK_INT >= 31 && can?.isFeatureSupported(MediaCodecInfo.CodecCapabilities.FEATURE_QpBounds) == true) m.setInteger(MediaFormat.KEY_VIDEO_QP_MIN, 1)
         val hevc = o.encoder.mime == MediaFormat.MIMETYPE_VIDEO_HEVC
         // The best kind of the format that the encoder has, with its highest level: a low level would forbid a high bitrate.
         val wish = if (o.hdr) (if (f.colorInfo?.colorTransfer == C.COLOR_TRANSFER_ST2084) CodecProfileLevel.HEVCProfileMain10HDR10 else CodecProfileLevel.HEVCProfileMain10) else if (o.deep) CodecProfileLevel.HEVCProfileMain10 else if (hevc) CodecProfileLevel.HEVCProfileMain else CodecProfileLevel.AVCProfileHigh

@@ -194,6 +194,13 @@ object FrameTemplates {
         if (style.texts[Slot.TITLE] == null && camera == null && chosen(Mark.SONY) == Mark.NONE) Nothing else word(slot(Slot.TITLE), size, color, face, spacing)
     /** "SONY FX30": the maker's name as its own mark, the model beside it in letters of the same height. */
     private fun Kit.model(h: Float, c: Int, face: Typeface = faces.medium, own: Mark = Mark.SONY): Block = Row(listOf(mark(h, c, own), word(camera, h / Txt.capHeight(face), c, face)), h * .66f)
+    /** The maker's mark and the model in one line, as DJI sets them below its own pictures: the name clear, a generation after it lighter ("α7" "IV", "RX100" "VII"). On a photo thin letters would get lost. */
+    private fun Kit.label(h: Float, c: Int, name: Typeface = faces.medium, generation: Typeface = faces.light): Block {
+        val n = camera.orEmpty(); val cut = n.lastIndexOf(' '); val later = if (cut > 0 && GENERATION.matches(n.substring(cut + 1))) n.substring(cut + 1) else null
+        fun part(text: String, face: Typeface) = word(text, h / Txt.capHeight(face), c, face, .03f)
+        return Row(listOf(mark(h, c), if (later == null) part(n, name) else Row(listOf(part(n.substring(0, cut), name), part(later, generation)), h * .52f)), h * .64f)
+    }
+    private val GENERATION = Regex("[IVX]+|[2-9]")
     /** Size and speed of a recording as Sony writes them, "4K 59.94p"; for a photo its size. */
     private val Kit.format: String? get() {
         val m = photo.movie ?: return if (photo.example) "4K 59.94p" else (photo.width.toLong() * photo.height / 1e6).let { if (it >= 1) "${it.roundToInt()} MP" else null }
@@ -264,6 +271,9 @@ object FrameTemplates {
         add(t("shot_classic", "Two lines", Category.SHOT_ON, Ground.BLACK, marked, badge = Badge.HOT, texts = shot) {
             stamp { c, lean, _ -> Col(listOf(shotOn(18f, c, faces.medium, .2f), model(25f, c)), 21f, lean) }
         })
+        // DJI's two ways to show which of its cameras was used: on the picture itself, or on a light bar below it.
+        add(t("shot_mark", "Logo and camera", Category.SHOT_ON, Ground.BLACK, marked, badge = Badge.NEW, spot = Spot.BOTTOM) { stamp { c, _, _ -> label(22f, c, faces.semi, faces.regular) } })
+        add(t("shot_bar", "Camera bar", Category.SHOT_ON, Ground.GREY, badge = Badge.NEW) { around(0f, 0f, 0f, 108f) { put(label(21f, ink).scaled(textScale).fit(pw * .8f), on.centerX(), on.bottom + 54f, .5f, .5f) } })
         add(t("shot_line", "One line", Category.SHOT_ON, Ground.BLACK, marked, texts = shot, spot = Spot.BOTTOM) {
             stamp { c, _, _ -> Row(listOf(mark(20f, c), rule(34f, 1.6f, Shade.alpha(c, .6f)), Row(listOf(shotOn(25f, c, faces.light, .1f), word(camera, 25f, c, faces.semi, .06f)), 13f)), 26f) }
         })

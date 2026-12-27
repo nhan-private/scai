@@ -126,7 +126,7 @@ class MovieExporter(private val context: Context, private val renderer: FrameRen
                 val pace = { if (p.fps < m.fps - .01) Pace(m.fps, p.fps) else null }
                 val t = Transformer.Builder(context)
                     .setAssetLoaderFactory(ExoPlayerAssetLoader.Factory(context, MovieDecoders(context, source, way.soft, way.deep, pace), Clock.DEFAULT, source.media()))
-                    .setEncoderFactory(MovieEncoders(context, Order(p.encoder, p.bitrate, p.fps, p.intra, way.hdr, way.deep, way.plain), if (p.sound == MoviePlan.Sound.AAC) MoviePlan.SOUND else null))
+                    .setEncoderFactory(MovieEncoders(context, Order(p.encoder, p.bitrate, p.fps, p.intra, way.hdr, way.deep, way.plain, p.exact), if (p.sound == MoviePlan.Sound.AAC) MoviePlan.SOUND else null))
                     .setMuxerFactory(MovieWriter(file)).setVideoMimeType(p.encoder.mime).apply { if (p.sound == MoviePlan.Sound.AAC) setAudioMimeType(MimeTypes.AUDIO_AAC) }
                     // On the processor one large picture can take seconds, and the first one waits for several.
                     .apply { if (way.deep) setVideoFrameProcessorFactory(DefaultVideoFrameProcessor.Factory.Builder().setGlObjectsProvider(DeepColour()).build()) }

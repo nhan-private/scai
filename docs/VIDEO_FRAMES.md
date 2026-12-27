@@ -37,7 +37,9 @@ Frame rates of the 1000/1001 family stay in it: 24 from a video with 59.94 fps m
 
 The recommended bitrates follow what other apps use for the same purpose, for example
 [Pixflow's overview](https://pixflow.net/blog/android-video-export-quality/); H.265 gets about a third less than H.264. The way of choosing (bitrate as a
-number, frame rate, resolution) was compared with [CapCut](https://www.capcut.com/help/video-quality-change-after-exporting),
+number, frame rate, resolution) was compared with DJI Mimo (its export page in [a photographer's guide](https://note.com/kawases/n/nc62d003c0485): 720p to 4K,
+frame rate, bitrate from “lower” over “recommended” to “higher”, 10 bits as a switch, the expected size), with
+[CapCut](https://www.capcut.com/help/video-quality-change-after-exporting),
 [Premiere Elements](https://helpx.adobe.com/premiere-elements/using/export-settings.html) and
 [Blackmagic Camera](https://www.blackmagicdesign.com/products/blackmagiccamera/techspecs).
 
@@ -96,5 +98,9 @@ service in the foreground with a notification and can be stopped.
 - MXF and RAW recordings cannot be read.
 - Interlaced recordings (AVCHD 1080i) show combs on movement, as in every progressive file made from them without a special filter.
 - The speed depends on the phone. Formats that need SCAI's own decoder are read by the processor.
-- **NOT VERIFIED on a real phone and with recordings of a real camera.** Checked were files made with FFmpeg in the same formats, in unit tests and
-  in Android 15 in an emulator; its encoders are software and reach only small sizes.
+- **NOT VERIFIED on a real phone and with recordings of a real camera.** Checked were files made with FFmpeg in the same formats:
+  - The decoder gives exactly the numbers that FFmpeg's own program gives (H.264 4:2:0 and 4:2:2 10-bit All-Intra, H.265 4:2:0 and 4:2:2 10-bit,
+    ProRes 422 HQ).
+  - The same is true for its code for ARM processors, 64 and 32 bits, which phones have. It ran in an emulated processor (qemu 8.2.2).
+  - Whole exports ran in Android 15 in an emulator: both ways of saving, H.264 and H.265, All-Intra, HLG, ProRes, upright videos, 12 and
+    24 pictures per second, sound copied and encoded. The encoders there are software and reach only small sizes.

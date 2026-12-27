@@ -37,7 +37,7 @@ class FrameRenderer(context: Context, private val pictures: Pictures, private va
         val t = FrameTemplates[style.template]
         var now = small(photo)
         val kit = Kit(photo, photo.info, style, t, faces, pictures, { c, to, crop -> now.draw(c, to, crop) }, locale(), { now as? Moving })
-        return t.compose(kit).shaped(style.ratio.value, kit).also { c -> c.products = kit.lifted; c.space = kit.space; c.before = { settle(c); now = painter; c.before = {} } }
+        return t.compose(kit).shaped(style.ratio.value, kit).also { c -> c.products = kit.lifted; c.space = kit.space; c.nameless = kit.nameless; c.before = { settle(c); now = painter; c.before = {} } }
     }
 
     /** Shows every product the ground that it stands on, in a small drawing of the frame without products. */
@@ -90,6 +90,9 @@ class FrameRenderer(context: Context, private val pictures: Pictures, private va
 
     /** Width : height of the finished picture, to keep its place free before it is drawn. */
     fun shape(photo: FramePhoto, style: FrameStyle): Float = compose(photo, style).let { it.w / it.h }
+
+    /** Whether a place of this frame stays empty because the file does not say which camera took the photo. */
+    fun nameless(photo: FramePhoto, style: FrameStyle): Boolean = photo.info.cameraName == null && compose(photo, style).nameless
 
     /** The maker's picture of a camera or lens, at most [side] pixels wide and high; null while there is none on the phone. */
     fun gearPicture(gear: Gear, side: Int): Bitmap? = pictures.of(gear)?.let { b ->

@@ -46,7 +46,7 @@ internal object PhoneEncoders : Encoders {
     private fun read(c: MediaCodecInfo, mime: String): Encoder? {
         val can = c.getCapabilitiesForType(mime); val v = can.videoCapabilities ?: return null
         if (MediaCodecInfo.CodecCapabilities.COLOR_FormatSurface !in can.colorFormats) return null
-        val ten = Build.VERSION.SDK_INT >= 33 && MediaCodecInfo.CodecCapabilities.COLOR_Format32bitABGR2101010 in can.colorFormats
+        val ten = Build.VERSION.SDK_INT >= 33 && MediaCodecInfo.CodecCapabilities.COLOR_Format32bitABGR2101010 in can.colorFormats && DeepColour.possible
         val profiles = can.profileLevels.map { it.profile }
         fun feature(name: String) = runCatching { can.isFeatureSupported(name) }.getOrDefault(false)
         val any = ten && Build.VERSION.SDK_INT >= 33 && feature(MediaCodecInfo.CodecCapabilities.FEATURE_HdrEditing)
