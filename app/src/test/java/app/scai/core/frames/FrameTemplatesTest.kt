@@ -5,6 +5,7 @@ import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
+import android.graphics.Typeface
 import androidx.test.core.app.ApplicationProvider
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotEquals
@@ -82,6 +83,15 @@ class FrameTemplatesTest {
         assertNull(FrameStyle.of(org.json.JSONObject("{\"template\":\"gone\"}"))); assertNull(FrameStyle.of(org.json.JSONObject()))
         val odd = FrameStyle.of(org.json.JSONObject("{\"template\":\"bar_mark\",\"mark\":\"NEWER\",\"margin\":7,\"ground\":\"X\"}"))!!
         assertEquals(Mark.AUTO, odd.mark); assertEquals(1f, odd.margin); assertNull(odd.ground)
+    }
+
+    @Test fun `a word fills its box from the first to the last letter`() {
+        // With Android 15 the bounds of a word still counted half of the letter spacing that is no longer drawn: the word stood too far to the left.
+        for (spacing in listOf(0f, .04f, .16f, .4f)) {
+            val t = Txt("Hin LineH", 60f, Color.BLACK, Typeface.SANS_SERIF, spacing); val b = Bitmap.createBitmap(900, 120, Bitmap.Config.ARGB_8888); t.draw(Canvas(b), 50f, 30f)
+            val inked = (0 until b.width).filter { x -> (0 until b.height).any { y -> Color.alpha(b.getPixel(x, y)) > 100 } }
+            assertEquals("start, spacing $spacing", 50f, inked.first().toFloat(), 1.5f); assertEquals("end, spacing $spacing", 50f + t.w, inked.last() + 1f, 1.5f)
+        }
     }
 
     @Test fun `the main colours are those of the picture`() {

@@ -5,9 +5,6 @@ import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
 import android.net.Uri
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.PickVisualMediaRequest
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -48,19 +45,17 @@ import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.collectAsState
-import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -75,7 +70,9 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
@@ -98,12 +95,7 @@ import app.scai.core.frames.FramePhoto
 import app.scai.core.frames.FrameStyle
 import app.scai.core.frames.FrameTemplate
 import app.scai.core.frames.FrameTemplates
-import app.scai.core.frames.Gear
-import app.scai.core.frames.GearDatabase
-import app.scai.core.frames.GearPicture
-import app.scai.core.frames.GearPictures
 import app.scai.core.frames.Ground
-import app.scai.core.frames.Mark
 import app.scai.core.frames.Ratio
 import app.scai.domain.DraftPhoto
 import app.scai.domain.FrameDraft
@@ -124,7 +116,6 @@ import app.scai.ui.components.LiquidProgress
 import app.scai.ui.components.NameDialog
 import app.scai.ui.components.SliderRow
 import app.scai.ui.components.Spinner
-import app.scai.ui.components.fadeEnds
 import app.scai.ui.icons.GlassIcon
 import app.scai.ui.icons.Glyph
 import app.scai.ui.icons.ScaiIcon
@@ -138,7 +129,6 @@ import app.scai.ui.theme.Tone
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.conflate
-import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 private enum class EditorTab(val label: String) {
@@ -176,6 +166,10 @@ private class Opened(val photo: FramePhoto?, val of: DraftPhoto)
 /** Air at both sides of a row; the row itself runs from edge to edge. */
 internal val EDGE = 16.dp
 
+/** A small phone, or one with everything set to large: the rows are lower there, so that the names below the pictures stay on the screen. */
+@Composable
+internal fun lowWindow(): Boolean = with(LocalDensity.current) { LocalWindowInfo.current.containerSize.height.toDp() } < 640.dp
+
 /**
  * The page has one order from bottom to top: the subject, its choices, the pictures to choose from, the photos and the frame. The photo
  * itself, strongly blurred, lies behind everything.
@@ -211,7 +205,7 @@ internal fun EditorPage(vm: AppViewModel, draft: FrameDraft) {
             TopLine(vm, draft, Modifier.padding(horizontal = 14.dp, vertical = 8.dp))
             Preview(vm, draft, opened, Modifier.weight(1f).fillMaxWidth().padding(start = 12.dp, end = 12.dp, top = 6.dp, bottom = 16.dp))
             // The panel reaches the lower edge of the screen, behind Android's own bar.
-            panel(Modifier.fillMaxWidth().height((high * .47f).coerceIn(300.dp, 410.dp)).clip(RoundedCornerShape(topStart = 26.dp, topEnd = 26.dp)).background(PANEL).windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom)))
+            panel(Modifier.fillMaxWidth().height(if (lowWindow()) (high * .56f).coerceAtLeast(280.dp) else (high * .49f).coerceIn(300.dp, 420.dp)).clip(RoundedCornerShape(topStart = 26.dp, topEnd = 26.dp)).background(PANEL).windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom)))
         }
         Box(Modifier.align(Alignment.TopCenter).safeDrawingPadding().padding(top = 6.dp, start = 16.dp, end = 16.dp)) { ToastHost(vm) }
     }
@@ -226,7 +220,7 @@ private fun TopLine(vm: AppViewModel, draft: FrameDraft, modifier: Modifier = Mo
     val frames = vm.graph.frames
     Row(modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
         GlassIconButton(Glyph.ChevronLeft, t("Back"), frames::close, size = 44.dp, onPicture = true)
-        Text(t("Photo frame"), style = ScaiType.title, color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f).semantics { heading() })
+        Text(t("Photo frame"), style = ScaiType.title, color = Color.White, maxLines = 1, autoSize = TextAutoSize.StepBased(13.sp, ScaiType.title.fontSize, 1.sp), overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f).semantics { heading() })
         GlassButton(t("Save"), { if (draft.photos.size > 1) ask = true else frames.save(false) }, icon = Glyph.Download, kind = ButtonKind.Primary)
     }
     if (ask) GlassDialog({ ask = false }, maxWidth = 400.dp) {
@@ -275,7 +269,7 @@ private fun Panel(vm: AppViewModel, draft: FrameDraft, photo: FramePhoto?, templ
     var naming by remember { mutableStateOf(false) }
     Column(modifier) {
         PhotoStrip(vm, draft)
-        Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(vertical = 9.dp), verticalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterVertically)) {
+        Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(7.dp, if (tab == EditorTab.DEVICE) Alignment.Top else Alignment.CenterVertically)) {
             when (tab) {
                 EditorTab.FRAME -> FrameTab(vm, draft, photo, group)
                 EditorTab.DEVICE -> DeviceTab(vm, draft, photo, template, device)
@@ -344,7 +338,9 @@ internal fun ChoiceTile(name: String, on: Boolean, onClick: () -> Unit, modifier
 
 /** A word inside a tile, where there is no picture. */
 @Composable
-internal fun TileWord(text: String) = Text(text, style = ScaiType.label, fontSize = 10.sp, lineHeight = 12.sp, fontWeight = FontWeight.SemiBold, color = Color(0xFF3A3F4B), textAlign = TextAlign.Center, maxLines = 3, overflow = TextOverflow.Ellipsis)
+internal fun TileWord(text: String) = Text(text, style = ScaiType.label, lineHeight = 12.sp, fontWeight = FontWeight.SemiBold, color = Color(0xFF3A3F4B), textAlign = TextAlign.Center,
+    // A line for a word, and smaller letters rather than a word in two parts.
+    maxLines = text.trim().count { it == ' ' }.coerceAtMost(2) + 1, autoSize = TextAutoSize.StepBased(4.sp, 10.sp, .5.sp))
 
 @Composable
 internal fun Tiles(state: LazyListState = rememberLazyListState(), content: LazyListScope.() -> Unit) = LazyRow(Modifier.fillMaxWidth(), state, contentPadding = PaddingValues(horizontal = EDGE), horizontalArrangement = Arrangement.spacedBy(9.dp), content = content)
@@ -361,7 +357,7 @@ internal fun RowTitle(text: String, chosen: String?, end: @Composable RowScope.(
 private fun PhotoStrip(vm: AppViewModel, draft: FrameDraft) {
     val frames = vm.graph.frames
     val add = rememberPhotoPicker { frames.addPhotos(it) }
-    val state = rememberLazyListState()
+    val state = rememberLazyListState(); val side = if (lowWindow()) 40.dp else 52.dp
     LaunchedEffect(draft.current) { state.animateScrollToItem(draft.current) }
     Row(Modifier.fillMaxWidth().padding(start = 10.dp, end = 10.dp, top = 10.dp).clip(RoundedCornerShape(18.dp)).background(Color(0x73090B10)).padding(7.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         LazyRow(Modifier.weight(1f), state, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -372,7 +368,7 @@ private fun PhotoStrip(vm: AppViewModel, draft: FrameDraft) {
                         ?: try { frames.photo(p).small } catch (e: CancellationException) { throw e } catch (_: Exception) { null }
                 }
                 val on = i == draft.current
-                Box(Modifier.size(52.dp)) {
+                Box(Modifier.size(side)) {
                     Box(Modifier.fillMaxSize().clip(RoundedCornerShape(11.dp)).background(Color.White.copy(alpha = .12f)).then(if (on) Modifier.border(2.dp, Color.White, RoundedCornerShape(11.dp)) else Modifier)
                         .selectable(on, role = Role.Tab) { frames.show(i) }.semantics { contentDescription = p.name }) {
                         small?.let { Image(it.asImageBitmap(), null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop) }
@@ -382,7 +378,7 @@ private fun PhotoStrip(vm: AppViewModel, draft: FrameDraft) {
             }
         }
         val name = t("Add photos")
-        if (draft.photos.size < FramesController.MOST_PHOTOS) Box(Modifier.size(52.dp).clip(RoundedCornerShape(11.dp)).background(Color.White.copy(alpha = .16f)).clickable(role = Role.Button, onClick = add).semantics { contentDescription = name }, contentAlignment = Alignment.Center) { ScaiIcon(Glyph.Plus, null, Modifier.size(22.dp), tint = Color.White) }
+        if (draft.photos.size < FramesController.MOST_PHOTOS) Box(Modifier.size(side).clip(RoundedCornerShape(11.dp)).background(Color.White.copy(alpha = .16f)).clickable(role = Role.Button, onClick = add).semantics { contentDescription = name }, contentAlignment = Alignment.Center) { ScaiIcon(Glyph.Plus, null, Modifier.size(22.dp), tint = Color.White) }
     }
 }
 

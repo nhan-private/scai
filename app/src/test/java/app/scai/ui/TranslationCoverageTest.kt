@@ -30,10 +30,10 @@ class TranslationCoverageTest {
     private val technical = Regex("LUT 7 at .*|SCAI 7 \\(7\\) on .*|SCAI crash report|Unknown start-up error|Controls|LiveView|MonitorPipeline|TransferManager|" +
         "SonyBleRemote|SonyPtpCamera|Connection|MissingPermission|SCAI private|API < 33|Hardware test 7.*|USB / Wi-Fi|MtpNullService|Content-Type|" +
         "No PTP interface|No space left|(Interval|Loop)Recording|Not enough free space on this phone|Saving over 7 is off|Focused|MovieRecording|StillCapturing|SavingPicture|This connection cannot transfer files from the card|" +
-        "Sony documentation.*|DeviceInfo lists .*|MTP DeviceInfo .*|The camera answered getAvailableApiList without an API list|Remote API live view|Contents Transfer|No\\. ")
+        "Sony documentation.*|DeviceInfo lists .*|MTP DeviceInfo .*|The camera answered getAvailableApiList without an API list|Remote API live view|Contents Transfer|No\\. |Di III")
     private val technicalFiles = Regex("core/(ptp|log|net|diag)/.*|core/live/LiveViewMetrics.kt|core/camera/(CameraProfile|MediaSupport|ControlSupport).kt|core/sony/(SonyProps|SonyCapabilityDetector).kt|" +
         "core/compat/(CameraDatabase|CompatibilityEvidence|EvidenceImporter|EvidenceClassifier|EvidenceLevel|AdapterDescriptor).kt|core/media/(DecoderSupport|ArwDecoder).kt|" +
-        "core/transfer/(TransferDatabase|MediaWriter).kt|core/analysis/(MonitorTools|FrameAnalyzer).kt|core/remoteapi/(RemoteApiClient|Ssdp).kt|ui/(Vi|I18n).kt|ui/icons/Glyph.kt")
+        "core/transfer/(TransferDatabase|MediaWriter).kt|core/analysis/(MonitorTools|FrameAnalyzer).kt|core/remoteapi/(RemoteApiClient|Ssdp).kt|core/frames/OtherLenses.kt|ui/(Vi|I18n).kt|ui/icons/Glyph.kt")
     private val logging = Regex("ScaiLog\\.|\\bLog\\.[diwe]|\\blog\\(|\\bevent\\(|\\bappendLine|\\bappend\\(|\\bcheck\\(|\\brequire\\(|\\berror\\(|\\b(guard|report|requireCapability)\\(|capabilityEvidence|IllegalStateException\\(|PtpException\\(|IOException\\(|Exception\\(\"(?!The camera)")
 
     private fun vietnamese(s: String) = s in Vi.table || s in Vi.values || I18n.value("vi", s) != s

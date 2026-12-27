@@ -44,12 +44,22 @@ internal fun paint(color: Int, f: Paint.() -> Unit = {}) = Paint(Paint.ANTI_ALIA
  */
 internal class Txt(val text: String, val size: Float, color: Int, face: Typeface, spacing: Float = 0f) : Block(ink(text, size, face, spacing).width(), capHeight(face) * size) {
     private val p = pen(size, face, spacing).apply { this.color = color }
-    private val left = ink(text, size, face, spacing).left
+    private val left = ink(text, size, face, spacing).left + (if (spacing != 0f) edge * spacing * size else 0f)
     override fun draw(c: Canvas, x: Float, y: Float) { c.drawText(text, x - left, y + h, p) }
 
     companion object {
         private fun pen(size: Float, face: Typeface, spacing: Float) = Paint(Paint.ANTI_ALIAS_FLAG or Paint.SUBPIXEL_TEXT_FLAG or Paint.LINEAR_TEXT_FLAG).apply { textSize = size; typeface = face; letterSpacing = spacing }
         private const val FINE = 200f
+        /**
+         * Android 15 no longer draws the half of the letter spacing that stood before the first letter, yet the bounds still count it. How far the
+         * drawn letter lies from its bounds, in letter spacings, is therefore looked at once: 0 up to Android 14, −0.5 on Android 15.
+         */
+        private val edge: Float by lazy {
+            val p = pen(40f, Typeface.DEFAULT, 1f); val r = android.graphics.Rect(); p.getTextBounds("H", 0, 1, r)
+            val b = Bitmap.createBitmap(160, 60, Bitmap.Config.ARGB_8888); Canvas(b).drawText("H", 60f, 50f, p)
+            val drawn = (0 until b.width).firstOrNull { x -> (0 until b.height).any { y -> Color.alpha(b.getPixel(x, y)) > 127 } }?.minus(60) ?: r.left
+            b.recycle(); if (r.left - drawn > 10) -.5f else 0f
+        }
         /** From the first to the last ink of the line, measured large because bounds come in whole pixels. */
         private fun ink(t: String, size: Float, face: Typeface, spacing: Float): RectF {
             if (t.isBlank()) return RectF()
@@ -150,7 +160,7 @@ internal class Tilted(private val inner: Block, private val degrees: Float) : Bl
  * A soft shadow in the shape of [inner] and, unless [only], [inner] itself. It is worked out in a small picture of a fixed size and drawn larger, so it looks the same in the
  * preview and in the file, on every version of Android.
  */
-internal class Shadowed(private val inner: Block, private val radius: Float, private val dy: Float, private val strength: Float, private val color: Int = Color.BLACK, private val only: Boolean = false) : Block(inner.w, inner.h) {
+internal class Shadowed(private val inner: Block, private val radius: Float, private val dy: Float, private val strength: Float, private val tint: Int = Color.BLACK, private val only: Boolean = false) : Block(inner.w, inner.h) {
     private var soft: Bitmap? = null
     override fun draw(c: Canvas, x: Float, y: Float) {
         if (strength > 0f && radius > 0f && w > 0 && h > 0) {
@@ -164,7 +174,7 @@ internal class Shadowed(private val inner: Block, private val radius: Float, pri
                 Raster.bitmap(px, s.width, s.height)
             }.also { soft = it }
             c.drawBitmap(b, null, RectF(x - pad, y - pad + dy, x - pad + b.width / f, y - pad + dy + b.height / f),
-                paint(Color.BLACK) { alpha = (strength.coerceIn(0f, 1f) * 255).toInt(); colorFilter = PorterDuffColorFilter(color, PorterDuff.Mode.SRC_IN) })
+                paint(Color.BLACK) { alpha = (strength.coerceIn(0f, 1f) * 255).toInt(); colorFilter = PorterDuffColorFilter(tint, PorterDuff.Mode.SRC_IN) })
         }
         if (!only) inner.draw(c, x, y)
     }

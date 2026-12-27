@@ -51,6 +51,7 @@ import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.LineBreak
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -131,9 +132,14 @@ private fun GearPart(vm: AppViewModel, draft: FrameDraft, photo: FramePhoto, len
     val choose = t(if (lens) "Choose the lens" else "Choose the camera")
     val all: List<Gear> = remember(lens, info.body?.pl, info.body?.aMount) { if (lens) GearDatabase.lensesFor(info.body) else GearDatabase.bodies }
 
-    RowTitle(t(if (lens) "Lens" else "Camera"), name ?: t("Not in the photo")) {
-        if (now != null) GlassIconButton(Glyph.Edit, t("Change the printed name"), { renaming = true }, size = 38.dp)
-        GlassIconButton(Glyph.Search, choose, { searching = true }, size = 38.dp)
+    val moved = lens && (info.focal != file.focal || info.aperture != file.aperture) && file.hasSettings
+    val changed = if (lens) info.lens != file.lens || info.lensText != null || moved else info.model != file.model || info.cameraText != null
+    // The name and the row stay where they are; whatever there is to say about them comes below.
+    Row(Modifier.fillMaxWidth().padding(horizontal = EDGE), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        Text(name ?: t("Not in the photo"), style = ScaiType.headline, color = if (name != null) Color.White else ScaiColors.TextSecondary, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+        if (changed) GlassIconButton(Glyph.Restore, t("As in the photo"), { change(if (lens) info.copy(lens = file.lens, lensText = null, focal = file.focal, aperture = file.aperture) else info.copy(make = file.make, model = file.model, cameraText = null)) }, size = 36.dp)
+        if (now != null) GlassIconButton(Glyph.Edit, t("Change the printed name"), { renaming = true }, size = 36.dp)
+        GlassIconButton(Glyph.Search, choose, { searching = true }, size = 36.dp)
     }
     val seen = GearRow(vm, photo.key, now, all, ::pick)
     val states by frames.pictures.states.collectAsState(); val version by frames.pictures.version.collectAsState()
@@ -144,14 +150,12 @@ private fun GearPart(vm: AppViewModel, draft: FrameDraft, photo: FramePhoto, len
         if (now.mount == Mount.LPL && info.body?.pl == true) Note(t("This lens has the LPL mount, not PL: the camera needs an LPL mount for it."))
     }
     if (lens && now == null && info.body?.fixed == true) Note(t("The %s has a built-in lens.", info.body?.label.orEmpty()))
-    val moved = lens && (info.focal != file.focal || info.aperture != file.aperture) && file.hasSettings
-    if (moved) Note(t("The photo says %1\$s; the frame now shows %2\$s.", values(file), values(info)))
-
-    val changed = if (lens) info.lens != file.lens || info.lensText != null || moved else info.model != file.model || info.cameraText != null
-    if (changed) Choices(middle = true) {
-        GlassChip(t("As in the photo"), false, { change(if (lens) info.copy(lens = file.lens, lensText = null, focal = file.focal, aperture = file.aperture) else info.copy(make = file.make, model = file.model, cameraText = null)) }, icon = Glyph.Restore)
-        if (moved) GlassChip(t("Keep the photo's values"), false, { change(info.copy(focal = file.focal, aperture = file.aperture)) })
-        if (draft.photos.size > 1) GlassChip(t("Use in all %d photos", draft.photos.size), false, { frames.toAll(info, lens) { vm.toast(if (lens) "All photos now show this lens." else "All photos now show this camera.", ToastKind.DONE) } }, icon = Glyph.SelectAll)
+    if (moved) Row(Modifier.padding(horizontal = EDGE), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        Text(t("The photo says %1\$s; the frame now shows %2\$s.", values(file), values(info)), style = ScaiType.caption, color = ScaiColors.TextSecondary, modifier = Modifier.weight(1f))
+        GlassChip(t("Keep the photo's values"), false, { change(info.copy(focal = file.focal, aperture = file.aperture)) })
+    }
+    if (changed && draft.photos.size > 1) Choices(middle = true) {
+        GlassChip(t("Use in all %d photos", draft.photos.size), false, { frames.toAll(info, lens) { vm.toast(if (lens) "All photos now show this lens." else "All photos now show this camera.", ToastKind.DONE) } }, icon = Glyph.SelectAll)
     }
 
     if (renaming) TextDialog(t("Printed name"), name.orEmpty(), "", t("Empty = the official name, %s.", now?.label.orEmpty()), onDismiss = { renaming = false }) { s ->
@@ -160,7 +164,7 @@ private fun GearPart(vm: AppViewModel, draft: FrameDraft, photo: FramePhoto, len
     if (searching) GearPicker(choose, all, name, { searching = false; pick(it) }, { searching = false; change(info.named(it, lens)) }) { searching = false }
 }
 
-private fun values(i: PhotoInfo) = listOfNotNull(i.focalText, i.apertureText?.let { "f/$it" }).joinToString(", ")
+private fun values(i: PhotoInfo) = listOfNotNull(i.focalText, i.stopText).joinToString(", ")
 
 /** A name that SCAI does not know, written by the person. It stands in place of the official one; without a known camera or lens it is all there is. */
 internal fun PhotoInfo.named(text: String?, lens: Boolean): PhotoInfo = when {
@@ -245,11 +249,12 @@ private fun GearTile(vm: AppViewModel, g: Gear, on: Boolean, wanted: Boolean, lo
     // Only what stays on the screen is loaded, not what a quick swipe passes.
     LaunchedEffect(g.code, wanted) { delay(250); frames.fetch(g) }
     val picture by produceState<Bitmap?>(null, g.code, version) { value = withContext(Dispatchers.Default) { frames.renderer.gearPicture(g, 240) } }
-    Column(Modifier.width(94.dp).clip(RoundedCornerShape(13.dp)).selectable(on, role = Role.RadioButton, onClick = onClick).semantics { contentDescription = g.label }, horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(5.dp)) {
-        Box(Modifier.fillMaxWidth().height(72.dp).then(if (on) Modifier.border(2.5.dp, Color.White, RoundedCornerShape(13.dp)) else Modifier).padding(if (on) 1.dp else 2.dp).clip(RoundedCornerShape(12.dp)).background(Color(0xFFDFE1E6)).padding(6.dp), contentAlignment = Alignment.Center) {
+    Column(Modifier.width(106.dp).clip(RoundedCornerShape(13.dp)).selectable(on, role = Role.RadioButton, onClick = onClick).semantics { contentDescription = g.label }, horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(5.dp)) {
+        Box(Modifier.fillMaxWidth().height(if (lowWindow()) 56.dp else 68.dp).then(if (on) Modifier.border(2.5.dp, Color.White, RoundedCornerShape(13.dp)) else Modifier).padding(if (on) 1.dp else 2.dp).clip(RoundedCornerShape(12.dp)).background(Color(0xFFDFE1E6)).padding(6.dp), contentAlignment = Alignment.Center) {
             picture?.let { Image(it.asImageBitmap(), null, Modifier.fillMaxSize(), contentScale = ContentScale.Fit) } ?: if (loading) Spinner(size = 18.dp, color = Color(0xFF5A6070)) else ScaiIcon(if (g is Lens) Glyph.Aperture else Glyph.Camera, null, Modifier.size(24.dp), tint = Color(0xFF9CA1AC))
         }
-        Text((g as? Lens)?.plain ?: g.label, style = ScaiType.label, fontSize = 10.5.sp, lineHeight = 12.5.sp, fontWeight = if (on) FontWeight.SemiBold else FontWeight.Medium, color = if (on) Color.White else ScaiColors.TextSecondary, textAlign = TextAlign.Center, maxLines = 3, overflow = TextOverflow.Ellipsis, modifier = Modifier.clearAndSetSemantics {})
+        // As high as the longest name, so that nothing jumps while the row moves; "F/2.8" stays in one piece.
+        Text((g as? Lens)?.plain?.replace(" | ", "\n")?.replace("/", "/\u2060") ?: g.label, style = ScaiType.label.copy(lineBreak = LineBreak.Heading), fontSize = 10.5.sp, lineHeight = 12.5.sp, fontWeight = if (on) FontWeight.SemiBold else FontWeight.Medium, color = if (on) Color.White else ScaiColors.TextSecondary, textAlign = TextAlign.Center, minLines = if (g is Lens) 3 else 1, maxLines = 3, overflow = TextOverflow.Ellipsis, modifier = Modifier.clearAndSetSemantics {})
     }
 }
 

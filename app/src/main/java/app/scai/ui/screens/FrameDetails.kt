@@ -22,7 +22,6 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
@@ -93,7 +92,7 @@ internal object DetailText {
             Field.MODEL -> i.copy(model = s.ifEmpty { null })
             Field.LENS -> i.copy(lens = s.ifEmpty { null })
             Field.FOCAL -> if (none) i.copy(focal = null) else number(s.lowercase().removeSuffix("mm"))?.takeIf { it < 5000 }?.let { i.copy(focal = it) }
-            Field.APERTURE -> if (none) i.copy(aperture = null) else number(s.lowercase().removePrefix("f/").removePrefix("f"))?.takeIf { it < 100 }?.let { i.copy(aperture = it) }
+            Field.APERTURE -> if (none) i.copy(aperture = null) else number(s.lowercase().removePrefix("f/").removePrefix("f").removePrefix("t"))?.takeIf { it < 100 }?.let { i.copy(aperture = it) }
             Field.SHUTTER -> if (none) i.copy(exposure = null) else {
                 val t = s.lowercase().removeSuffix("s").removeSuffix("″").removeSuffix("\"").trim()
                 val v = if ('/' in t) { val a = number(t.substringBefore('/')); val b = number(t.substringAfter('/')); if (a != null && b != null) a / b else null } else number(t)
@@ -122,7 +121,7 @@ internal fun DetailsTab(vm: AppViewModel, draft: FrameDraft, photo: FramePhoto?,
     if (Control.FIELDS in template.uses) {
         if (!info.hasSettings && info.model == null) Text(t("This photo holds no shooting details, for example because another app removed them. You can write them yourself."), style = ScaiType.caption, color = ScaiColors.TextTertiary)
         Field.entries.filter { it != Field.PLACE && it != Field.AUTHOR }.forEach { f ->
-            val value = when (f) { Field.COORDINATES -> info.coordinates; Field.FOCAL -> info.focalText; Field.APERTURE -> info.apertureText?.let { "f/$it" }; Field.SHUTTER -> info.exposureText; else -> DetailText.of(f, info).ifEmpty { null } }
+            val value = when (f) { Field.COORDINATES -> info.coordinates; Field.FOCAL -> info.focalText; Field.APERTURE -> info.stopText; Field.SHUTTER -> info.exposureText; else -> DetailText.of(f, info).ifEmpty { null } }
             // The place is only shown when the photo has one: nobody types coordinates.
             if (f == Field.COORDINATES && value == null || f == Field.TIME && info.taken == null) return@forEach
             DetailRow(t(f.label), value ?: t("Not in the photo"), value != null, if (f == Field.COORDINATES) null else ({ editing = f }), f !in style.hidden) { on -> frames.edit { it.copy(hidden = if (on) it.hidden - f else it.hidden + f) } }

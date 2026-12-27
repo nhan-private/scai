@@ -32,8 +32,19 @@ class FrameRenderer(context: Context, private val pictures: Pictures, private va
 
     internal fun compose(photo: FramePhoto, style: FrameStyle, painter: PhotoPainter = small(photo)): Comp {
         val t = FrameTemplates[style.template]
-        val kit = Kit(photo, photo.info, style, t, faces, pictures, painter, locale())
-        return t.compose(kit).shaped(style.ratio.value, kit)
+        var now = small(photo)
+        val kit = Kit(photo, photo.info, style, t, faces, pictures, { c, to, crop -> now.draw(c, to, crop) }, locale())
+        return t.compose(kit).shaped(style.ratio.value, kit).also { c -> c.products = kit.lifted; c.before = { settle(c); now = painter; c.before = {} } }
+    }
+
+    /** Shows every product the ground that it stands on, in a small drawing of the frame without products. */
+    private fun settle(c: Comp) {
+        val products = c.products; if (products.isEmpty()) return
+        val f = min(1f, 480f / max(c.w, c.h)); val b = Bitmap.createBitmap(max(1, (c.w * f).roundToInt()), max(1, (c.h * f).roundToInt()), Bitmap.Config.ARGB_8888)
+        products.forEach { it.search = true }
+        try { draw(Canvas(b), c, b.width, b.height) } finally { products.forEach { it.search = false } }
+        val photo = c.photo?.let { RectF(it.left * f, it.top * f, it.right * f, it.bottom * f) }
+        products.forEach { it.look(b, f, photo) }; b.recycle()
     }
 
     /** Adds ground on two sides until the picture has the wanted shape; nothing is cut off. */
@@ -41,7 +52,7 @@ class FrameRenderer(context: Context, private val pictures: Pictures, private va
         if (ratio == null || kotlin.math.abs(w / h - ratio) < .004f) return this
         val nw = if (w / h < ratio) h * ratio else w; val nh = if (w / h < ratio) h else w / ratio
         val dx = (nw - w) / 2; val dy = (nh - h) / 2
-        return Comp(nw, nh, back ?: kit.back, items.map { Placed(it.block, it.x + dx, it.y + dy) })
+        return Comp(nw, nh, back ?: kit.back, items.map { Placed(it.block, it.x + dx, it.y + dy) }, photo?.let { RectF(it).apply { offset(dx, dy) } })
     }
 
     private fun small(photo: FramePhoto) = PhotoPainter { c, to, crop ->
@@ -80,11 +91,14 @@ class FrameRenderer(context: Context, private val pictures: Pictures, private va
         return out
     }
 
-    internal fun paint(canvas: Canvas, c: Comp, w: Int, h: Int) {
+    internal fun paint(canvas: Canvas, c: Comp, w: Int, h: Int) { c.before(); draw(canvas, c, w, h) }
+
+    private fun draw(canvas: Canvas, c: Comp, w: Int, h: Int) {
         canvas.drawColor(Color.WHITE)
         canvas.save(); canvas.scale(w / c.w, h / c.h)
         // A little more than the sheet: otherwise rounding can leave a thin light line at the edge.
         c.back?.invoke(canvas, RectF(-1f, -1f, c.w + 1f, c.h + 1f))
+        c.products.forEach { it.shine(canvas) }
         c.items.forEach { it.block.draw(canvas, it.x, it.y) }
         canvas.restore()
     }

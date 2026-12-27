@@ -18,6 +18,14 @@ import java.io.InputStream
 import java.nio.ByteBuffer
 
 /**
+ * Robolectric's native library looks up a few Java classes when they are needed first, and keeps the thread that asked in a variable without a
+ * lock. When two background threads load their first picture at the same moment, one works with the other's thread and the whole test run ends
+ * with "Class not found: java/nio/…". On a phone Android has done this long before an app starts. A test that loads pictures in the background
+ * calls this first, on one thread.
+ */
+internal fun settleNativeRuntime() { Bitmap.createBitmap(1, 1, Bitmap.Config.ARGB_8888).copyPixelsToBuffer(ByteBuffer.allocate(4)) }
+
+/**
  * Robolectric cannot decode a photo through a file descriptor, and its region decoder returns empty pictures. These two read the
  * bytes and decode them for real, so that the tests see the pixels of the photo.
  */

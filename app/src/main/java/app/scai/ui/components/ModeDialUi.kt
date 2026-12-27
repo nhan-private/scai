@@ -5,7 +5,6 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
@@ -48,7 +47,6 @@ import app.scai.ui.glass.GlassSurface
 import app.scai.ui.glass.touchFeedback
 import app.scai.ui.glass.well
 import app.scai.ui.icons.Glyph
-import app.scai.ui.icons.ScaiIcon
 import app.scai.ui.t
 import app.scai.ui.theme.LocalScaiPalette
 import app.scai.ui.theme.LocalScaiUi

@@ -29,7 +29,7 @@ internal class Sheet(val kit: Kit, val w: Float, val h: Float, val on: RectF) {
     var back: (Canvas.(RectF) -> Unit)? = kit.back
     /** Puts [b] so that its point ([ax], [ay]) (0 = left or top, .5 = middle, 1 = right or bottom) lies at [x], [y]. */
     fun put(b: Block, x: Float, y: Float, ax: Float = 0f, ay: Float = 0f) { if (b.w > 0 && b.h > 0) items += Placed(b, x - b.w * ax, y - b.h * ay) }
-    fun done() = Comp(w, h, back, items)
+    fun done() = Comp(w, h, back, items, on)
 }
 
 /**
@@ -91,7 +91,7 @@ object FrameTemplates {
     // ------------------------------------------------------------------ parts
 
     private class Value(val label: String, val text: String)
-    private val Kit.values: List<Value> get() = listOfNotNull(aperture?.let { Value("F", it) }, focal?.let { Value("MM", it.removeSuffix("mm")) }, shutter?.let { Value("S", it) }, iso?.let { Value("ISO", it) })
+    private val Kit.values: List<Value> get() = listOfNotNull(aperture?.let { Value(if (info.glass?.stop == "T") "T" else "F", it) }, focal?.let { Value("MM", it.removeSuffix("mm")) }, shutter?.let { Value("S", it) }, iso?.let { Value("ISO", it) })
 
     /** The small outlined label of a value. */
     private fun Kit.chip(label: String, h: Float): Block {

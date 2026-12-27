@@ -40,6 +40,18 @@ internal object Blur {
         }
     }
 
+    /** The same for a field of numbers; [sigma] is the width of the blur in cells. */
+    fun soft(a: FloatArray, w: Int, h: Int, sigma: Float) {
+        val r = ((sqrt(1 + 4 * sigma * sigma) - 1) / 2).roundToInt(); if (r < 1) return
+        val t = FloatArray(max(w, h))
+        fun line(o: Int, step: Int, n: Int) {
+            var s = 0.0; for (i in 0..min(r, n - 1)) s += a[o + i * step]
+            for (i in 0 until n) { t[i] = (s / (2 * r + 1)).toFloat(); if (i + r + 1 < n) s += a[o + (i + r + 1) * step]; if (i - r >= 0) s -= a[o + (i - r) * step] }
+            for (i in 0 until n) a[o + i * step] = max(0f, t[i])
+        }
+        repeat(3) { for (y in 0 until h) line(y * w, 1, w); for (x in 0 until w) line(x, w, h) }
+    }
+
     /** A blurred small copy; drawn larger it stays smooth. [radius] counts in parts of the longer edge. */
     fun copy(src: Bitmap, long: Int, radius: Float): Bitmap {
         val f = min(1f, long.toFloat() / max(src.width, src.height))

@@ -37,6 +37,8 @@ data class PhotoInfo(
 
     val focalText: String? get() = focal?.takeIf { it > 0 }?.let { "${number(it)}mm" }
     val apertureText: String? get() = aperture?.takeIf { it > 0 }?.let(::number)
+    /** "f/2.8", or "T2" for a cinema lens, which is marked with the light that really passes. */
+    val stopText: String? get() = apertureText?.let { (if (glass?.stop == "T") "T" else "f/") + it }
     val isoText: String? get() = iso?.takeIf { it > 0 }?.toString()
     val exposureText: String? get() = exposure?.takeIf { it > 0 }?.let(::shutter)
 

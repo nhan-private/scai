@@ -43,8 +43,13 @@ interface Pictures {
     object None : Pictures { override fun of(gear: Gear): Bitmap? = null; override fun back(gear: Gear): Back? = null; override fun own(name: String?): Bitmap? = null }
 }
 
-/** A finished layout: size, ground and parts at their places. */
-internal class Comp(val w: Float, val h: Float, val back: (Canvas.(RectF) -> Unit)?, val items: List<Placed>)
+/** A finished layout: size, ground and parts at their places; [photo] is where the photo lies. */
+internal class Comp(val w: Float, val h: Float, val back: (Canvas.(RectF) -> Unit)?, val items: List<Placed>, val photo: RectF? = null) {
+    /** The products in it, which look for their own light before the first drawing; see [before]. */
+    var products: List<Lifted> = emptyList()
+    /** What there is to do once before this is drawn. */
+    var before: () -> Unit = {}
+}
 internal class Placed(val block: Block, val x: Float, val y: Float)
 
 /**
@@ -218,24 +223,23 @@ internal class Kit(val photo: FramePhoto, val info: PhotoInfo, val style: FrameS
         if (b == null || l == null) return (b ?: l)?.let { product(it, w, h) } ?: Nothing
         return Row(listOf(product(b, w, h), product(l, w * .7f, h * 1.02f)), gap, Align.END).fit(w * 1.7f, h * 1.02f)
     }
-    private fun product(b: Bitmap, w: Float, h: Float): Block {
-        val p = Picture(b, h).fit(w, h)
-        // A black camera on black: a quiet light behind it, in its own shape, shows the outline and stays clear of the photo.
-        return if (darkGround) Shadowed(p, min(p.w, p.h) * .3f, 0f, .4f, Color.WHITE) else p
-    }
+    /** The products of this frame, which look for their own light on the ground before anything is drawn. */
+    val lifted = ArrayList<Lifted>()
+    private fun lift(b: Block) = Lifted(b).also { lifted += it }
+    private fun product(b: Bitmap, w: Float, h: Float): Lifted = lift(Picture(b, h).fit(w, h))
 
     /** The back of the camera with this photo on its display; nothing for a camera whose back Sony does not show. */
     fun viewfinder(maxW: Float, maxH: Float): Block {
         val b = info.body?.let(pictures::back) ?: return Nothing
         val p = Picture(b.picture, maxH * deviceScale).fit(maxW * deviceScale, maxH * deviceScale)
-        return Shape(p.w, p.h) { x, y ->
+        return lift(Shape(p.w, p.h) { x, y ->
             p.draw(this, x, y)
             val s = RectF(x + b.screen.left * p.w, y + b.screen.top * p.h, x + b.screen.right * p.w, y + b.screen.bottom * p.h)
             // The black field covers the display with its edge; the photo lies in it as large as it goes, like in playback on the camera.
             val e = s.width() * .008f; drawRect(s.left - e, s.top - e, s.right + e, s.bottom + e, paint(0xFF060607.toInt()))
             val f = min(s.width() / pw, s.height() / ph); val w = pw * f; val h = ph * f
             painter.draw(this, RectF(s.centerX() - w / 2, s.centerY() - h / 2, s.centerX() + w / 2, s.centerY() + h / 2), RectF(0f, 0f, 1f, 1f))
-        }
+        })
     }
 
     /** The person's portrait, or the first letter of the name on a plain colour. */

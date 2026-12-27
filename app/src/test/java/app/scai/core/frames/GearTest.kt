@@ -24,8 +24,62 @@ class GearTest {
     }
 
     @Test fun `another maker's lens never turns into a Sony lens`() {
-        listOf("24-70mm F2.8 DG DN | Art 019", "35mm F1.4 DG DN | Art 012", "E 28-75mm F2.8-2.8 A036", "E 17-28mm F2.8-2.8 A046", "Sigma 50mm F1.4", "TAMRON E 70-180mm F2.8 A056", "E 30mm F1.4 DC DN | Contemporary 016",
-            "Voigtlander NOKTON 35mm F1.4", "50mm F1.8", "24-70mm F2.8", "----", "").forEach { assertNull(it, lens(it)) }
+        listOf("Voigtlander NOKTON 35mm F1.4", "50mm F1.8", "24-70mm F2.8", "----", "", "Samyang AF 35mm F1.8 FE", "SIGMA 1000mm F2 DG DN | Art", "TAMRON 99mm F1.2").forEach { assertNull(it, lens(it)) }
+        // Several lenses have these numbers: better the name as it stands in the file than a wrong picture.
+        listOf("Sigma 50mm F1.4", "35mm F1.4 DG DN | Art 012", "Viltrox 85mm F1.8").forEach { assertNull(it, lens(it)) }
+    }
+
+    @Test fun `lenses of SIGMA, TAMRON, VILTROX and ZEISS are found under the names that stand in photos`() {
+        mapOf(
+            "24-70mm F2.8 DG DN | Art 019" to "SIGMA-a019_24_70_28", "24-70mm F2.8 DG DN II | Art 024" to "SIGMA-a024_24_70_28_ii", "E 30mm F1.4 DC DN | Contemporary 016" to "SIGMA-c016_30_14",
+            "E 28-75mm F2.8-2.8" to "TAMRON-A036", "E 28-75mm F2.8 A063" to "TAMRON-A063", "E 17-28mm F2.8-2.8 A046" to "TAMRON-A046", "TAMRON E 70-180mm F2.8 A056" to "TAMRON-A056", "E 17-70mm F2.8 B070" to "TAMRON-B070",
+            "Viltrox 25mm F1.7 E" to "VILTROX-AF-25-F17-AIR", "E 85mm F1.8" to "BATIS-85", "E 32mm F1.8" to "TOUIT-32", "ZEISS Loxia 2.4/25" to "LOXIA-25",
+        ).forEach { (name, code) -> assertEquals(name, code, lens(name)); assertNotNull(code, GearDatabase.lens(code)) }
+    }
+
+    @Test fun `every lens of another maker has a safe code, its own name and a picture of its line`() {
+        val others = GearDatabase.lenses.filter { it.maker != Maker.SONY }; assertTrue("${others.size}", others.size > 300)
+        others.forEach { l ->
+            assertTrue(l.code, Regex("[A-Za-z0-9_-]+").matches(l.code)); assertTrue(l.label, l.label.startsWith(l.maker.label)); assertTrue(l.plain, l.plain.isNotBlank() && !l.plain.startsWith(l.maker.label))
+            l.like?.let { code -> val model = GearDatabase.lens(code); assertEquals("${l.label} is shown as a lens of the same maker", l.maker, model?.maker); assertNull(code, model!!.like); assertTrue(code, OtherLenses.shots(code).isNotEmpty()) }
+        }
+        // The lenses for the PL mount are ZEISS's and ARRI's cinema lenses only.
+        assertEquals(setOf(Maker.ZEISS, Maker.ARRI), others.filter { it.mount == Mount.PL || it.mount == Mount.LPL }.map { it.maker }.toSet())
+        assertTrue(others.filter { it.maker in setOf(Maker.SIGMA, Maker.TAMRON, Maker.VILTROX) }.all { it.mount == Mount.E })
+    }
+
+    @Test fun `the lenses that fit the camera stand first`() {
+        fun first(model: String) = GearDatabase.lensesFor(GearDatabase.body(model)).map { it.group }.distinct()
+        assertEquals(listOf(GearGroup.ZEISS_CINE, GearGroup.ARRI, GearGroup.G_MASTER), first("MPC-3628").take(3)); assertEquals(GearGroup.A_MOUNT, first("ILCA-99M2").first()); assertEquals(GearGroup.G_MASTER, first("ILCE-7M4").first())
+        listOf("MPC-3628", "ILCA-99M2", "ILCE-7M4").forEach { assertEquals(GearDatabase.lenses.toSet(), GearDatabase.lensesFor(GearDatabase.body(it)).toSet()) }
+    }
+
+    @Test fun `another camera and another lens bring their own values, going back brings back the photo's`() {
+        val file = PhotoInfo("SONY", "ILCE-7M3", "FE 50mm F1.8", 50.0, 1.8, .004, 200)
+        fun b(c: String) = GearDatabase.body(c)!!
+        fun l(c: String) = GearDatabase.lens(c)!!
+        val shown = file.with(b("ILCE-1M2"), file).with(l("SEL50150GM"), file)
+        assertEquals("α1 II", shown.cameraName); assertEquals("FE 50-150mm F2 GM", shown.lensName); assertEquals("50mm", shown.focalText); assertEquals("this lens opens to f/2", "2", shown.apertureText); assertEquals("1/250", shown.exposureText); assertEquals("200", shown.isoText)
+        assertEquals("back again", file, shown.with(b("ILCE-7M3"), file).with(l("SEL50F18F"), file))
+        // From lens to lens the photo counts, not the values in between.
+        assertEquals(50.0, file.with(l("SEL85F14GM2"), file).with(l("SEL2470GM2"), file).focal!!, 0.0); assertEquals(85.0, file.with(l("SEL85F14GM2"), file).focal!!, 0.0); assertEquals(1.8, file.with(l("SEL2470GM2"), file).with(l("SEL85F14GM2"), file).aperture!!, 0.0)
+        // What the person typed counts more than the file.
+        assertEquals("8", shown.copy(aperture = 8.0).with(l("SEL2470GM2"), file).apertureText); assertEquals("70mm", shown.copy(focal = 120.0).with(l("SEL2470GM2"), file).focalText)
+        // Nothing is made up about a photo without details, except the one focal length of a lens that has no zoom.
+        val none = PhotoInfo(); assertEquals("35mm", none.with(l("SEL35F14GM"), none).focalText); assertNull(none.with(l("SEL35F14GM"), none).aperture); assertNull(none.with(l("SEL35F14GM"), none).with(l("SEL2470GM2"), none).focal)
+    }
+
+    @Test fun `a camera with a built-in lens has no other lens beside it`() {
+        val file = PhotoInfo("SONY", "ILCE-7M4", "FE 24-70mm F2.8 GM II", 35.0, 2.8)
+        fun b(c: String) = GearDatabase.body(c)!!
+        val rx = file.with(b("DSC-RX100M7"), file); assertNull(rx.lens); assertEquals("FE 24-70mm F2.8 GM II", rx.with(b("ILCE-7RM5"), file).lens); assertEquals(file, rx.with(b("ILCE-7M4"), file))
+        val compact = PhotoInfo("SONY", "DSC-RX100M7", null, 24.0, 2.8); assertNull(compact.with(b("ILCE-7M4"), compact).lens); assertEquals("FX30", compact.with(b("ILME-FX30"), compact).cameraName)
+        assertEquals(setOf("DSC", "HDR", "FDR", "ZV"), GearDatabase.bodies.filter { it.fixed }.map { it.code.substringBefore('-') }.toSet()); assertTrue(GearDatabase.bodies.none { it.fixed && it.code in setOf("ZV-E1", "ZV-E10", "ZV-E10M2") })
+    }
+
+    @Test fun `own names stand in place of the official ones, the picture stays`() {
+        val i = PhotoInfo("SONY", "ILME-FX30", "E 11mm F1.8", cameraText = "Máy của Nhân", lensText = "Ống góc rộng"); assertEquals("Máy của Nhân", i.cameraName); assertEquals("Ống góc rộng", i.lensName); assertEquals("ILME-FX30", i.body!!.code); assertEquals("SEL11F18", i.glass!!.code)
+        assertEquals("another camera has its own name", "α1 II", i.with(GearDatabase.body("ILCE-1M2")!!, i.copy(cameraText = null)).cameraName)
     }
 
     @Test fun `the line of a lens follows from its name`() {

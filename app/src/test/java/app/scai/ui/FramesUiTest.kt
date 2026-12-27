@@ -4,14 +4,10 @@ import org.junit.Assert.assertFalse
 import app.scai.core.frames.Slot
 import android.graphics.Bitmap
 import android.graphics.Canvas
-import android.graphics.Color
 import android.graphics.LinearGradient
 import android.graphics.Paint
 import android.graphics.Shader
 import android.net.Uri
-import androidx.compose.ui.semantics.SemanticsProperties
-import androidx.compose.ui.semantics.getOrNull
-import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasScrollToNodeAction
 import androidx.compose.ui.test.hasSetTextAction
@@ -37,8 +33,9 @@ import app.scai.ScaiApplication
 import app.scai.core.frames.Field
 import app.scai.core.frames.GearDatabase
 import app.scai.core.frames.GearPicture
+import app.scai.core.frames.Maker
 import app.scai.core.frames.PhotoInfo
-import app.scai.core.frames.SonyShelf
+import app.scai.core.frames.GearShelf
 import app.scai.core.transfer.MediaWriter
 import app.scai.forgetFileProviderPaths
 import app.scai.settings.StorageDestination
@@ -68,8 +65,8 @@ class FramesUiTest {
     private val frames get() = app.graph.frames
     private lateinit var lang: String
 
-    @Before fun shelf() = SonyShelf.open()
-    @After fun unplug() = SonyShelf.close()
+    @Before fun shelf() = GearShelf.open()
+    @After fun unplug() = GearShelf.close()
 
     private fun s(text: String) = tr(lang, text)
     private fun settle(ms: Long = 400) { Thread.sleep(ms); compose.waitForIdle(); compose.mainClock.advanceTimeBy(700); compose.waitForIdle() }
@@ -78,6 +75,12 @@ class FramesUiTest {
     private fun tap(text: String) { compose.onAllNodes(hasText(s(text))).onLast().also { runCatching { it.performScrollTo() } }.performClick(); settle() }
     private fun button(description: String) { compose.onAllNodes(hasContentDescription(description)).onLast().also { runCatching { it.performScrollTo() } }.performClick(); settle() }
     private fun shot(name: String) { settle(); compose.onAllNodes(isRoot()).onLast().captureRoboImage("build/screenshots/frames_ui_$name.png") }
+
+    /** Waits for the pictures of these cameras and lenses. */
+    private fun pictured(vararg codes: String) {
+        val gear = codes.map { GearDatabase.body(it) ?: GearDatabase.lens(it)!! }
+        compose.waitUntil(30_000) { Thread.sleep(50); compose.waitForIdle(); gear.all { frames.pictures.state(it) is GearPicture.Ready } }; settle(1200)
+    }
 
     private fun seed(n: Int) {
         forgetFileProviderPaths()
@@ -119,7 +122,7 @@ class FramesUiTest {
         val original = File(MediaWriter.privateDir(app), "DSC01001.JPG").readBytes()
         compose.onAllNodes(hasContentDescription("DSC01001.JPG")).onFirst().performTouchInput { longClick() }; settle()
         button(s("Photo frame")); compose.waitUntil(10_000) { frames.draft.value != null }; settle(1500); shot("editor_vi")
-        tap("Logo"); settle(800); shot("editor_logo_vi")
+        tap("Device"); settle(800); shot("editor_device_vi")
         tap("Settings shown"); shot("editor_details_vi")
         compose.onAllNodes(hasText("Lưu") and hasAnyAncestor(isDialog())).onFirst().performClick()
         compose.waitUntil(20_000) { Thread.sleep(50); shown("Photo saved") }; shot("editor_saved_vi")
@@ -130,9 +133,10 @@ class FramesUiTest {
     @Test fun everyTabShowsWhatTheFrameHas() {
         openEditor("en", 2, "device_below")
         compose.waitUntil(20_000) { Thread.sleep(50); frames.pictures.state(GearDatabase.body("ILME-FX30")!!) is GearPicture.Ready }; settle(900); shot("editor_en")
-        tap("Logo"); settle(1500); shot("editor_logo_en"); assertTrue("the camera of the photo", shown("FX30")); button("FX3"); assertEquals("ILME-FX3", frames.draft.value!!.photo.info!!.model)
-        settle(900); shot("editor_other_body_en"); button("No picture"); assertEquals("NONE", frames.draft.value!!.style.device!!.name); settle(500); shot("editor_no_body_en")
-        tap("Lens"); settle(1500); shot("editor_lens_en"); assertEquals("LENS", frames.draft.value!!.style.device!!.name); tap("Size"); shot("editor_size_en"); tap("Mine"); shot("editor_mine_en")
+        tap("Device"); settle(1500); shot("editor_device_en"); assertTrue("the camera of the photo", shown("FX30")); button("FX3"); assertEquals("ILME-FX3", frames.draft.value!!.photo.info!!.model)
+        settle(900); shot("editor_other_body_en"); button("As in the photo"); assertNull(frames.draft.value!!.photo.info)
+        tap("Lens"); settle(1500); shot("editor_lens_en"); tap("Picture"); settle(); shot("editor_picture_en"); tap("No picture"); assertEquals("NONE", frames.draft.value!!.style.device!!.name); settle(500); shot("editor_no_picture_en"); tap("Both"); assertEquals("BOTH", frames.draft.value!!.style.device!!.name)
+        tap("Logo"); settle(900); shot("editor_logo_en"); button("ZEISS"); assertEquals("ZEISS", frames.draft.value!!.style.mark.name); tap("Size"); shot("editor_size_en"); tap("Mine"); shot("editor_mine_en")
         tap("Background"); settle(600); shot("editor_background_en"); tap("Margins"); shot("editor_margins_en"); tap("4:5"); assertEquals("PORTRAIT", frames.draft.value!!.style.ratio.name); settle(700); shot("editor_ratio_en")
         tap("Drop shadow"); shot("editor_shadow_en")
         tap("Styles"); tap("Save this style"); compose.onAllNodes(hasSetTextAction()).onLast().performTextReplacement("Travel"); settle(200)
@@ -143,13 +147,13 @@ class FramesUiTest {
     }
 
     @Test fun withoutInternetTheFrameIsWholeAndSaysWhy() {
-        SonyShelf.offline(); openEditor("vi", 1, "device_below"); tap("Logo"); settle(900); shot("editor_offline_vi")
-        assertTrue(shown("No connection to Sony's site. Check the phone's internet connection, then try again."))
-        SonyShelf.open(); tap("Try again"); compose.waitUntil(20_000) { Thread.sleep(50); compose.waitForIdle(); !shown("Try again") }; settle(900); shot("editor_online_vi")
+        GearShelf.offline(); openEditor("vi", 1, "device_below"); tap("Device"); settle(900); shot("editor_offline_vi")
+        assertTrue(shown("The picture could not be loaded. Check the phone's internet connection, then try again."))
+        GearShelf.open(); tap("Try again"); compose.waitUntil(20_000) { Thread.sleep(50); compose.waitForIdle(); !shown("Try again") }; settle(900); shot("editor_online_vi")
     }
 
     @Test fun picturesCanBeTurnedOffAndOn() {
-        app.graph.settings.setGearPictures(false); openEditor("vi", 1, "gear_lens"); tap("Logo"); settle(); assertTrue(shown("Loading Sony's pictures is turned off.")); shot("editor_off_vi")
+        app.graph.settings.setGearPictures(false); openEditor("vi", 1, "gear_lens"); tap("Device"); settle(); assertTrue(shown("Loading Sony's pictures is turned off.")); shot("editor_off_vi")
         assertEquals(GearPicture.Unknown, frames.pictures.state(GearDatabase.body("ILME-FX30")!!))
         tap("Turn on"); assertTrue(app.graph.settings.current.gearPictures); compose.waitUntil(20_000) { Thread.sleep(50); frames.pictures.state(GearDatabase.lens("SEL55F18Z")!!) is GearPicture.Ready }
     }
@@ -179,22 +183,54 @@ class FramesUiTest {
     }
 
     @Test fun theRowsAreGroupedAndOpenAtThisCamera() {
-        openEditor("vi", 1, "gear_cinema"); tap("Logo"); settle(1500)
+        openEditor("vi", 1, "gear_cinema"); tap("Device"); settle(1500)
         assertTrue("the neighbours of the FX30", has("FX3") && has("FX30") && has("FX5")); shot("editor_groups_vi")
         tap("CineAlta"); settle(1500); assertTrue("the CineAlta cameras", has("VENICE 2") && has("VENICE") && has("BURANO")); shot("editor_cinealta_vi")
-        button("VENICE 2"); settle(1200); assertEquals("MPC-3628", frames.draft.value!!.photo.info!!.model); shot("editor_venice2_vi")
+        button("VENICE 2"); assertEquals("MPC-3628", frames.draft.value!!.photo.info!!.model); pictured("MPC-3628"); shot("editor_venice2_vi")
+        tap("Lens"); settle(900); tap("ZEISS Cine"); settle(900); shot("editor_venice2_lens_vi"); assertTrue("cinema lenses for the PL mount", has("ZEISS Supreme Prime 15mm T1.8"))
+        tap("ARRI"); settle(900); compose.onAllNodes(hasContentDescription("ARRI Signature Prime", substring = true)).onFirst().performClick(); settle(900)
+        assertEquals("ARRI", frames.draft.value!!.photo.info!!.glass!!.maker.label); shot("editor_venice2_arri_vi")
     }
 
-    @Test @Config(qualifiers = "w851dp-h393dp-land-xhdpi") fun heldSideways() { openEditor("vi", 2, "blur_details"); shot("editor_land_vi"); tap("Logo"); shot("editor_land_logo_vi") }
-    @Test @Config(qualifiers = "w320dp-h568dp-xhdpi") fun smallPhone() { start("vi"); tap("Frames"); settle(1500); shot("gallery_small_vi"); frames.open(listOf(Uri.fromFile(File(MediaWriter.privateDir(app), "DSC01001.JPG"))), "white_settings"); compose.waitUntil(10_000) { frames.draft.value != null }; settle(1200); shot("editor_small_vi") }
-    @Test @Config(fontScale = 2f) fun largeText() { openEditor("vi", 1, "glass_bar"); shot("editor_large_vi"); tap("Settings shown"); shot("editor_large_details_vi") }
+    /** The person's own example: taken with an α7 III and the FE 50mm F1.8, shown as an α1 II with the FE 50-150mm F2 GM. */
+    @Test fun anotherCameraAndAnotherLens() {
+        lang = "vi"; seed(1); val f = File(MediaWriter.privateDir(app), "DSC01001.JPG")
+        ExifInterface(f).run { setAttribute(ExifInterface.TAG_MODEL, "ILCE-7M3"); setAttribute(ExifInterface.TAG_LENS_MODEL, "FE 50mm F1.8"); setAttribute(ExifInterface.TAG_F_NUMBER, "1.8"); setAttribute(ExifInterface.TAG_FOCAL_LENGTH, "50/1"); saveAttributes() }
+        val original = f.readBytes(); app.graph.settings.setLanguage(lang); settle(); frames.open(listOf(Uri.fromFile(f)), "gear_pair"); compose.waitUntil(10_000) { frames.draft.value != null }; settle(1800)
+        fun picture() = kotlinx.coroutines.runBlocking { frames.renderer.preview(frames.photo(frames.draft.value!!.photo), frames.draft.value!!.style, 700, 700) }
+        val before = picture(); tap("Device"); settle(900); shot("device_before_vi"); assertTrue(shown("α7 III"))
+        button(s("Choose the camera")); compose.onAllNodes(hasSetTextAction()).onLast().performTextReplacement("a1 ii"); settle(400); shot("device_search_vi"); compose.onAllNodes(hasText("α1 II")).onLast().performClick(); pictured("ILCE-1M2"); shot("device_camera_vi")
+        tap("Lens"); settle(900); button(s("Choose the lens")); compose.onAllNodes(hasSetTextAction()).onLast().performTextReplacement("50-150"); settle(400); compose.onAllNodes(hasText("FE 50-150mm F2 GM")).onLast().performClick(); settle(1500)
+        val i = frames.draft.value!!.photo.info!!; assertEquals(listOf("α1 II", "FE 50-150mm F2 GM", "50mm", "2", "1/250", "800"), listOf(i.cameraName, i.lensName, i.focalText, i.apertureText, i.exposureText, i.isoText)); assertEquals("ILCE-1M2", i.body!!.code); assertEquals("SEL50150GM", i.glass!!.code)
+        assertTrue("says which values are not the photo's", shown("50mm, f/1.8") && shown("50mm, f/2")); pictured("SEL50150GM"); shot("device_lens_vi"); assertFalse("the frame shows them", before.sameAs(picture()))
+        // An own name in place of the official one.
+        button(s("Change the printed name")); compose.onAllNodes(hasSetTextAction()).onLast().performTextReplacement("50-150 F2 GM"); settle(200); shot("device_name_vi"); tap("Apply"); settle(900); assertEquals("50-150 F2 GM", frames.draft.value!!.photo.info!!.lensName); assertEquals("SEL50150GM", frames.draft.value!!.photo.info!!.glass!!.code); shot("device_named_vi")
+        tap("Keep the photo's values"); assertEquals("1.8", frames.draft.value!!.photo.info!!.apertureText)
+        compose.onAllNodes(hasText("Lưu") and hasAnyAncestor(isDialog())).onFirst().performClick(); compose.waitUntil(20_000) { Thread.sleep(50); shown("Photo saved") }; tap("Keep editing")
+        val saved = ExifInterface(File(MediaWriter.privateDir(app), "DSC01001_SCAI.jpg")); assertEquals("the file keeps the true camera", "ILCE-7M3", saved.getAttribute(ExifInterface.TAG_MODEL)); assertEquals("FE 50mm F1.8", saved.getAttribute(ExifInterface.TAG_LENS_MODEL)); assertTrue("the photo is untouched", original.contentEquals(f.readBytes()))
+        button(s("As in the photo")); assertEquals("FE 50mm F1.8", frames.draft.value!!.photo.info!!.lensName); tap("Camera"); button(s("As in the photo")); assertNull("everything as in the photo", frames.draft.value!!.photo.info)
+    }
+
+    @Test fun picturesOfOtherMakersAreLoadedAfterOneQuestion() {
+        openEditor("vi", 1, "gear_lens"); tap("Device"); settle(900); val lens = GearDatabase.lenses.first { it.maker == Maker.SIGMA }
+        tap("SIGMA"); settle(900); assertTrue(shown(s("SCAI has not loaded pictures of %s yet.").format("SIGMA"))); shot("makers_before_vi"); assertEquals(GearPicture.Unknown, frames.pictures.state(lens))
+        tap("Load pictures"); assertTrue(shown("Load pictures of other lenses?")); shot("makers_question_vi"); tap("Not now"); assertFalse(app.graph.settings.current.makerPictures)
+        tap("Load pictures"); compose.onAllNodes(hasText(s("Load pictures")) and hasAnyAncestor(isDialog())).onLast().performClick(); settle(); assertTrue(app.graph.settings.current.makerPictures)
+        compose.waitUntil(20_000) { Thread.sleep(50); compose.waitForIdle(); frames.pictures.state(lens) !in listOf(GearPicture.Unknown, GearPicture.Loading) }; settle(1500); shot("makers_sigma_vi"); assertFalse(shown(s("SCAI has not loaded pictures of %s yet.").format("SIGMA")))
+        tap("TAMRON"); settle(1500); shot("makers_tamron_vi"); tap("VILTROX"); settle(1500); shot("makers_viltrox_vi"); compose.onAllNodes(hasContentDescription("VILTROX AF", substring = true)).onFirst().performClick(); settle(1200); assertEquals(Maker.VILTROX, frames.draft.value!!.photo.info!!.glass!!.maker); shot("makers_picked_vi")
+    }
+
+    @Test @Config(qualifiers = "w851dp-h393dp-land-xhdpi") fun heldSideways() { openEditor("vi", 2, "blur_details"); shot("editor_land_vi"); tap("Device"); settle(700); shot("editor_land_device_vi"); tap("Logo"); shot("editor_land_logo_vi") }
+    @Test @Config(qualifiers = "w320dp-h568dp-xhdpi") fun smallPhone() { start("vi"); tap("Frames"); settle(1500); shot("gallery_small_vi"); frames.open(listOf(Uri.fromFile(File(MediaWriter.privateDir(app), "DSC01001.JPG"))), "white_settings"); compose.waitUntil(10_000) { frames.draft.value != null }; settle(1200); shot("editor_small_vi"); tap("Device"); settle(700); shot("editor_small_device_vi") }
+    @Test @Config(fontScale = 2f) fun largeText() { openEditor("vi", 1, "glass_bar"); shot("editor_large_vi"); tap("Settings shown"); shot("editor_large_details_vi"); tap("Device"); settle(700); shot("editor_large_device_vi") }
     @Test fun lightAppearance() { start("vi"); app.graph.settings.updateUi { it.copy(theme = ThemeMode.LIGHT) }; settle(); tap("Frames"); settle(2500); shot("gallery_light_vi") }
 
     @Test fun typedDetailsAreUnderstood() {
         val i = PhotoInfo(model = "ILME-FX30")
         assertEquals(1 / 250.0, DetailText.apply(Field.SHUTTER, "1/250", i)!!.exposure!!, 1e-9); assertEquals(2.5, DetailText.apply(Field.SHUTTER, "2,5 s", i)!!.exposure!!, 1e-9)
         assertNull(DetailText.apply(Field.SHUTTER, "1/0", i)); assertNull(DetailText.apply(Field.SHUTTER, "1/x", i)); assertNull(DetailText.apply(Field.ISO, "-3", i)); assertEquals(800, DetailText.apply(Field.ISO, "ISO 800", i)!!.iso)
-        assertEquals(2.8, DetailText.apply(Field.APERTURE, "f/2.8", i)!!.aperture!!, 1e-9); assertEquals(35.0, DetailText.apply(Field.FOCAL, "35mm", i)!!.focal!!, 1e-9); assertNull(DetailText.apply(Field.FOCAL, "NaN", i))
+        assertEquals(2.8, DetailText.apply(Field.APERTURE, "f/2.8", i)!!.aperture!!, 1e-9); assertEquals(1.5, DetailText.apply(Field.APERTURE, "T1.5", i)!!.aperture!!, 1e-9)
+        assertEquals("f/2.8", i.copy(aperture = 2.8).stopText); assertEquals("T2.8", i.copy(aperture = 2.8, lens = GearDatabase.lens("ZEISS-SP-50")!!.label).stopText); assertEquals(35.0, DetailText.apply(Field.FOCAL, "35mm", i)!!.focal!!, 1e-9); assertNull(DetailText.apply(Field.FOCAL, "NaN", i))
         val d = DetailText.apply(Field.DATE, "26/12/2026", i)!!; assertEquals("26/12/2026", DetailText.of(Field.DATE, d)); assertEquals("17:30", DetailText.of(Field.TIME, DetailText.apply(Field.TIME, "17:30", d)!!)); assertNull(DetailText.apply(Field.DATE, "31/2/x", i))
         // What the dialog shows first can always be applied as it is.
         val full = PhotoInfo(model = "ILCE-7M4", lens = "FE 24-70mm F2.8 GM II", focal = 55.0, aperture = 2.8, exposure = 1 / 60.0, iso = 100, taken = java.time.LocalDateTime.of(2026, 12, 26, 9, 5))

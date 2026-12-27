@@ -40,12 +40,10 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
-import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.IOException
 import java.io.RandomAccessFile
-import java.net.HttpURLConnection
 import java.net.URL
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
@@ -200,10 +198,14 @@ class FrameFilesTest {
         assertEquals(b.screen, GearPictures(ctx, { _, _ -> throw IOException("offline") }).back(fx30)!!.screen)
     }
 
-    @Test fun lensesOfOtherMakersHaveNoAddress() {
-        GearDatabase.lenses.filter { !it.code.startsWith("SEL") && !it.code.startsWith("SAL") }.also { assertTrue(it.isNotEmpty()) }.forEach { assertFalse(it.code, GearSource.exists(it)) }
+    @Test fun everyPictureLiesOnTheSiteOfItsMaker() {
+        val home = mapOf(Maker.ZEISS to "www.zeiss.com", Maker.SIGMA to "www.sigma-global.com", Maker.TAMRON to "www.tamron.com", Maker.VILTROX to "viltrox.com", Maker.ARRI to "www.arri.com")
+        GearDatabase.lenses.filter { it.maker != Maker.SONY }.also { assertTrue(it.size > 300) }.forEach { l ->
+            assertTrue("Sony is not asked for it: ${l.code}", GearSource.looks(l).isEmpty())
+            OtherLenses.shots(l.pictured).forEach { s -> assertTrue(s.address, s.address.startsWith("https://")); assertEquals(l.code, home[l.maker], URL(s.address).host) }
+        }
         assertFalse(GearSource.exists(GearDatabase.body("ZV-1A")!!))
-        (GearDatabase.bodies + GearDatabase.lenses).filter(GearSource::exists).also { assertTrue(it.size > 200) }.forEach { g ->
+        (GearDatabase.bodies + GearDatabase.lenses).filter { it.maker == Maker.SONY }.filter(GearSource::exists).also { assertTrue(it.size > 200) }.forEach { g ->
             val names = GearSource.looks(g) + listOfNotNull(GearSource.back(g)?.name); assertTrue(g.code, names.isNotEmpty())
             names.flatMap(GearSource::addresses).forEach { assertTrue(it, it.startsWith("https://www.sony.jp/products/picture/") || it.startsWith("https://sony.scene7.com/is/image/sonyglobalsolutions/")) }
         }
@@ -215,6 +217,25 @@ class FrameFilesTest {
         settings.setGearPictures(true); c.fetch(fx30); waitFor("the picture") { c.pictures.state(fx30) is GearPicture.Ready }
         c.fetchExamples(); waitFor("the examples") { SamplePhoto.gear.all { (g, _) -> c.pictures.state(g) is GearPicture.Ready } }
         assertTrue("only what the examples show: ${SamplePhoto.gear.map { it.first.code }}", SamplePhoto.gear.size in 5..14)
+    }
+
+    @Test fun otherMakersAreAskedOnlyAfterThePersonAgreed() {
+        val asked = java.util.Collections.synchronizedList(ArrayList<String>()); val c = controller(GearPictures(ctx, { u, _ -> asked += "$u"; Reply(u, 200, "image/jpeg", shopPicture()) }))
+        // One of every maker, with a picture that does not need an outline of its own.
+        val lenses = Maker.entries.filter { it != Maker.SONY }.map { m -> GearDatabase.lenses.first { l -> l.maker == m && OtherLenses.shots(l.pictured).let { it.size == 1 && it[0].outline == null } } }
+        assertFalse("off until somebody agrees", settings.current.makerPictures); assertTrue("Sony's come by themselves", settings.current.gearPictures)
+        lenses.forEach { c.fetch(it, again = true) }; Thread.sleep(300); assertTrue("$asked", asked.isEmpty()); assertEquals(GearPicture.Unknown, c.pictures.state(lenses[0]))
+        settings.setMakerPictures(true); lenses.forEach { c.fetch(it) }; waitFor("the pictures") { lenses.all { c.pictures.state(it) is GearPicture.Ready } }
+        assertEquals("one address for each", lenses.size, asked.size); assertTrue(asked.none { "sony" in it }); lenses.forEach { assertNotNull(it.code, c.pictures.of(it)) }
+        assertTrue("remembered", SettingsRepository(ctx).current.makerPictures)
+    }
+
+    @Test fun aLensWithoutAPictureOfItsOwnBorrowsOneOfItsLine() = runBlocking {
+        var calls = 0; val g = GearPictures(ctx, { u, _ -> calls++; Reply(u, 200, "image/jpeg", shopPicture()) }); val borrower = GearDatabase.lenses.first { it.like != null }; val owner = GearDatabase.lens(borrower.like)!!
+        val before = g.stamp(borrower); g.fetch(borrower); assertTrue(g.state(owner) is GearPicture.Ready); assertTrue(g.state(borrower) is GearPicture.Ready); assertTrue("frames with it are drawn again", g.stamp(borrower) != before)
+        g.fetch(owner); assertEquals("loaded once for both", 1, calls); assertTrue(g.of(borrower)!!.sameAs(g.of(owner)!!))
+        // An own picture for one of them leaves the other as it is.
+        val name = g.add(Uri.fromFile(File(dir, "mine.jpg").apply { writeBytes(shopPicture()) }), cut = false); g.choose(borrower, GearPictures.OWN + name); assertEquals(600, g.of(borrower)!!.width); assertTrue(g.of(owner)!!.width < 400)
     }
 
     @Test fun ownPicturesLoseTheirWhiteGroundAndCanBeRemoved() {
@@ -258,6 +279,18 @@ class FrameFilesTest {
         assertEquals("the new one is shown", "C3.JPG", c.draft.value!!.photo.name)
         c.details(PhotoInfo(model = "ILME-FX3")); c.show(0); assertNull(c.draft.value!!.photo.info); c.show(2); assertEquals("ILME-FX3", runBlocking { c.photo(c.draft.value!!.photo) }.info.model)
         c.removePhoto(0); assertEquals("C3.JPG", c.draft.value!!.photo.name); c.removePhoto(1); c.removePhoto(0); assertEquals("one always stays", 1, c.draft.value!!.photos.size)
+    }
+
+    @Test fun oneCameraAndOneLensForAllPhotos() {
+        val c = controller(); c.open(listOf(photo("D1.JPG"), photo("D2.JPG", details = false), photo("D3.JPG")).map { Uri.fromFile(it) }); waitFor("the editor") { c.draft.value != null }
+        c.show(2); c.details(PhotoInfo(model = "ILME-FX3", iso = 400)); c.show(0)
+        val file = runBlocking { c.photo(c.draft.value!!.photo) }.file; val shown = file.with(GearDatabase.body("ILCE-1M2")!!, file).with(GearDatabase.lens("SEL50150GM")!!, file); c.details(shown.copy(lensText = "Ống của tôi"))
+        var told = 0; c.toAll(shown, lens = false) { told = it }; waitFor("the camera") { told == 3 }
+        fun info(i: Int) = runBlocking { c.photo(c.draft.value!!.photos[i]) }.info
+        assertEquals(listOf("α1 II", "α1 II", "α1 II"), (0..2).map { info(it).cameraName }); assertEquals("the lens of the others stays", "E 11mm F1.8", c.draft.value!!.photos[1].info?.lens ?: "E 11mm F1.8"); assertEquals("own words stay", 400, info(2).iso)
+        told = 0; c.toAll(shown.copy(lensText = "Ống của tôi"), lens = true) { told = it }; waitFor("the lens") { told == 3 }
+        assertEquals(listOf("Ống của tôi", "Ống của tôi", "Ống của tôi"), (0..2).map { info(it).lensName }); assertEquals(GearDatabase.lens("SEL50150GM"), info(1).glass); assertNull("no aperture is made up", info(1).aperture)
+        c.show(0); c.details(null); assertEquals("FX30", info(0).cameraName); assertEquals("only the photo on the screen goes back", "α1 II", info(1).cameraName)
     }
 
     @Test fun anUnreadableListIsKeptAside() {
