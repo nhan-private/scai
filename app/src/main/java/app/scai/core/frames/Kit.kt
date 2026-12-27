@@ -9,6 +9,7 @@ import android.graphics.ColorMatrixColorFilter
 import android.graphics.LinearGradient
 import android.graphics.Paint
 import android.graphics.Path
+import android.graphics.PointF
 import android.graphics.RectF
 import android.graphics.Shader
 import android.graphics.Typeface
@@ -56,10 +57,12 @@ internal class Placed(val block: Block, val x: Float, val y: Float)
  * What a frame is made from: the photo, its details, the person's changes and the ready-made parts. The photo is 1250 units wide, so a
  * size in a design is a part of its width; only a panorama is wider, because its text would become too large for its height.
  */
-internal class Kit(val photo: FramePhoto, val info: PhotoInfo, val style: FrameStyle, val template: FrameTemplate, val faces: Faces, private val pictures: Pictures, private val painter: PhotoPainter, private val locale: Locale) {
+internal class Kit(val photo: FramePhoto, val info: PhotoInfo, val style: FrameStyle, val template: FrameTemplate, val faces: Faces, private val pictures: Pictures, private val painter: PhotoPainter, private val locale: Locale, private val moving: () -> Moving? = { null }) {
     val pw: Float; val ph: Float
     init { val u = unit(photo.width, photo.height); pw = photo.width / u; ph = photo.height / u }
     val upright: Boolean get() = ph > pw * 1.05f
+    /** How far the whole design was moved to the middle of a sheet with another shape. */
+    var moved = PointF()
 
     // ---- what the person set
     private fun factor(v: Float, low: Float, high: Float) = if (v < .5f) low + (1 - low) * v * 2 else 1 + (high - 1) * (v - .5f) * 2
@@ -103,8 +106,8 @@ internal class Kit(val photo: FramePhoto, val info: PhotoInfo, val style: FrameS
                 val b = photo.ground; val light = ground == Ground.BLUR_LIGHT
                 val f = max(r.width() / b.width, r.height() / b.height) * 1.12f
                 save(); clipRect(r)
-                val veil = veil(light)
-                drawBitmap(b, null, RectF(r.centerX() - b.width * f / 2, r.centerY() - b.height * f / 2, r.centerX() + b.width * f / 2, r.centerY() + b.height * f / 2), paint(Color.BLACK) { colorFilter = VIVID })
+                val veil = veil(light); val all = RectF(r.centerX() - b.width * f / 2, r.centerY() - b.height * f / 2, r.centerX() + b.width * f / 2, r.centerY() + b.height * f / 2)
+                moving()?.ground(this, all) ?: drawBitmap(b, null, all, paint(Color.BLACK) { colorFilter = VIVID })
                 drawRect(r, paint(veil)); restore()
             }
             Ground.GRADIENT -> { drawRect(r, paint(Color.BLACK) { shader = gradient(r, *gradientColors, angle = 58f) }); grain(r) }
@@ -279,20 +282,24 @@ internal class Kit(val photo: FramePhoto, val info: PhotoInfo, val style: FrameS
     fun middle(ratio: Float): RectF { val a = pw / ph; return if (a > ratio) RectF(.5f - ratio / a / 2, 0f, .5f + ratio / a / 2, 1f) else RectF(0f, .5f - a / ratio / 2, 1f, .5f + a / ratio / 2) }
 
     /**
-     * A pane of thick glass over the photo, which lies at [on]: the picture behind is blurred and slightly enlarged, the rim bends it
+     * A pane of thick glass over the photo, which lies at [photo]: the picture behind is blurred and slightly enlarged, the rim bends it
      * inwards and catches light at the upper left and the lower right.
      */
-    fun glass(inner: Block, w: Float, h: Float, corner: Float, on: RectF, dark: Boolean = false, tint: Float = if (dark) .16f else .3f): Block = Shape(w, h) { x, y ->
-        val r = RectF(x, y, x + w, y + h)
+    fun glass(inner: Block, w: Float, h: Float, corner: Float, photo: RectF, dark: Boolean = false, tint: Float = if (dark) .16f else .3f): Block = Shape(w, h) { x, y ->
+        val r = RectF(x, y, x + w, y + h); val on = RectF(photo).apply { offset(moved.x, moved.y) }; val photo = this@Kit.photo
         Shadowed(Shape(w, h) { sx, sy -> drawRoundRect(RectF(sx, sy, sx + w, sy + h), corner, corner, paint(Color.BLACK)) }, 30f, 12f, .26f, only = true).let { s ->
             save(); clipOutPath(Path().apply { addRoundRect(RectF(r.left + 1, r.top + 1, r.right - 1, r.bottom - 1), corner, corner, Path.Direction.CW) }); s.draw(this, x, y); restore()
         }
         fun behind(b: Bitmap, f: Float) { val m = RectF(r.centerX() - (r.centerX() - on.left) * f, r.centerY() - (r.centerY() - on.top) * f, r.centerX() + (on.right - r.centerX()) * f, r.centerY() + (on.bottom - r.centerY()) * f); drawBitmap(b, null, m, paint(Color.BLACK) { colorFilter = VIVID }) }
         fun shape(i: Float) = Path().apply { addRoundRect(RectF(r.left + i, r.top + i, r.right - i, r.bottom - i), max(1f, corner - i), max(1f, corner - i), Path.Direction.CW) }
-        save(); clipPath(shape(0f)); drawRect(r, paint(base)); behind(photo.haze, 1.05f); restore()
-        // The rim: rings that bend the picture more and more towards the edge.
-        val rim = min(h * .1f, 12f); val rings = 5
-        for (i in 0 until rings) { save(); clipPath(shape(rim * i / rings)); clipOutPath(shape(rim * (i + 1) / rings)); behind(photo.mist, .7f + i * .06f); restore() }
+        val rim = min(h * .1f, 12f); val live = moving()
+        if (live != null) live.glass(this, r, corner, rim, on)
+        else {
+            save(); clipPath(shape(0f)); drawRect(r, paint(base)); behind(photo.haze, HAZE); restore()
+            // The rim: rings that bend the picture more and more towards the edge.
+            val rings = 5
+            for (i in 0 until rings) { save(); clipPath(shape(rim * i / rings)); clipOutPath(shape(rim * (i + 1) / rings)); behind(photo.mist, RIM + i * RIM_STEP); restore() }
+        }
         drawRoundRect(r, corner, corner, paint(if (dark) Shade.alpha(Color.BLACK, tint) else Shade.alpha(Color.WHITE, tint)))
         drawRoundRect(r, corner, corner, paint(Color.WHITE) { shader = android.graphics.LinearGradient(0f, r.top, 0f, r.bottom, intArrayOf(if (dark) 0x24FFFFFF else 0x47FFFFFF, 0x00FFFFFF, if (dark) 0x0FFFFFFF else 0x1FFFFFFF), floatArrayOf(0f, .5f, 1f), Shader.TileMode.CLAMP) })
         drawRoundRect(RectF(r.left + .8f, r.top + .8f, r.right - .8f, r.bottom - .8f), corner, corner,
@@ -316,10 +323,15 @@ internal class Kit(val photo: FramePhoto, val info: PhotoInfo, val style: FrameS
         const val ZEISS_BLUE = 0xFF004098.toInt()
         const val T_RED = 0xFFD5202C.toInt()
 
+        /** How much larger the picture is seen through glass, and how the rim makes it smaller: at the very edge, and from ring to ring. */
+        const val HAZE = 1.05f; const val RIM = .7f; const val RIM_STEP = .06f
+
         /** Pixels of the photo per unit of a design. */
         fun unit(width: Int, height: Int): Float = min(width.toFloat(), height * 1.6f) / 1250f
 
-        private val VIVID = ColorMatrixColorFilter(ColorMatrix().apply { setSaturation(1.22f) })
+        /** The colours of a blurred ground: blur makes them duller. */
+        const val VIVIDNESS = 1.22f
+        private val VIVID = ColorMatrixColorFilter(ColorMatrix().apply { setSaturation(VIVIDNESS) })
         private val GRAIN: Bitmap by lazy { val n = 128; val r = kotlin.random.Random(7); Raster.bitmap(IntArray(n * n) { r.nextInt(256).let { v -> (255 shl 24) or (v shl 16) or (v shl 8) or v } }, n, n) }
     }
 }

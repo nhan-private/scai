@@ -5,6 +5,7 @@ import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
+import android.graphics.PointF
 import android.graphics.RectF
 import android.graphics.Typeface
 import android.graphics.fonts.Font
@@ -12,6 +13,8 @@ import android.graphics.fonts.FontFamily
 import android.graphics.fonts.FontStyle
 import app.scai.R
 import java.util.Locale
+import kotlin.math.abs
+import kotlin.math.floor
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.roundToInt
@@ -33,7 +36,7 @@ class FrameRenderer(context: Context, private val pictures: Pictures, private va
     internal fun compose(photo: FramePhoto, style: FrameStyle, painter: PhotoPainter = small(photo)): Comp {
         val t = FrameTemplates[style.template]
         var now = small(photo)
-        val kit = Kit(photo, photo.info, style, t, faces, pictures, { c, to, crop -> now.draw(c, to, crop) }, locale())
+        val kit = Kit(photo, photo.info, style, t, faces, pictures, { c, to, crop -> now.draw(c, to, crop) }, locale(), { now as? Moving })
         return t.compose(kit).shaped(style.ratio.value, kit).also { c -> c.products = kit.lifted; c.before = { settle(c); now = painter; c.before = {} } }
     }
 
@@ -49,9 +52,9 @@ class FrameRenderer(context: Context, private val pictures: Pictures, private va
 
     /** Adds ground on two sides until the picture has the wanted shape; nothing is cut off. */
     private fun Comp.shaped(ratio: Float?, kit: Kit): Comp {
-        if (ratio == null || kotlin.math.abs(w / h - ratio) < .004f) return this
+        if (ratio == null || abs(w / h - ratio) < .004f) return this
         val nw = if (w / h < ratio) h * ratio else w; val nh = if (w / h < ratio) h else w / ratio
-        val dx = (nw - w) / 2; val dy = (nh - h) / 2
+        val dx = (nw - w) / 2; val dy = (nh - h) / 2; kit.moved = PointF(dx, dy)
         return Comp(nw, nh, back ?: kit.back, items.map { Placed(it.block, it.x + dx, it.y + dy) }, photo?.let { RectF(it).apply { offset(dx, dy) } })
     }
 
@@ -68,6 +71,15 @@ class FrameRenderer(context: Context, private val pictures: Pictures, private va
         val out = Bitmap.createBitmap(max(1, (c.w * f).roundToInt()), max(1, (c.h * f).roundToInt()), Bitmap.Config.ARGB_8888)
         paint(Canvas(out), c, out.width, out.height)
         return out
+    }
+
+    /** The frame taken apart for a video, as large as [fit] says. */
+    internal fun movie(photo: FramePhoto, style: FrameStyle, fit: Fit): MovieSheet {
+        val c = compose(photo, style, Openings(small(photo))); c.before()
+        val still = Bitmap.createBitmap(fit.w, fit.h, Bitmap.Config.ARGB_8888); val sheet = SheetCanvas(still)
+        draw(sheet, c, fit)
+        val mask = if (sheet.parts.any { it is MovieSheet.Ground }) Bitmap.createBitmap(fit.w, fit.h, Bitmap.Config.ALPHA_8).also { draw(MaskCanvas(it), c, fit) } else null
+        return MovieSheet(fit.w, fit.h, still, mask, sheet.parts)
     }
 
     /** Width : height of the finished picture, to keep its place free before it is drawn. */
@@ -93,13 +105,36 @@ class FrameRenderer(context: Context, private val pictures: Pictures, private va
 
     internal fun paint(canvas: Canvas, c: Comp, w: Int, h: Int) { c.before(); draw(canvas, c, w, h) }
 
-    private fun draw(canvas: Canvas, c: Comp, w: Int, h: Int) {
+    private fun draw(canvas: Canvas, c: Comp, w: Int, h: Int) = draw(canvas, c, w / c.w, h / c.h, 0f, 0f, 1f)
+    internal fun draw(canvas: Canvas, c: Comp, fit: Fit) = draw(canvas, c, fit.f, fit.f, fit.dx, fit.dy, fit.over)
+
+    private fun draw(canvas: Canvas, c: Comp, fx: Float, fy: Float, dx: Float, dy: Float, over: Float) {
         canvas.drawColor(Color.WHITE)
-        canvas.save(); canvas.scale(w / c.w, h / c.h)
+        canvas.save(); canvas.translate(dx, dy); canvas.scale(fx, fy)
         // A little more than the sheet: otherwise rounding can leave a thin light line at the edge.
-        c.back?.invoke(canvas, RectF(-1f, -1f, c.w + 1f, c.h + 1f))
+        c.back?.invoke(canvas, RectF(-over, -over, c.w + over, c.h + over))
         c.products.forEach { it.shine(canvas) }
         c.items.forEach { it.block.draw(canvas, it.x, it.y) }
         canvas.restore()
+    }
+
+}
+
+/** A frame of [w] x [h] pixels, [f] for one unit of the design; the design begins at [dx], [dy], and its ground reaches [over] units beyond it. */
+internal class Fit(val f: Float, val w: Int, val h: Int, val dx: Float, val dy: Float, val over: Float) {
+    companion object {
+        /**
+         * [c] with [f] pixels per unit on a sheet whose sides are multiples of [stepW] and [stepH]. The photo lies on whole pixels, so that in full
+         * size every one of its pixels stays what it is. Where it reaches the edge of the sheet it still does: a few lines of it can be lost there.
+         */
+        fun of(c: Comp, f: Float, stepW: Int = 1, stepH: Int = 1): Fit {
+            fun side(sheet: Float, from: Float, to: Float, step: Int): Pair<Int, Float> {
+                val first = from < .01f; val last = sheet - to < .01f; val parts = sheet * f / step
+                val size = max(1, if (first && last) floor(parts + .01f).toInt() else parts.roundToInt()) * step; val more = size - sheet * f
+                return size to (from * f + if (first == last) more / 2 else if (first) 0f else more).roundToInt() - from * f
+            }
+            val at = c.photo ?: RectF(0f, 0f, c.w, c.h); val (w, dx) = side(c.w, at.left, at.right, stepW); val (h, dy) = side(c.h, at.top, at.bottom, stepH)
+            return Fit(f, w, h, dx, dy, 1f + max(stepW, stepH) / f)
+        }
     }
 }

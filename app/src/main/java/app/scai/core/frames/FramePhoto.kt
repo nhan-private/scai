@@ -8,9 +8,9 @@ import kotlin.math.min
 /**
  * A photo opened for framing. [small] is an upright copy for previews and for everything that is worked out from the photo (colours,
  * blurred grounds); [width] and [height] are the upright size of the file itself. [portrait] stands for the person in the gallery's examples.
- * [info] is what a frame prints, [file] what the photo itself says.
+ * [info] is what a frame prints, [file] what the photo itself says. For a video, [movie] says what it is made of and [small] is one of its pictures.
  */
-class FramePhoto(val key: String, val name: String, val small: Bitmap, val width: Int, val height: Int, val info: PhotoInfo, internal val portrait: Bitmap? = null, val file: PhotoInfo = info) {
+class FramePhoto(val key: String, val name: String, val small: Bitmap, val width: Int, val height: Int, val info: PhotoInfo, internal val portrait: Bitmap? = null, val file: PhotoInfo = info, val movie: Movie? = null) {
     /** One of SCAI's own example pictures in the gallery. */
     val example: Boolean get() = key.startsWith(SamplePhoto.KEY)
     val palette: List<Swatch> by lazy { Palette.of(small) }
@@ -34,7 +34,7 @@ class FramePhoto(val key: String, val name: String, val small: Bitmap, val width
     }
 
     /** The same photo with details that the person changed. */
-    fun with(info: PhotoInfo) = FramePhoto(key, name, small, width, height, info, portrait, file)
+    fun with(info: PhotoInfo) = FramePhoto(key, name, small, width, height, info, portrait, file, movie)
 
     companion object {
         private const val GRID = 40

@@ -27,6 +27,8 @@ import kotlin.math.roundToInt
 /** Opens photos for framing: a small copy for the screen, the whole file for saving. The file itself is only ever read. */
 class PhotoLoader(context: Context) {
     private val resolver: ContentResolver = context.contentResolver
+    private val movies = MovieLoader(context)
+    fun isMovie(uri: Uri, name: String = name(uri)): Boolean = movies.isMovie(uri, name)
 
     fun name(uri: Uri): String = runCatching {
         resolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { if (it.moveToFirst()) it.getString(0) else null }
@@ -34,11 +36,12 @@ class PhotoLoader(context: Context) {
 
     private fun exif(uri: Uri): ExifInterface? = runCatching { resolver.openInputStream(uri)?.use { ExifInterface(it) } }.getOrNull()
 
-    /** What the photo says about itself, without opening the picture. */
-    fun details(uri: Uri): PhotoInfo = details(exif(uri))
+    /** What the photo or the video says about itself, without opening the picture. */
+    fun details(uri: Uri): PhotoInfo = if (isMovie(uri)) movies.details(uri) else details(exif(uri))
     private fun details(e: ExifInterface?): PhotoInfo = e?.let { runCatching { PhotoInfo.of(it) }.getOrNull() } ?: PhotoInfo()
 
     fun open(uri: Uri, name: String = name(uri), long: Int = FramePhoto.SMALL): FramePhoto {
+        if (isMovie(uri, name)) return movies.open(uri, name, long)
         val e = exif(uri); val info = details(e)
         if (raw(uri, name)) {
             // SCAI does not develop RAW files for a frame: it uses the finished JPEG that the camera puts into each of them.
