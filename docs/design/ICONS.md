@@ -1,6 +1,6 @@
 # Icons
 
-SCAI has its own set of 109 icons. They replace the Material icons that the app used before.
+SCAI has its own set of 112 icons. They replace the Material icons that the app used before.
 
 ![All icons with their names and meanings](icons.svg)
 

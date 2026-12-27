@@ -22,6 +22,7 @@ import kotlin.math.hypot
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.pow
+import kotlin.math.roundToInt
 import kotlin.math.sin
 import kotlin.math.sqrt
 
@@ -252,7 +253,8 @@ internal class Kit(val photo: FramePhoto, val info: PhotoInfo, val style: FrameS
 
     /** The person's portrait, or the first letter of the name on a plain colour. */
     fun avatar(side: Float): Block {
-        val b = pictures.own(style.avatar) ?: if (photo.example) photo.portrait else null
+        // The example's portrait belongs to the example's name; beside another name stands its first letter.
+        val b = pictures.own(style.avatar) ?: if (photo.example && author == template.texts[Slot.AUTHOR]) photo.portrait else null
         val letter = author?.trim()?.split(' ')?.lastOrNull()?.firstOrNull()?.uppercase() ?: "S"
         return Shape(side, side) { x, y ->
             val r = side / 2
@@ -286,14 +288,26 @@ internal class Kit(val photo: FramePhoto, val info: PhotoInfo, val style: FrameS
     /** A crop with the shape [ratio] out of the middle. */
     fun middle(ratio: Float): RectF { val a = pw / ph; return if (a > ratio) RectF(.5f - ratio / a / 2, 0f, .5f + ratio / a / 2, 1f) else RectF(0f, .5f - a / ratio / 2, 1f, .5f + a / ratio / 2) }
 
-    /** Glass that is dark behind white letters or light behind dark ones, and how strongly it is tinted. */
-    class Pane(val dark: Boolean, val tint: Float) { val ink: Int get() = if (dark) Color.WHITE else 0xFF16181C.toInt() }
+    /** Glass that is dark behind white letters or light behind dark ones, how strongly it is tinted, and how sharply the photo shows through it (0 = soft, 1 = nearly sharp). */
+    class Pane(val dark: Boolean, val tint: Float, val clear: Float = 0f) {
+        val ink: Int get() = if (dark) Color.WHITE else 0xFF16181C.toInt()
+        /** For small words beside the main ones: quieter by [a], but less so on clear glass, where the photo is in the way. */
+        fun quiet(a: Float): Int = Shade.alpha(ink, a + (1 - a) * clear * .9f)
+    }
 
-    /** The glass for an area of the photo: as clear as the letters on it allow. The picture of a video changes, so there it is tinted enough for any. */
+    /**
+     * The glass for an area of the photo: as clear as the letters on it allow. The picture of a video changes, so there it is tinted enough for any.
+     * The person can have it milkier, up to a pane that hides the photo, or clearer; on clear glass the letters get a soft edge of their own.
+     */
     fun pane(area: RectF): Pane {
         val (low, high) = photo.extremes(area); val g = low.pow(1 / 2.2f)
         val dark = when (style.letters) { Letters.WHITE -> true; Letters.BLACK -> false; Letters.AUTO -> brightness(area) < .42f }
-        return Pane(dark, if (moves) .46f else if (dark) needed(high).coerceIn(.16f, .5f) else ((.48f - g) / (1 - g).coerceAtLeast(.01f)).coerceIn(.3f, .48f))
+        fun white(from: Float) = (from - g) / (1 - g).coerceAtLeast(.01f)
+        val designed = if (moves) .46f else if (dark) needed(high).coerceIn(.16f, .5f) else white(.48f).coerceIn(.3f, .48f)
+        val milky = (1 - style.glass * 2).coerceIn(0f, 1f); val clear = (style.glass * 2 - 1).coerceIn(0f, 1f); if (clear <= 0f) return Pane(dark, designed + (.93f - designed) * milky)
+        // A photo that is seen sharply disturbs small letters more than a soft one: a trace of tint stays.
+        val least = min(designed, if (moves) .34f else if (dark) needed(high, .245f).coerceIn(.06f, .47f) else white(.44f).coerceIn(.08f, .44f))
+        return Pane(dark, designed + (least - designed) * clear, clear)
     }
 
     /**
@@ -308,12 +322,16 @@ internal class Kit(val photo: FramePhoto, val info: PhotoInfo, val style: FrameS
         Shadowed(Shape(w, h) { sx, sy -> drawRoundRect(RectF(sx, sy, sx + w, sy + h), corner, corner, paint(Color.BLACK)) }, 30f, 12f, .26f, only = true).let { s ->
             save(); clipOutPath(Path().apply { addRoundRect(RectF(r.left + 1, r.top + 1, r.right - 1, r.bottom - 1), corner, corner, Path.Direction.CW) }); s.draw(this, x, y); restore()
         }
-        fun behind(b: Bitmap, f: Float) { val m = RectF(r.centerX() - (r.centerX() - on.left) * f, r.centerY() - (r.centerY() - on.top) * f, r.centerX() + (on.right - r.centerX()) * f, r.centerY() + (on.bottom - r.centerY()) * f); drawBitmap(b, null, m, paint(Color.BLACK) { colorFilter = VIVID }) }
+        fun larger(f: Float) = RectF(r.centerX() - (r.centerX() - on.left) * f, r.centerY() - (r.centerY() - on.top) * f, r.centerX() + (on.right - r.centerX()) * f, r.centerY() + (on.bottom - r.centerY()) * f)
+        fun behind(b: Bitmap, f: Float, a: Float = 1f) = drawBitmap(b, null, larger(f), paint(Color.BLACK) { colorFilter = VIVID; alpha = (a * 255).roundToInt() })
+        // The clearer the glass, the sharper the photo behind it: from a soft copy over a finer one to the photo itself.
+        val fine = (pane.clear * 2).coerceAtMost(1f); val sharp = (pane.clear * 2 - 1).coerceAtLeast(0f)
+        fun itself(a: Float) { val m = larger(HAZE); if (a < 1f) saveLayerAlpha(r, (a * 255).roundToInt()) else save(); painter.draw(this, r, RectF((r.left - m.left) / m.width(), (r.top - m.top) / m.height(), (r.right - m.left) / m.width(), (r.bottom - m.top) / m.height())); restore() }
         fun shape(i: Float) = Path().apply { addRoundRect(RectF(r.left + i, r.top + i, r.right - i, r.bottom - i), max(1f, corner - i), max(1f, corner - i), Path.Direction.CW) }
         val rim = min(h * .1f, 12f); val live = moving()
-        if (live != null) live.glass(this, r, corner, rim, on)
+        if (live != null) live.glass(this, r, corner, rim, on, pane.clear)
         else {
-            save(); clipPath(shape(0f)); drawRect(r, paint(base)); behind(photo.haze, HAZE); restore()
+            save(); clipPath(shape(0f)); drawRect(r, paint(base)); if (fine < 1f) behind(photo.haze, HAZE); if (fine > 0f && sharp < 1f) behind(photo.mist, HAZE, fine); if (sharp > 0f) itself(sharp); restore()
             // The rim: rings that bend the picture more and more towards the edge.
             val rings = 5
             for (i in 0 until rings) { save(); clipPath(shape(rim * i / rings)); clipOutPath(shape(rim * (i + 1) / rings)); behind(photo.mist, RIM + i * RIM_STEP); restore() }
@@ -322,7 +340,9 @@ internal class Kit(val photo: FramePhoto, val info: PhotoInfo, val style: FrameS
         drawRoundRect(r, corner, corner, paint(Color.WHITE) { shader = android.graphics.LinearGradient(0f, r.top, 0f, r.bottom, intArrayOf(if (dark) 0x24FFFFFF else 0x47FFFFFF, 0x00FFFFFF, if (dark) 0x0FFFFFFF else 0x1FFFFFFF), floatArrayOf(0f, .5f, 1f), Shader.TileMode.CLAMP) })
         drawRoundRect(RectF(r.left + .8f, r.top + .8f, r.right - .8f, r.bottom - .8f), corner, corner,
             paint(Color.WHITE) { style = Paint.Style.STROKE; strokeWidth = 1.6f; shader = gradient(r, 0xD9FFFFFF.toInt(), 0x2EFFFFFF, 0x1FFFFFFF, 0x8CFFFFFF.toInt(), angle = 32f) })
-        inner.draw(this, x + (w - inner.w) / 2, y + (h - inner.h) / 2)
+        // What stands on clear glass brings its own soft ground: a narrow one that follows the letters and a wide one.
+        val edge = if (dark) Color.BLACK else Color.WHITE
+        (if (pane.clear <= 0f) inner else Shadowed(Shadowed(inner, 5f, 0f, .9f * pane.clear, edge), 22f, 0f, .8f * pane.clear, edge)).draw(this, x + (w - inner.w) / 2, y + (h - inner.h) / 2)
     }
 
     /** Light letters on a photo keep a soft dark edge, so that they can be read on water and sky: a wide one and a narrow one. */
@@ -347,7 +367,7 @@ internal class Kit(val photo: FramePhoto, val info: PhotoInfo, val style: FrameS
     fun darkFor(area: RectF): Float = darkFor(photo.extremes(area).second)
     private fun darkFor(bright: Float) = needed(bright).coerceIn(if (moves) .22f else 0f, .52f)
     /** How dark a shade has to be so that white letters stand out 4:1 from a ground of this brightness. */
-    private fun needed(bright: Float) = if (bright <= READABLE) 0f else 1 - (READABLE / bright).pow(1 / 2.2f)
+    private fun needed(bright: Float, readable: Float = READABLE) = if (bright <= readable) 0f else 1 - (readable / bright).pow(1 / 2.2f)
 
     companion object {
         const val INK = 0xFF1D1D1F.toInt()

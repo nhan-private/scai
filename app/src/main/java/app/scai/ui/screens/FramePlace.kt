@@ -28,6 +28,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import app.scai.core.frames.Category
+import app.scai.core.frames.Control
 import app.scai.core.frames.FramePhoto
 import app.scai.core.frames.FrameStyle
 import app.scai.core.frames.FrameTemplate
@@ -52,7 +53,19 @@ internal fun PlaceTab(vm: AppViewModel, style: FrameStyle, template: FrameTempla
                 Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) { line.forEach { s -> Place(s, s == now) { frames.edit { it.copy(spot = s) } } } }
             }
         }
-        if (style.spot != null || style.letters != Letters.AUTO) GlassChip(t("As designed"), false, { frames.edit { it.copy(spot = null, letters = Letters.AUTO) } }, icon = Glyph.Restore)
+        val glass = Control.GLASS in template.uses
+        if (style.spot != null || !glass && style.letters != Letters.AUTO) GlassChip(t("As designed"), false, { frames.edit { it.copy(spot = null, letters = if (glass) it.letters else Letters.AUTO) } }, icon = Glyph.Restore)
+    }
+}
+
+/** How much the glass of a frame lets through, from a milky pane to one that shows the photo as it is. */
+@Composable
+internal fun GlassTab(vm: AppViewModel, style: FrameStyle) {
+    val frames = vm.graph.frames
+    Column(Modifier.fillMaxWidth().padding(horizontal = EDGE), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Size(t("Glass transparency"), style.glass) { v -> frames.edit { it.copy(glass = v) } }
+        Text(t("Left is milky, right is clear. The clearer the glass, the stronger the soft edge of the letters, so that they stay readable."), style = ScaiType.caption, color = ScaiColors.TextSecondary, modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp))
+        if (style.glass != .5f || style.letters != Letters.AUTO) GlassChip(t("As designed"), false, { frames.edit { it.copy(glass = .5f, letters = Letters.AUTO) } }, icon = Glyph.Restore)
     }
 }
 

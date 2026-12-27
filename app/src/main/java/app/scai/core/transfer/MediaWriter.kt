@@ -361,17 +361,18 @@ class MediaWriter(private val context: Context) {
             MediaStore.Video.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY),
             MediaStore.Downloads.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY))) {
             runCatching {
-                val sel = "${MediaStore.MediaColumns.IS_PENDING}=1 AND ${MediaStore.MediaColumns.DATE_ADDED}<?"
-                // Only this app's own pending items are visible to it.
+                // Files that another app is still writing can be listed too, and are none of SCAI's business.
+                val sel = "${MediaStore.MediaColumns.IS_PENDING}=1 AND ${MediaStore.MediaColumns.DATE_ADDED}<? AND ${MediaStore.MediaColumns.OWNER_PACKAGE_NAME}=?"
+                val with = arrayOf(beforeSec, context.packageName)
                 val cursor = if (android.os.Build.VERSION.SDK_INT >= 30) {
                     resolver.query(base, arrayOf(MediaStore.MediaColumns._ID), android.os.Bundle().apply {
                         putString(ContentResolver.QUERY_ARG_SQL_SELECTION, sel)
-                        putStringArray(ContentResolver.QUERY_ARG_SQL_SELECTION_ARGS, arrayOf(beforeSec))
+                        putStringArray(ContentResolver.QUERY_ARG_SQL_SELECTION_ARGS, with)
                         putInt(MediaStore.QUERY_ARG_MATCH_PENDING, MediaStore.MATCH_ONLY)
                     }, null)
                 } else {
                     @Suppress("DEPRECATION")
-                    resolver.query(MediaStore.setIncludePending(base), arrayOf(MediaStore.MediaColumns._ID), sel, arrayOf(beforeSec), null)
+                    resolver.query(MediaStore.setIncludePending(base), arrayOf(MediaStore.MediaColumns._ID), sel, with, null)
                 }
                 cursor?.use { c ->
                     while (c.moveToNext()) {

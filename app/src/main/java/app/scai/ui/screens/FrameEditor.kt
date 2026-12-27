@@ -135,11 +135,12 @@ import kotlinx.coroutines.flow.conflate
 import kotlinx.coroutines.withContext
 
 private enum class EditorTab(val label: String) {
-    FRAME("Frame"), PLACE("Position"), DEVICE("Device"), LOGO("Logo"), DETAILS("Settings shown"), GROUND("Background"), SHADOW("Drop shadow"), MARGINS("Margins"), RECIPES("Styles");
+    FRAME("Frame"), PLACE("Position"), GLASS("Glass"), DEVICE("Device"), LOGO("Logo"), DETAILS("Settings shown"), GROUND("Background"), SHADOW("Drop shadow"), MARGINS("Margins"), RECIPES("Styles");
 
     fun fits(f: FrameTemplate): Boolean = when (this) {
         FRAME, MARGINS, RECIPES, DETAILS -> true
         PLACE -> Control.SPOT in f.uses
+        GLASS -> Control.GLASS in f.uses
         DEVICE -> Control.DEVICE in f.uses || Control.FIELDS in f.uses || Control.MARK in f.uses
         LOGO -> Control.MARK in f.uses
         GROUND -> Control.GROUND in f.uses
@@ -282,6 +283,7 @@ private fun Panel(vm: AppViewModel, draft: FrameDraft, photo: FramePhoto?, templ
             when (tab) {
                 EditorTab.FRAME -> { NamelessNote(vm, photo, template) { device = DevicePart.CAMERA; onTab(EditorTab.DEVICE) }; FrameTab(vm, draft, photo, group) }
                 EditorTab.PLACE -> PlaceTab(vm, style, template)
+                EditorTab.GLASS -> GlassTab(vm, style)
                 EditorTab.DEVICE -> DeviceTab(vm, draft, photo, template, device)
                 EditorTab.LOGO -> when (part) {
                     LogoPart.SUGGESTED -> MarkGrid(vm, style, photo)
@@ -299,7 +301,9 @@ private fun Panel(vm: AppViewModel, draft: FrameDraft, photo: FramePhoto?, templ
         when (tab) {
             EditorTab.FRAME -> Choices { if (memory.favorites.isNotEmpty()) GlassChip(t("Favourites"), group == "", { group = "" }, icon = Glyph.Heart); Category.entries.forEach { c -> GlassChip(t(c.label), group == c.name, { group = c.name }) } }
             EditorTab.DEVICE -> Choices(middle = true) { DevicePart.entries.filter { it.fits(template) }.forEach { p -> GlassChip(t(p.label), device == p, { device = p }) } }
-            EditorTab.PLACE -> Choices(middle = true) { Letters.entries.forEach { l -> GlassChip(t(l.label), style.letters == l, { frames.edit { it.copy(letters = l) } }) } }
+            // On glass the colour of the letters follows from that of the glass.
+            EditorTab.PLACE -> if (Control.GLASS !in template.uses) Choices(middle = true) { Letters.entries.forEach { l -> GlassChip(t(l.label), style.letters == l, { frames.edit { it.copy(letters = l) } }) } }
+            EditorTab.GLASS -> Choices(middle = true) { listOf(Letters.AUTO to t("Automatic"), Letters.WHITE to t("Dark glass"), Letters.BLACK to t("Light glass")).forEach { (l, name) -> GlassChip(name, style.letters == l, { frames.edit { it.copy(letters = l) } }) } }
             EditorTab.LOGO -> Choices(middle = true) { LogoPart.entries.forEach { p -> GlassChip(t(p.label), part == p, { part = p }) } }
             EditorTab.GROUND -> Choices { Ground.entries.forEach { g -> GlassChip(t(g.label), (style.ground ?: template.ground) == g, { frames.edit { it.copy(ground = g) } }) } }
             EditorTab.MARGINS -> Choices { Ratio.entries.forEach { r -> GlassChip(t(r.label), style.ratio == r, { frames.edit { it.copy(ratio = r) } }) } }
@@ -406,7 +410,7 @@ private fun FrameTab(vm: AppViewModel, draft: FrameDraft, photo: FramePhoto?, gr
     LaunchedEffect(group) { state.scrollToItem(list.indexOfFirst { it.id == draft.style.template }.coerceAtLeast(0)) }
     Tiles(state) {
         items(list, key = { it.id }) { f ->
-            val small by produceState<Bitmap?>(null, photo, f.id, version) { photo?.let { value = frames.thumbnail(it, f.style(), 420, 300) } }
+            val small by produceState<Bitmap?>(null, photo, f.id, version, memory.author, memory.avatar) { photo?.let { value = frames.thumbnail(it, frames.designed(f, memory), 420, 300) } }
             Sample(t(f.title), small, f.id == draft.style.template) { frames.switchTo(f.id) }
         }
     }

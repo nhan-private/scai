@@ -546,13 +546,14 @@ fun ToggleRow(title: String, checked: Boolean, onChange: (Boolean) -> Unit, subt
 }
 
 @Composable
-fun SliderRow(title: String, value: Float, range: ClosedFloatingPointRange<Float>, valueLabel: String, onChange: (Float) -> Unit, steps: Int = 0, enabled: Boolean = true) =
+fun SliderRow(title: String, value: Float, range: ClosedFloatingPointRange<Float>, valueLabel: String, onChange: (Float) -> Unit, steps: Int = 0, enabled: Boolean = true, note: String? = null) =
     Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 9.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Text(title, style = ScaiType.headline, color = ScaiColors.TextPrimary, modifier = Modifier.weight(1f))
             Text(valueLabel, style = ScaiType.mono, color = ScaiColors.TextSecondary)
         }
         GlassSlider(value, onChange, range = range, steps = steps, enabled = enabled, label = title, valueText = valueLabel)
+        if (note != null) Text(note, style = ScaiType.caption, color = ScaiColors.TextTertiary)
     }
 
 /** Free-form part of a card of rows: a title, its control, and an explanation below. */

@@ -220,6 +220,13 @@ class MonitorWithCameraTest {
         cell("Exposure mode: ").performClick(); settle(); shot("step8_panel_mode")
     }
 
+    /** "Glass transparency" from solid over the design to the clearest, on the live picture and on the pages; for the eye. The numbers are in GlassTransparencyTest. */
+    @Test fun glassFromSolidToClear() {
+        val settings = (compose.activity.application as ScaiApplication).graph.settings; attach(); cell("White balance: ").performClick(); settle()
+        for (v in listOf(0f, 1f, 2f)) { settings.updateUi { it.copy(glassIntensity = v) }; settle(); shot("glass_monitor_${(v * 50).toInt()}") }
+        for (light in listOf(false, true)) { compose.tab("Settings").performClick(); settle(); for (v in listOf(0f, 1f, 2f)) { settings.updateUi { it.copy(glassIntensity = v, theme = if (light) app.scai.settings.ThemeMode.LIGHT else app.scai.settings.ThemeMode.DARK) }; settle(); shot("glass_settings_${if (light) "light_" else ""}${(v * 50).toInt()}") } }
+    }
+
     @Test @Config(qualifiers = "w891dp-h411dp-land-xxhdpi")
     fun monitorLandscape() {
         attach(); shot("step8_monitor_landscape")

@@ -183,24 +183,33 @@ class SurfaceLook(val fill: List<Color>, val edge: Color, val light: Color, val 
     }
 }
 
-private fun look(kind: GlassKind, p: ScaiPalette, ui: ScaiUi, blurred: Boolean, luminance: Float): SurfaceLook {
+/** How far the person wants the glass clearer than designed, 0..1. */
+private val ScaiUi.clearer: Float get() = if (reduceTransparency) 0f else (glassIntensity - 1).coerceIn(0f, 1f)
+
+internal fun surfaceLook(kind: GlassKind, p: ScaiPalette, ui: ScaiUi, blurred: Boolean, luminance: Float): SurfaceLook {
     val clear = if (ui.reduceTransparency) 0f else ui.glassIntensity.coerceIn(0f, 1f)
+    // The clearest glass that still carries letters over the brightest and the darkest picture (GlassTransparencyTest).
+    fun open(designed: Float, clearest: Float) = designed + (clearest - designed) * ui.clearer
     val edge = SurfaceLook.outline(p)
     val light = SurfaceLook.topLight(p)
-    fun glass(c: Color) = lerp(p.solid, c, clear)
+    fun glass(c: Color) = lerp(p.solid, c, clear).let { it.copy(alpha = it.alpha * open(1f, .4f)) }
     return when (kind) {
         GlassKind.Card -> SurfaceLook(listOf(glass(p.fillTop), glass(p.fill)), edge, light, SoftShadow(20.dp, 40.dp, (-18).dp, p.shade))
         GlassKind.Tile -> SurfaceLook(listOf(glass(p.fillTop), glass(p.fill)), edge, light, SoftShadow(14.dp, 28.dp, (-16).dp, p.shade))
         GlassKind.Bar -> {
             // Without a blur behind it the bar must hide the page on its own.
-            val c = when { clear == 0f -> p.solid; !blurred -> p.bar.copy(alpha = 1f); else -> p.bar.copy(alpha = (p.bar.alpha + (1 - clear) * .25f).coerceAtMost(1f)) }
+            val c = when { clear == 0f -> p.solid; !blurred -> p.bar.copy(alpha = 1f); else -> p.bar.copy(alpha = open((p.bar.alpha + (1 - clear) * .25f).coerceAtMost(1f), .62f)) }
             SurfaceLook(listOf(c, c), if (p.dark) Color.White.copy(alpha = .13f) else Color.White.copy(alpha = .95f), light,
                 SoftShadow(18.dp, 36.dp, (-14).dp, if (p.dark) Color.Black.copy(alpha = .75f) else p.shade.copy(alpha = .34f)))
         }
         GlassKind.Overlay, GlassKind.Panel -> {
             val panel = kind == GlassKind.Panel
-            val open = if (panel) Tokens.overPanel else Tokens.overStrip
-            val base = when { clear == 0f -> .97f; !blurred -> if (panel) Tokens.overPanelPlain else Tokens.overPlain; else -> open + (1 - clear) * (.95f - open) } + (luminance - .3f).coerceAtLeast(0f) * .35f
+            val designed = if (panel) Tokens.overPanel else Tokens.overStrip
+            val base = when {
+                clear == 0f -> .97f
+                !blurred -> if (panel) open(Tokens.overPanelPlain, .84f) else open(Tokens.overPlain, .7f)
+                else -> open(designed + (1 - clear) * (.95f - designed), if (panel) .64f else .54f)
+            } + (luminance - .3f).coerceAtLeast(0f) * .35f
             val c = (if (panel) Color(0xFF10172C) else p.picture).copy(alpha = base.coerceAtMost(.97f))
             SurfaceLook(listOf(c, c), Color.White.copy(alpha = .13f), Color.White.copy(alpha = .14f), SoftShadow(10.dp, 24.dp, (-10).dp, Color.Black.copy(alpha = .55f)))
         }
@@ -226,8 +235,8 @@ fun GlassSurface(
     val palette = LocalScaiPalette.current
     val bd = LocalGlassBackdrop.current
     val blurred = blur && Build.VERSION.SDK_INT >= 31 && bd?.layer != null && !ui.reduceTransparency && ui.glassIntensity > 0.05f
-    val look = remember(kind, palette, ui, blurred, bd?.luminance) { look(kind, palette, ui, blurred, bd?.luminance ?: .2f) }
-    val sample = if (blurred) Modifier.sampleBackdrop(bd!!, 22.dp) else Modifier
+    val look = remember(kind, palette, ui, blurred, bd?.luminance) { surfaceLook(kind, palette, ui, blurred, bd?.luminance ?: .2f) }
+    val sample = if (blurred) Modifier.sampleBackdrop(bd!!, (22 - 8 * ui.clearer).dp) else Modifier
     val keepTaps = if (kind == GlassKind.Card || kind == GlassKind.Tile) Modifier else Modifier.pointerInput(Unit) { detectTapGestures { } }
     Box(
         modifier.softShadow(radius, if (shadow) look.shadow else null).clip(RoundedCornerShape(radius)).then(sample).face(radius, look).then(keepTaps),

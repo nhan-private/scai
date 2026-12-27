@@ -240,6 +240,7 @@ data class InterfaceSettings(
     val reduceMotion: Boolean = false,
     val haptics: Boolean = true,
     val keepScreenOn: Boolean = true,
+    /** 0 = solid, 1 = as designed, 2 = as clear as letters on it allow. The slider shows it as 0 to 100 %. */
     val glassIntensity: Float = 1f,
     val shutterSound: Boolean = false,
     val halfPressBeforeCapture: Boolean = true,
@@ -322,7 +323,7 @@ class SettingsRepository(context: Context) {
             reduceMotion = u.optBoolean("reduceMotion"),
             haptics = u.optBoolean("haptics", true),
             keepScreenOn = u.optBoolean("keepScreenOn", true),
-            glassIntensity = u.optDouble("glassIntensity", 1.0).toFloat().coerceIn(0f, 1f),
+            glassIntensity = u.optDouble("glassIntensity", 1.0).toFloat().coerceIn(0f, 2f),
             shutterSound = u.optBoolean("shutterSound", false),
             halfPressBeforeCapture = u.optBoolean("halfPressBeforeCapture", true),
             stripLayout = u.optJSONArray("stripLayout")?.let { a -> List(a.length()) { a.optString(it) }.filter { it.isNotBlank() } },

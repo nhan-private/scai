@@ -155,7 +155,7 @@ internal class MovieGl(private val sheet: MovieSheet, private val hdr: Boolean, 
                 program(if (straight) "window" else "ready", WINDOW, raw = straight).texture("uTex", 0, way.down?.tex ?: texture).texture("uMask", 1, if (mask != 0) mask else still).set("uMasked", if (mask != 0) 1f else 0f)
                     .set("uTo", p.to).set("uCrop", if (straight) p.crop else RectF(0f, 0f, 1f, 1f)).set("uTexSize", (way.down?.w ?: w).toFloat(), (way.down?.h ?: h).toFloat()).fill(r, sheet.width, sheet.height)
             }
-            is MovieSheet.Pane -> program("pane", PANE, false).texture("uHaze", 0, haze!!.tex).texture("uMist", 1, mist!!.tex).set("uAt", p.at).set("uOn", p.on).set("uCorner", p.corner).set("uRim", p.rim)
+            is MovieSheet.Pane -> program("pane", PANE, raw = true).texture("uHaze", 0, haze!!.tex).texture("uMist", 1, mist!!.tex).texture("uTex", 2, texture).set("uAt", p.at).set("uOn", p.on).set("uCorner", p.corner).set("uRim", p.rim).set("uClear", p.clear)
                 .fill(RectF(p.at).apply { inset(-1f, -1f) }, sheet.width, sheet.height)
         }
         GLES20.glBlendFuncSeparate(GLES20.GL_ONE, GLES20.GL_ONE_MINUS_SRC_ALPHA, GLES20.GL_ZERO, GLES20.GL_ONE)
@@ -250,7 +250,7 @@ void main() {
 }
 """
         val PANE = """
-uniform sampler2D uHaze; uniform sampler2D uMist; uniform vec4 uAt; uniform vec4 uOn; uniform float uCorner; uniform float uRim;
+uniform sampler2D uHaze; uniform sampler2D uMist; uniform vec4 uAt; uniform vec4 uOn; uniform float uCorner; uniform float uRim; uniform float uClear;
 vec2 behind(float f) { vec2 mid = (uAt.xy + uAt.zw) * 0.5; return (mid + (vPx - mid) / f - uOn.xy) / (uOn.zw - uOn.xy); }
 void main() {
   vec2 d = abs(vPx - (uAt.xy + uAt.zw) * 0.5) - (uAt.zw - uAt.xy) * 0.5 + uCorner;
@@ -258,8 +258,11 @@ void main() {
   float ring = floor(max(inside, 0.0) / uRim * 5.0);
   vec2 at = behind(${Kit.RIM} + ring * ${Kit.RIM_STEP}); vec3 c;
   if (ring < 5.0 && at.x >= 0.0 && at.y >= 0.0 && at.x <= 1.0 && at.y <= 1.0) c = texture2D(uMist, vec2(at.x, 1.0 - at.y)).rgb;
-  else { at = behind(${Kit.HAZE}); c = texture2D(uHaze, vec2(at.x, 1.0 - at.y)).rgb; }
-  gl_FragColor = vec4(vivid(c), clamp(inside + 0.5, 0.0, 1.0));
+  else { at = behind(${Kit.HAZE}); at.y = 1.0 - at.y; c = mix(texture2D(uHaze, at).rgb, texture2D(uMist, at).rgb, min(uClear * 2.0, 1.0)); }
+  c = vivid(c);
+  // Clear glass shows the video itself.
+  if (uClear > 0.5 && (ring >= 5.0)) c = mix(c, values(texture2D(uTex, at).rgb), uClear * 2.0 - 1.0);
+  gl_FragColor = vec4(c, clamp(inside + 0.5, 0.0, 1.0));
 }
 """
         /** White in the frame is as bright as white paper in an HDR picture: 203 of 1000 cd/m² (ITU-R BT.2408). */

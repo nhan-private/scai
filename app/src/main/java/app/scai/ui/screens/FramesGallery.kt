@@ -166,14 +166,16 @@ private val CARD = 18.dp
 private fun FrameCard(vm: AppViewModel, f: FrameTemplate, own: app.scai.domain.DraftPhoto?, liked: Boolean, onLike: () -> Unit, onClick: () -> Unit) {
     val frames = vm.graph.frames; val context = LocalContext.current
     val version by frames.pictures.version.collectAsState()
+    // Frames with a name show the person's own, once SCAI knows it.
+    val memory by frames.memory.collectAsState(); val style = remember(f.id, memory.author, memory.avatar) { frames.designed(f, memory) }
     var broken by remember(own) { mutableStateOf(false) }
     val photo by produceState<FramePhoto?>(null, own, f.id) {
         value = null
         value = try { withContext(Dispatchers.Default) { own?.let { frames.photo(it) } ?: SamplePhoto.of(context, f) } } catch (e: CancellationException) { throw e } catch (_: Exception) { broken = true; null }
     }
     // The place of the picture first, then the picture: the wall does not jump while it is drawn.
-    val shape by produceState<Float?>(null, photo, version) { photo?.let { p -> value = withContext(Dispatchers.Default) { frames.renderer.shape(p, f.style()) } } }
-    val picture by produceState<Bitmap?>(null, photo, version) { photo?.let { value = frames.thumbnail(it, f.style(), CARD_WIDTH, CARD_WIDTH * 2) } }
+    val shape by produceState<Float?>(null, photo, version, style) { photo?.let { p -> value = withContext(Dispatchers.Default) { frames.renderer.shape(p, style) } } }
+    val picture by produceState<Bitmap?>(null, photo, version, style) { photo?.let { value = frames.thumbnail(it, style, CARD_WIDTH, CARD_WIDTH * 2) } }
     val name = t(f.title); val top = RoundedCornerShape(topStart = CARD, topEnd = CARD)
     GlassSurface(Modifier.fillMaxWidth(), radius = CARD, kind = GlassKind.Tile) {
         Column {

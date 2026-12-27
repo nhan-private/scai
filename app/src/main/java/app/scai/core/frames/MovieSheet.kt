@@ -23,7 +23,7 @@ internal class MovieSheet(val width: Int, val height: Int, val still: Bitmap, va
     /** The whole sheet shows the video strongly blurred; the picture itself reaches over [to]. */
     class Ground(val to: RectF) : Part
     /** A pane of thick glass at [at]; the video lies at [on] behind it. The outer [rim] bends the picture. */
-    class Pane(val at: RectF, val corner: Float, val rim: Float, val on: RectF) : Part
+    class Pane(val at: RectF, val corner: Float, val rim: Float, val on: RectF, /** 0 = soft, 1 = nearly sharp. */ val clear: Float = 0f) : Part
 
     val windows: List<Window> get() = parts.filterIsInstance<Window>()
     fun recycle() { still.recycle(); mask?.recycle() }
@@ -32,7 +32,7 @@ internal class MovieSheet(val width: Int, val height: Int, val still: Bitmap, va
 /** A photo that moves. Its places stay open in the drawing and are noted down, because the picture for them comes later, many times a second. */
 internal interface Moving : PhotoPainter {
     fun ground(c: Canvas, to: RectF)
-    fun glass(c: Canvas, at: RectF, corner: Float, rim: Float, on: RectF)
+    fun glass(c: Canvas, at: RectF, corner: Float, rim: Float, on: RectF, clear: Float)
 }
 
 /** [still] draws on any other canvas, for example where a shade is worked out. */
@@ -43,10 +43,10 @@ internal class Openings(private val still: PhotoPainter) : Moving {
         else -> still.draw(c, to, crop)
     }
     override fun ground(c: Canvas, to: RectF) { if (c is SheetCanvas) { c.parts += MovieSheet.Ground(c.pixels(to)); c.drawRect(to, CLEAR) } }
-    override fun glass(c: Canvas, at: RectF, corner: Float, rim: Float, on: RectF) {
+    override fun glass(c: Canvas, at: RectF, corner: Float, rim: Float, on: RectF, clear: Float) {
         if (c !is SheetCanvas) return
         val f = c.pixels(RectF(0f, 0f, 1f, 1f)).width()
-        c.parts += MovieSheet.Pane(c.pixels(at), corner * f, rim * f, c.pixels(on))
+        c.parts += MovieSheet.Pane(c.pixels(at), corner * f, rim * f, c.pixels(on), clear)
         c.drawPath(Path().apply { addRoundRect(at, corner, corner, Path.Direction.CW) }, CLEAR)
     }
     private companion object { val CLEAR = Paint(Paint.ANTI_ALIAS_FLAG).apply { xfermode = PorterDuffXfermode(PorterDuff.Mode.CLEAR) } }

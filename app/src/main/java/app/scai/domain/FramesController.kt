@@ -8,13 +8,16 @@ import app.scai.core.error.ErrorMapper
 import app.scai.core.error.ErrorReporter
 import app.scai.core.error.UserFacingException
 import app.scai.core.frames.Body
+import app.scai.core.frames.Control
 import app.scai.core.frames.FrameExporter
 import app.scai.core.frames.FramePhoto
 import app.scai.core.frames.FrameRenderer
 import app.scai.core.frames.FrameStyle
+import app.scai.core.frames.FrameTemplate
 import app.scai.core.frames.FrameTemplates
 import app.scai.core.frames.Gear
 import app.scai.core.frames.GearPictures
+import app.scai.core.frames.Letters
 import app.scai.core.frames.Maker
 import app.scai.core.frames.MovieExporter
 import app.scai.core.frames.MoviePlan
@@ -154,19 +157,26 @@ class FramesController(private val context: Context, private val settings: Setti
 
     fun start(list: List<DraftPhoto>, template: String?) {
         if (list.isEmpty()) return
-        val m = _memory.value
-        val style = (template?.let { FrameTemplates[it].style() } ?: m.last ?: FrameTemplates.all.first().style()).let { s ->
-            s.copy(texts = if (m.author.isNotBlank()) s.texts + (Slot.AUTHOR to m.author) else s.texts, avatar = s.avatar ?: m.avatar)
-        }
+        val style = mine(template?.let { FrameTemplates[it].style() } ?: _memory.value.last ?: FrameTemplates.all.first().style())
         _saving.value = FrameSaving.Idle; _draft.value = FrameDraft(list, 0, style)
     }
+
+    /** The style with the name and the portrait of the person. */
+    private fun mine(s: FrameStyle, m: FrameMemory = _memory.value) = s.copy(texts = if (m.author.isNotBlank()) s.texts + (Slot.AUTHOR to m.author) else s.texts, avatar = s.avatar ?: m.avatar)
+    /** A frame as it is designed; one that shows a name shows that of the person, as far as SCAI knows it. */
+    fun designed(f: FrameTemplate, m: FrameMemory = _memory.value): FrameStyle = f.style().let { if (Control.AVATAR in f.uses || Slot.AUTHOR in f.texts) mine(it, m) else it }
 
     fun close() { val d = _draft.value ?: return; if (_saving.value is FrameSaving.Working) return; _draft.value = null; _saving.value = FrameSaving.Idle; remember { it.copy(last = d.style) } }
 
     fun edit(f: (FrameStyle) -> FrameStyle) = _draft.update { d -> d?.copy(style = f(d.style)) }
 
-    /** Another frame with everything that still makes sense in it; sizes and ground go back to the design. */
-    fun switchTo(template: String) = edit { s -> if (s.template == template) s else FrameStyle(template, hidden = s.hidden, texts = s.texts.filterKeys { it != Slot.TITLE && it != Slot.LINE }, ownMark = s.ownMark, ownDevice = s.ownDevice, avatar = s.avatar, mark = s.mark, ratio = s.ratio) }
+    /** Another frame with everything that still makes sense in it; sizes and ground go back to the design. Glass stays as clear as it was. */
+    fun switchTo(template: String) = edit { s ->
+        if (s.template == template) s else {
+            val panes = listOf(s.template, template).all { Control.GLASS in FrameTemplates[it].uses }
+            FrameStyle(template, hidden = s.hidden, texts = s.texts.filterKeys { it != Slot.TITLE && it != Slot.LINE }, ownMark = s.ownMark, ownDevice = s.ownDevice, avatar = s.avatar, mark = s.mark, ratio = s.ratio, glass = s.glass, letters = if (panes) s.letters else Letters.AUTO)
+        }
+    }
 
     fun applyRecipe(r: FrameRecipe) = edit { r.style }
 

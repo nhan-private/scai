@@ -14,7 +14,7 @@ from a real camera; the frame rate shown is that of the test computer.
 
 | What | Source | Used by |
 |---|---|---|
-| 109 icons | `tools/design/glyphs.mjs` | app (`ui/icons/Glyph.kt`), Framer component, launcher and notification icon, `icons.svg` |
+| 112 icons | `tools/design/glyphs.mjs` | app (`ui/icons/Glyph.kt`), Framer component, launcher and notification icon, `icons.svg` |
 | Colours, glass, radii, motion, type | `tools/design/tokens.mjs` | app (`ui/theme/DesignTokens.kt`), Framer component, window colours |
 | Boards (tokens, icons, screens, motion) | `tools/design/framer/` | Framer project "SCAI · Liquid Glass" |
 
@@ -48,8 +48,12 @@ One light from the top left, for icons, cards and buttons alike.
 Blur is used for a few large surfaces only: each one over live view costs a GPU pass for every camera frame. The
 tab bar does not blur on the monitor for that reason.
 
-**Fallbacks.** Android 10–11 has no blur: bars and panels use denser fills. *Reduce transparency* and the *Glass
-transparency* slider lead to opaque surfaces step by step.
+**How clear.** The slider *Glass transparency* has the design in its middle (50 %). To the left it leads to opaque surfaces step by step, to
+the right to clearer ones with less blur: cards keep 40 % of their fill, bars 62 %, read-outs 54 % and panels 64 % coverage. That is as far as
+letters stay readable: at every step and over white, black, grey and strong colours their contrast is at least 4.5 : 1
+(`GlassTransparencyTest`). Sheets and dialogs are always opaque.
+
+**Fallbacks.** Android 10–11 has no blur: bars and panels use denser fills. *Reduce transparency* makes everything opaque.
 
 ## Components
 

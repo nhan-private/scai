@@ -61,6 +61,7 @@ import app.scai.ui.t
 import app.scai.ui.theme.ScaiColors
 import app.scai.ui.theme.ScaiType
 import app.scai.ui.theme.Tone
+import kotlin.math.roundToInt
 
 private enum class Pick { SAVE_TARGET, SIGNAL, PROFILE, LANGUAGE }
 
@@ -85,10 +86,12 @@ fun SettingsScreen(vm: AppViewModel, bars: PaddingValues, onLanguageChanged: () 
         ScreenTitle(t("Settings"), Modifier.rise(0))
 
         Column(Modifier.rise(1)) {
+            ProfileCard(vm)
             SectionHeader(t("Appearance"))
             GlassCard {
                 SettingBlock(null) { GlassSegmented(listOf(t("Automatic"), t("Dark"), t("Light")), s.ui.theme.ordinal, { i -> repo.updateUi { it.copy(theme = ThemeMode.entries[i]) } }) }
-                SliderRow(t("Glass transparency"), s.ui.glassIntensity, 0f..1f, "${(s.ui.glassIntensity * 100).toInt()}%", { v -> repo.updateUi { it.copy(glassIntensity = v) } }, enabled = !s.ui.reduceTransparency)
+                SliderRow(t("Glass transparency"), s.ui.glassIntensity, 0f..2f, "${(s.ui.glassIntensity * 50).roundToInt()}%", { v -> repo.updateUi { it.copy(glassIntensity = v) } }, enabled = !s.ui.reduceTransparency,
+                    note = t("50% is as designed. Further to the right you see more of what lies behind."))
                 Hairline()
                 ToggleRow(t("Reduce transparency"), s.ui.reduceTransparency, { v -> repo.updateUi { it.copy(reduceTransparency = v) } }, t("Solid backgrounds, easier to read"), Glyph.Layers, Tone.Violet)
                 Hairline()

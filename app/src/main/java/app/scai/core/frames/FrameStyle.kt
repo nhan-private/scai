@@ -36,7 +36,7 @@ enum class Spot(val label: String, val x: Float, val y: Float) {
 enum class Letters(val label: String) { AUTO("Automatic letter colour"), WHITE("White letters"), BLACK("Dark letters") }
 
 /** What can be changed in a frame. A frame names the ones that have an effect; the editor shows only those. */
-enum class Control { MARK, DEVICE, FIELDS, GROUND, SHADOW, CORNER, MARGIN, TEXT_SIZE, AVATAR, SPOT, LETTERS }
+enum class Control { MARK, DEVICE, FIELDS, GROUND, SHADOW, CORNER, MARGIN, TEXT_SIZE, AVATAR, SPOT, LETTERS, GLASS }
 
 /**
  * Everything a person can change in a frame, and nothing about one particular photo: a saved style (a "recipe") fits every photo.
@@ -64,6 +64,8 @@ data class FrameStyle(
     val avatar: String? = null,
     val spot: Spot? = null,
     val letters: Letters = Letters.AUTO,
+    /** How much the glass of a frame lets through: 0 = milky, .5 = as designed, 1 = clear. */
+    val glass: Float = .5f,
 ) {
     fun toJson(): JSONObject = JSONObject().apply {
         put("template", template); put("mark", mark.name); device?.let { put("device", it.name) }
@@ -72,7 +74,7 @@ data class FrameStyle(
         put("markSize", markSize.toDouble()); put("deviceSize", deviceSize.toDouble()); put("textSize", textSize.toDouble()); put("ratio", ratio.name)
         put("texts", JSONObject(texts.mapKeys { it.key.name }))
         ownMark?.let { put("ownMark", it) }; ownDevice?.let { put("ownDevice", it) }; avatar?.let { put("avatar", it) }
-        spot?.let { put("spot", it.name) }; put("letters", letters.name)
+        spot?.let { put("spot", it.name) }; put("letters", letters.name); put("glass", glass.toDouble())
     }
 
     companion object {
@@ -87,7 +89,7 @@ data class FrameStyle(
             return FrameStyle(template, pick(Mark.entries, "mark") ?: Mark.AUTO, pick(Device.entries, "device"), hidden, pick(Ground.entries, "ground"), o.optInt("color", 0xFFE9E2D6.toInt()),
                 part("shadow", .5f), if (o.has("corner")) part("corner", .3f) else null, part("margin", .5f), part("markSize", .5f), part("deviceSize", .5f), part("textSize", .5f),
                 pick(Ratio.entries, "ratio") ?: Ratio.ORIGINAL, texts, text("ownMark"), text("ownDevice"), text("avatar"),
-                pick(Spot.entries, "spot"), pick(Letters.entries, "letters") ?: Letters.AUTO)
+                pick(Spot.entries, "spot"), pick(Letters.entries, "letters") ?: Letters.AUTO, part("glass", .5f))
         }
     }
 }

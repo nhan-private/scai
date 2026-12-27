@@ -8,6 +8,8 @@ import android.graphics.LinearGradient
 import android.graphics.Paint
 import android.graphics.Shader
 import android.net.Uri
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasScrollToNodeAction
 import androidx.compose.ui.test.hasSetTextAction
@@ -21,6 +23,7 @@ import androidx.compose.ui.test.onLast
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToNode
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeUp
@@ -32,6 +35,7 @@ import app.scai.ScaiApplication
 import app.scai.core.frames.Field
 import app.scai.core.frames.GearDatabase
 import app.scai.core.frames.GearPicture
+import app.scai.core.frames.Letters
 import app.scai.core.frames.Maker
 import app.scai.core.frames.PhotoInfo
 import app.scai.core.frames.GearShelf
@@ -222,6 +226,19 @@ class FramesUiTest {
     @Test @Config(qualifiers = "w320dp-h568dp-xhdpi") fun smallPhone() { start("vi"); tap("Frames"); settle(1500); shot("gallery_small_vi"); frames.open(listOf(Uri.fromFile(File(MediaWriter.privateDir(app), "DSC01001.JPG"))), "white_settings"); compose.waitUntil(10_000) { frames.draft.value != null }; settle(1200); shot("editor_small_vi"); tap("Device"); settle(700); shot("editor_small_device_vi") }
     @Test @Config(fontScale = 2f) fun largeText() { openEditor("vi", 1, "glass_bar"); shot("editor_large_vi"); tap("Settings shown"); shot("editor_large_details_vi"); tap("Device"); settle(700); shot("editor_large_device_vi") }
     @Test fun lightAppearance() { start("vi"); app.graph.settings.updateUi { it.copy(theme = ThemeMode.LIGHT) }; settle(); tap("Frames"); settle(2500); shot("gallery_light_vi") }
+
+    /** The tab of the frames with a pane: how clear their glass is, and whether it is dark or light. */
+    @Test fun theGlassOfAFrame() {
+        openEditor("vi", 1, "glass_bar"); tap("Glass"); shot("glass_vi"); assertTrue(shown("Glass transparency"))
+        fun pull(to: Float) { compose.onNode(hasContentDescription(s("Glass transparency")) and SemanticsMatcher.keyIsDefined(SemanticsActions.SetProgress)).performSemanticsAction(SemanticsActions.SetProgress) { it(to) }; settle(700) }
+        pull(100f); assertEquals(1f, frames.draft.value!!.style.glass, .01f); shot("glass_clear_vi"); pull(0f); assertEquals(0f, frames.draft.value!!.style.glass, .01f); shot("glass_milky_vi")
+        tap("Light glass"); assertEquals(Letters.BLACK, frames.draft.value!!.style.letters); shot("glass_light_vi")
+        // Another frame with glass keeps both; one without has no such tab.
+        compose.runOnUiThread { frames.switchTo("glass_travel") }; settle(700); assertEquals(0f, frames.draft.value!!.style.glass, .01f); assertEquals(Letters.BLACK, frames.draft.value!!.style.letters); assertTrue(shown("Light glass"))
+        compose.runOnUiThread { frames.switchTo("shot_classic") }; settle(700); assertEquals(Letters.AUTO, frames.draft.value!!.style.letters); assertFalse(shown("Light glass"))
+        compose.runOnUiThread { frames.switchTo("glass_bar") }; settle(700); tap("Glass"); tap("As designed"); assertEquals(.5f, frames.draft.value!!.style.glass, .001f)
+        compose.runOnUiThread { frames.switchTo("shot_glass") }; settle(700); tap("Glass"); pull(80f); assertEquals(.8f, frames.draft.value!!.style.glass, .01f); shot("glass_label_vi"); tap("Position"); assertFalse("the colour is chosen with the glass", shown("White letters"))
+    }
 
     @Test fun typedDetailsAreUnderstood() {
         val i = PhotoInfo(model = "ILME-FX30")

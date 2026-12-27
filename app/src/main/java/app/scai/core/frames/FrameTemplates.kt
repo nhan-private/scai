@@ -55,6 +55,7 @@ object FrameTemplates {
     private val INFO = setOf(Control.MARK, Control.FIELDS, Control.TEXT_SIZE)
     private val LOOK = setOf(Control.GROUND, Control.CORNER, Control.MARGIN)
     private val ALL = INFO + LOOK + Control.SHADOW
+    private val PANE = INFO + setOf(Control.GLASS, Control.LETTERS)
 
     // Sizes of letters
     private const val HEAD = 28f
@@ -305,10 +306,10 @@ object FrameTemplates {
                 Col(listOf(top, word(listOfNotNull(iso?.let { "ISO $it" }, shutter, opening("F"), focal).joinToString("   "), 24f, Shade.alpha(c, .94f), faces.technical, .03f)), 21f, lean)
             }
         })
-        add(t("shot_glass", "Glass label", Category.SHOT_ON, Ground.BLUR_DARK, marked, badge = Badge.NEW, texts = shot) {
+        add(t("shot_glass", "Glass label", Category.SHOT_ON, Ground.BLUR_DARK, marked + Control.GLASS, badge = Badge.NEW, texts = shot) {
             stamp(44f, shaded = false) { _, _, area ->
                 val pane = pane(area); val c = pane.ink
-                val inner = Row(listOf(mark(20f, c), rule(46f, 1.6f, Shade.alpha(c, .4f)), Col(listOf(shotOn(14.5f, Shade.alpha(c, .86f), faces.medium, .18f), word(camera, 27f, c, faces.semi)), 15f, Align.START)), 25f)
+                val inner = Row(listOf(mark(20f, c), rule(46f, 1.6f, Shade.alpha(c, .4f)), Col(listOf(shotOn(14.5f, pane.quiet(.86f), faces.medium, .18f), word(camera, 27f, c, faces.semi)), 15f, Align.START)), 25f)
                 if (inner.w <= 0) Nothing else glass(inner, inner.w + 76f, 98f, 34f, on, pane)
             }
         })
@@ -368,31 +369,31 @@ object FrameTemplates {
         })
 
         // ---- liquid glass
-        add(t("glass_bar", "Liquid glass", Category.GLASS, Ground.BLUR_DARK, INFO, badge = Badge.HOT) {
+        add(t("glass_bar", "Liquid glass", Category.GLASS, Ground.BLUR_DARK, PANE, badge = Badge.HOT) {
             full {
-                val gw = pw - 84f; val gh = 120f; val pane = pane(RectF(.04f, .82f, .96f, .97f)); val c = pane.ink; val s = Shade.alpha(c, .8f)
+                val gw = pw - 84f; val gh = 120f; val pane = pane(RectF(.04f, .82f, .96f, .97f)); val c = pane.ink; val s = pane.quiet(.8f)
                 val left = Col(listOf(txt(camera, 27f, c, faces.semi), txt(dateTime, TINY, s, faces.regular)), 17f, Align.START)
                 val right = Row(listOf(mark(21f, c), rule(56f, 1.6f, Shade.alpha(c, .45f)), Col(listOf(settingsLine(22f, c, faces.semi), txt(coordinates ?: lens, TINY, s, faces.regular)), 17f, Align.START)), 24f)
                 if (left.w + right.w > 0) put(glass(Ends.of(gw - 84f, left, right, maxH = 80f), gw, gh, 38f, on, pane), on.centerX(), on.bottom - 42f, .5f, 1f)
             }
         })
-        add(t("glass_travel", "Travel glass", Category.GLASS, Ground.BLUR_DARK, INFO, texts = mapOf(Slot.PLACE to "Hà Nội", Slot.LINE to "Việt Nam")) {
+        add(t("glass_travel", "Travel glass", Category.GLASS, Ground.BLUR_DARK, PANE, texts = mapOf(Slot.PLACE to "Hà Nội", Slot.LINE to "Việt Nam")) {
             full {
-                val pane = pane(RectF(.04f, .66f, .45f, .97f)); val c = pane.ink; val s = Shade.alpha(c, .8f)
+                val pane = pane(RectF(.04f, .66f, .45f, .97f)); val c = pane.ink; val s = pane.quiet(.8f)
                 val inner = Col(listOf(txt(place ?: camera, 60f, c, faces.serif), txt(slot(Slot.LINE).uppercase(), 15f, s, faces.medium, .24f), Gap(1f, 6f), rule(46f, 1.6f, Shade.alpha(c, .6f), false), Gap(1f, 6f), txt(dateTime, TINY, c, faces.regular, .03f), txt(coordinates, TINY, s, faces.regular, .03f), Row(listOf(mark(14f, c), txt(camera.takeIf { place != null }, TINY, s, faces.regular)), 14f)), 17f, Align.START).fit(pw * .6f, ph * .62f)
                 if (inner.w > 0) put(glass(inner, max(330f, inner.w + 96f), inner.h + 92f, 40f, on, pane), 48f, on.bottom - 48f, 0f, 1f)
             }
         })
-        add(t("glass_minimal", "Minimal glass", Category.GLASS, Ground.BLUR_DARK, INFO, badge = Badge.NEW) {
+        add(t("glass_minimal", "Minimal glass", Category.GLASS, Ground.BLUR_DARK, PANE, badge = Badge.NEW) {
             full {
                 val pane = pane(RectF(.25f, .87f, .75f, .97f)); val c = pane.ink
                 val inner = Row(listOf(mark(17f, c), rule(22f, 1.6f, Shade.alpha(c, .45f)), settingsLine(19f, c, faces.medium)), 24f).fit(pw * .8f)
                 if (inner.w > 0) put(glass(inner, inner.w + 80f, 68f, 34f, on, pane), on.centerX(), on.bottom - 46f, .5f, 1f)
             }
         })
-        add(t("glass_three", "Three columns", Category.GLASS, Ground.BLUR_DARK, INFO) {
+        add(t("glass_three", "Three columns", Category.GLASS, Ground.BLUR_DARK, PANE) {
             full {
-                val gw = min(pw - 84f, 900f); val pane = pane(RectF(.15f, .78f, .85f, .97f)); val c = pane.ink; val s = Shade.alpha(c, .72f)
+                val gw = min(pw - 84f, 900f); val pane = pane(RectF(.15f, .78f, .85f, .97f)); val c = pane.ink; val s = pane.quiet(.72f)
                 fun cell(name: String, value: String?) = if (value == null) null else Col(listOf(txt(value, 34f, c, faces.light), txt(name, 13f, s, faces.medium, .16f)), 19f)
                 val cells = listOfNotNull(cell("APERTURE", opening()), cell("SHUTTER", shutter), cell("ISO", iso))
                 val top = Row(listOf(mark(15f, c), txt(camera, 19f, c, faces.medium)), 16f).fit(gw * .8f)
@@ -403,7 +404,7 @@ object FrameTemplates {
                 if (cells.isNotEmpty()) put(glass(inner, gw, 190f, 42f, on, pane), on.centerX(), on.bottom - 46f, .5f, 1f)
             }
         })
-        add(t("glass_palette", "Glass palette", Category.GLASS, Ground.BLUR_DARK, INFO - Control.FIELDS, badge = Badge.NEW) {
+        add(t("glass_palette", "Glass palette", Category.GLASS, Ground.BLUR_DARK, PANE - Control.FIELDS, badge = Badge.NEW) {
             full {
                 val tall = ph > pw * .95f; val gw = pw - 2 * if (tall) 70f else 60f; val across = if (tall) 3 else 6; val d = if (tall) 128f else 84f
                 val pane = pane(RectF(.06f, if (tall) .7f else .74f, .94f, .97f)); val c = pane.ink
@@ -580,14 +581,14 @@ object FrameTemplates {
                 put(Col(listOf(head(author ?: camera, 26f), Row(listOf(mark(13f, soft), settingsLine(TINY, soft, faces.regular)), 18f)), 22f).fit(pw), on.centerX(), on.bottom + 98f, .5f, 0f)
             }
         })
-        add(t("author_inside", "Name in the photo", Category.AUTHOR, uses = INFO + LOOK + Control.AVATAR, texts = me) {
+        add(t("author_inside", "Name in the photo", Category.AUTHOR, uses = INFO + LOOK + Control.AVATAR, badge = Badge.NEW, texts = me) {
             val m = margin(22f)
             around(m, m, m, m, corner = 14f) {
                 written(on.centerX(), on.top + 36f, .5f, 0f, .8f, .5f, 110f) { who(46f, 21f, it) }
                 written(on.centerX(), on.bottom - 34f, .5f, 1f, .8f, .5f) { c -> Col(listOf(mark(19f, c), settingsLine(18f, c, spacing = .02f)), 18f) }
             }
         })
-        add(t("author_immersive", "Blurred with name", Category.AUTHOR, Ground.BLUR_DARK, person, badge = Badge.NEW, texts = me) {
+        add(t("author_immersive", "Blurred with name", Category.AUTHOR, Ground.BLUR_DARK, person, texts = me) {
             val m = margin(84f)
             around(m, 176f, m, 128f, corner = 20f, shadow = .8f) {
                 put(Ends.of(pw, Row(listOf(avatar(72f), pair(txt(author ?: camera, 25f, ink, faces.semi), quiet(dateTime, TINY), 15f)), 22f), mark(20f)), on.centerX(), 98f, .5f, .5f)

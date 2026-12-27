@@ -27,6 +27,13 @@ Action Cam. Cameras with a dial do not get it. [Table](docs/SHOOTING_MODES.md).
 * Group *Shot on*: the camera's name on the picture itself, in nine styles and at nine places.
 * The same frames for videos. *Straight* keeps size, frame rate, bitrate, sound and camera data; *Smaller* lets one choose bitrate, resolution and
   frame rate from 1 fps on. 4:2:2 10 bit, All-Intra and ProRes can be read too. [Formats and quality](docs/VIDEO_FRAMES.md).
+* Frames with a glass pane have a tab *Glass*: from milky over the design to clear, dark or light. The letters stay readable.
+
+**Your name and portrait, once for all.** The card at the top of Settings; the frames of the group *With your name* and *Shot on → With your
+portrait* use both. They stay on the phone.
+
+**Clearer glass.** *Settings → Appearance → Glass transparency* now goes beyond the design: 50 % is the look so far, 100 % lets the picture
+behind bars and panels through as far as letters on them stay readable.
 
 **Owner.** Settings → About names Trần Đắc Nhân as author and owner.
 

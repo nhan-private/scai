@@ -63,6 +63,25 @@ Sony and ZEISS ones.
 | With your name | 5 | Name card, Name above, Simple name, Name in the photo, Blurred with name |
 | Graduation | 2 | Graduation, handwritten, Graduation year |
 
+### Glass
+
+Six frames have a pane of glass over the picture: the five of *Liquid glass* and *Shot on → Glass label*. Their tab *Glass* has one slider:
+
+- **50 %**, as designed: the picture behind is blurred, and the pane is tinted just enough for its letters. SCAI measures the picture there and
+  chooses dark or light glass; both can also be set.
+- **To the left** the pane gets milkier until it hides the picture.
+- **To the right** it gets clearer: first a finer blur, then the picture itself, slightly enlarged as behind real glass. The tint gets weaker,
+  and the letters get a soft edge of their own instead.
+
+The contrast of the letters is at least 3 : 1 at every step, on white, black, grey, sky, sun, stripes and on videos (`ShotOnTest`). A video is
+drawn by the graphics chip with the same steps; `MovieSheetTest` compares both ways.
+
+### The person's own name and portrait
+
+The card at the top of *Settings* takes a name and a portrait once. The frames of *With your name* and *Shot on → With your portrait* show them, in the
+gallery already; without a portrait the first letter of the last word stands in the circle. In the editor both can still be changed in the tab
+*Settings shown*. They are kept in SCAI's own folder on the phone and go nowhere else.
+
 ### “Shot on”
 
 Nine frames that leave the picture as it is and only write the camera into it, in the way DJI Mimo and the cameras of phones do. What the
