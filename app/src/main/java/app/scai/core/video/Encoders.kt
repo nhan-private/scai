@@ -49,7 +49,7 @@ internal object PhoneEncoders : Encoders {
         val ten = Build.VERSION.SDK_INT >= 33 && MediaCodecInfo.CodecCapabilities.COLOR_Format32bitABGR2101010 in can.colorFormats && DeepColour.possible
         val profiles = can.profileLevels.map { it.profile }
         fun feature(name: String) = runCatching { can.isFeatureSupported(name) }.getOrDefault(false)
-        val any = ten && Build.VERSION.SDK_INT >= 33 && feature(MediaCodecInfo.CodecCapabilities.FEATURE_HdrEditing)
+        val any = ten && feature(MediaCodecInfo.CodecCapabilities.FEATURE_HdrEditing)
         val hlg = any || ten && Build.VERSION.SDK_INT >= 35 && feature(MediaCodecInfo.CodecCapabilities.FEATURE_HlgEditing)
         val hevc = mime == MediaFormat.MIMETYPE_VIDEO_HEVC
         return Encoder(c.name, mime, c.isHardwareAccelerated, v.bitrateRange.upper, v.widthAlignment.coerceAtLeast(2), v.heightAlignment.coerceAtLeast(2),

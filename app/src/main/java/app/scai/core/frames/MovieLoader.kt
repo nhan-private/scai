@@ -5,10 +5,12 @@ import android.content.Context
 import android.graphics.Bitmap
 import android.media.AudioFormat
 import android.media.MediaCodecInfo.CodecProfileLevel
-import android.media.MediaExtractor
 import android.media.MediaFormat
 import android.media.MediaMetadataRetriever
 import android.net.Uri
+import androidx.annotation.OptIn
+import androidx.media3.common.util.UnstableApi
+import androidx.media3.inspector.MediaExtractorCompat
 import app.scai.core.camera.MediaKind
 import app.scai.core.error.UserFacingException
 import app.scai.core.log.ScaiLog
@@ -61,6 +63,7 @@ data class Movie(
 )
 
 /** Opens videos for framing: one still picture for the screen, and what the file says about itself. The file is only ever read. */
+@OptIn(UnstableApi::class)
 class MovieLoader(private val context: Context) {
     private val resolver: ContentResolver = context.contentResolver
 
@@ -89,7 +92,7 @@ class MovieLoader(private val context: Context) {
             tracks = (0 until x.trackCount).map(x::getTrackFormat); val at = tracks.indexOfFirst { it.mime().startsWith("video/") }; if (at < 0) throw UserFacingException(UNREADABLE)
             val f = tracks[at]; x.selectTrack(at)
             // The picture in the middle of the video, which is also the one that a gallery shows.
-            val millis = millis(v, f); x.seekTo(millis * 500, MediaExtractor.SEEK_TO_CLOSEST_SYNC); val moment = max(0L, x.sampleTime)
+            val millis = millis(v, f); x.seekTo(millis * 500, MediaExtractorCompat.SEEK_TO_CLOSEST_SYNC); val moment = max(0L, x.sampleTime)
             val kind = v?.coding?.kind ?: when (f.mime()) { MediaFormat.MIMETYPE_VIDEO_AVC -> SoftDecoder.Kind.AVC; MediaFormat.MIMETYPE_VIDEO_HEVC -> SoftDecoder.Kind.HEVC; else -> null }
             val own = v?.coding?.unusual == true
             val phone = if (own) null else runCatching { retriever(m.uri, name) { r -> r.still(moment, long) } }.onFailure { ScaiLog.w("Frames", "$name: ${it.javaClass.simpleName}: ${it.message}") }.getOrNull()

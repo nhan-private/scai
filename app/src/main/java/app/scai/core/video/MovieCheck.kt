@@ -2,7 +2,6 @@ package app.scai.core.video
 
 import android.graphics.Bitmap
 import android.media.MediaDataSource
-import android.media.MediaExtractor
 import android.media.MediaMetadataRetriever
 import androidx.annotation.OptIn
 import androidx.media3.common.util.UnstableApi
@@ -26,7 +25,7 @@ internal object MovieCheck {
     private fun own(f: WholeFile, timeUs: Long): Bitmap? {
         val x = MediaExtractorCompat(DefaultExtractorsFactory(), DataSource.Factory { MediaDataSourceAdapter(Bytes(f), false) })
         try {
-            x.setDataSource(android.net.Uri.EMPTY, 0); val i = (0 until x.trackCount).first { x.getTrackFormat(it).getString(android.media.MediaFormat.KEY_MIME)!!.startsWith("video/") }; x.selectTrack(i); x.seekTo(timeUs, MediaExtractor.SEEK_TO_CLOSEST_SYNC)
+            x.setDataSource(android.net.Uri.EMPTY, 0); val i = (0 until x.trackCount).first { x.getTrackFormat(it).getString(android.media.MediaFormat.KEY_MIME)!!.startsWith("video/") }; x.selectTrack(i); x.seekTo(timeUs, MediaExtractorCompat.SEEK_TO_CLOSEST_SYNC)
             val m = x.getTrackFormat(i); return MovieStill.read(x, m, MovieDecoders.kind(m.getString(android.media.MediaFormat.KEY_MIME)) ?: return null, null, SIDE)?.first
         } finally { x.release() }
     }

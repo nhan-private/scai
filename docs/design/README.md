@@ -1,4 +1,4 @@
-# SCAI design system (0.7.0-beta)
+# SCAI design system (0.8.0-beta)
 
 This replaces the look described in `docs/UI_DESIGN.md` (STEP 8). The functions, camera code and live-view
 pipeline are the same; colours, icons, glass, type, motion, page layout and wording are new.
@@ -16,7 +16,7 @@ from a real camera; the frame rate shown is that of the test computer.
 |---|---|---|
 | 112 icons | `tools/design/glyphs.mjs` | app (`ui/icons/Glyph.kt`), Framer component, launcher and notification icon, `icons.svg` |
 | Colours, glass, radii, motion, type | `tools/design/tokens.mjs` | app (`ui/theme/DesignTokens.kt`), Framer component, window colours |
-| Boards (tokens, icons, screens, motion) | `tools/design/framer/` | Framer project "SCAI · Liquid Glass" |
+| Boards (tokens, icons, dark and light screens, motion, photo frames) | `tools/design/framer/` | Framer project "SCAI · Liquid Glass" |
 
 `node tools/design/build.mjs` writes every generated file; `--check` reports files that are out of date.
 Generated files are not edited by hand, so the app and the design cannot drift apart.
@@ -69,6 +69,9 @@ letters stay readable: at every step and over white, black, grey and strong colo
   clock or the phone's navigation buttons.
 - Rows that scroll sideways fade at the end where more is hidden.
 - Held sideways, and in windows lower than 480 dp (split screen), the tab bar becomes a rail at the side.
+- Live View upright: photo, video and the last picture stand in one row under the picture, the larger button for what the camera's mode
+  records. Sideways, everything beside the picture shares one axis: full screen, mode, the smaller button, the larger button, the last picture.
+- Buttons keep their size. Where there is not enough height, the graphs get smaller, then make way (`ModeDialUiTest`).
 - Monitor: the picture comes first. Upright, the tools panel leaves at least half of the picture visible. In low
   windows a panel takes the place of the camera strip or the scopes, never of the tool and shutter buttons. In split
   screen the scopes shrink and lie over a corner of the picture instead of squeezing it.

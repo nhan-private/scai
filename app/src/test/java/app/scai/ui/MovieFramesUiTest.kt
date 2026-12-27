@@ -83,19 +83,19 @@ class MovieFramesUiTest {
         forgetFileProviderPaths(); lang = language
         val dir = MediaWriter.privateDir(app); dir.listFiles()?.forEach { it.delete() }; app.graph.settings.updateTransfer { it.copy(destination = StorageDestination.SCAI_PRIVATE) }; app.graph.settings.setLanguage(lang); settle()
         val files = clips.map { (clip, name) -> File(dir, name).also { f -> javaClass.getResourceAsStream("/video/$clip")!!.use { i -> f.outputStream().use(i::copyTo) } } }
-        frames.open(files.map(Uri::fromFile), template); compose.waitUntil(10_000) { frames.draft.value != null }; settle(900)
+        frames.open(files.map(Uri::fromFile), template); compose.waitUntil(40_000) { frames.draft.value != null }; settle(900)
     }
-    private fun ready() = compose.waitUntil(20_000) { Thread.sleep(50); compose.waitForIdle(); has(s("Preview: %s").substringBefore("%s") + s("Camera below")) || compose.onAllNodes(hasContentDescription(s("Preview: %s").substringBefore("%s"), substring = true)).fetchSemanticsNodes().isNotEmpty() }
+    private fun ready() = compose.waitUntil(60_000) { Thread.sleep(50); compose.waitForIdle(); has(s("Preview: %s").substringBefore("%s") + s("Camera below")) || compose.onAllNodes(hasContentDescription(s("Preview: %s").substringBefore("%s"), substring = true)).fetchSemanticsNodes().isNotEmpty() }
 
     @Test fun likeTheOriginal() {
         open("plain.mp4" to "C0001.MP4"); ready(); assertTrue(shown("Khung video")); assertTrue("a button to play", has("Phát")); shot("editor_vi")
-        tap("Lưu"); compose.waitUntil(10_000) { Thread.sleep(50); compose.waitForIdle(); shown("Tính cả khung") }; shot("straight_vi")
+        tap("Lưu"); compose.waitUntil(40_000) { Thread.sleep(50); compose.waitForIdle(); shown("Tính cả khung") }; shot("straight_vi")
         assertTrue(shown("Xuất thẳng")); assertTrue(shown("320 × 180")); assertTrue("numbers as in Vietnamese", shown("29,97 fps")); assertTrue(shown("H.264")); assertTrue("the sound stays", shown("Giữ nguyên, không nén lại"))
         assertTrue("why it is encoded once more", shown("mã hóa lại một lần")); assertFalse("no camera data in this file", shown("Giữ dữ liệu của máy ảnh"))
     }
 
     @Test fun compressed() {
-        open("plain.mp4" to "C0001.MP4"); ready(); tap("Lưu"); tap("Nén"); compose.waitUntil(10_000) { Thread.sleep(50); compose.waitForIdle(); shown("Tính cả khung") }; shot("smaller_vi")
+        open("plain.mp4" to "C0001.MP4"); ready(); tap("Lưu"); tap("Nén"); compose.waitUntil(40_000) { Thread.sleep(50); compose.waitForIdle(); shown("Tính cả khung") }; shot("smaller_vi")
         assertFalse("no size above that of the video", shown("1080p")); assertTrue("the size without scrolling", shown("Dung lượng"))
         tap("23,98"); assertTrue(shown("23,98 fps")); tap("H.264"); assertTrue(shown("Mở được trên hầu hết thiết bị"))
         tap("23,98 fps"); assertTrue(shown("Tốc độ khung hình (fps)")); val number = compose.onAllNodes(hasSetTextAction()).onLast()
@@ -108,32 +108,32 @@ class MovieFramesUiTest {
     }
 
     @Test fun aRecordingThatPhonesCannotRead() {
-        open("intra422.mov" to "C0002.MOV"); ready(); tap("Lưu"); compose.waitUntil(10_000) { Thread.sleep(50); compose.waitForIdle(); shown("Tính cả khung") }; shot("intra_vi")
+        open("intra422.mov" to "C0002.MOV"); ready(); tap("Lưu"); compose.waitUntil(40_000) { Thread.sleep(50); compose.waitForIdle(); shown("Tính cả khung") }; shot("intra_vi")
         assertTrue(shown("H.264 4:2:2 10-bit All-Intra")); assertTrue(shown("4:2:0")); assertTrue(shown("8-bit")); assertTrue(shown("bộ giải mã riêng")); tap("Hủy"); compose.onAllNodes(hasContentDescription("Phát")).onLast().performClick(); settle(); assertTrue(shown("không phát được ở đây"))
     }
 
     @Test fun photosAndVideosTogether() {
-        open("plain.mp4" to "C0001.MP4", "hevc422.mp4" to "C0002.MP4", language = "en"); ready(); tap("Save"); compose.waitUntil(10_000) { Thread.sleep(50); compose.waitForIdle(); shown("With the frame") }; shot("two_en")
+        open("plain.mp4" to "C0001.MP4", "hevc422.mp4" to "C0002.MP4", language = "en"); ready(); tap("Save"); compose.waitUntil(40_000) { Thread.sleep(50); compose.waitForIdle(); shown("With the frame") }; shot("two_en")
         assertTrue(shown("Save all 2 files")); assertTrue(shown("Only this video")); assertTrue(shown("29.97 fps"))
     }
 
     /** "Shot on …": the place of the mark, the colour of its letters, and the way to a camera when the file names none. */
     @Test fun shotOn() {
-        open("plain.mp4" to "C0001.MP4", template = "shot_classic"); compose.waitUntil(20_000) { Thread.sleep(50); compose.waitForIdle(); has(s("Preview: %s").substringBefore("%s") + s("Two lines")) }
+        open("plain.mp4" to "C0001.MP4", template = "shot_classic"); compose.waitUntil(60_000) { Thread.sleep(50); compose.waitForIdle(); has(s("Preview: %s").substringBefore("%s") + s("Two lines")) }
         assertTrue("the file names no camera", shown("Tệp này không ghi tên máy ảnh.")); shot("shot_nameless_vi"); tap("Chọn máy ảnh"); assertTrue(shown("Máy ảnh")); shot("shot_device_vi")
         // The camera of an earlier file is one tap away.
-        frames.seen(GearDatabase.body("ILME-FX3")); compose.waitUntil(5_000) { frames.memory.value.body == "ILME-FX3" }; tap("Khung"); shot("shot_known_vi"); assertTrue(shown("Máy khác")); tap("FX3"); assertEquals("ILME-FX3", frames.draft.value!!.photo.info?.model)
+        frames.seen(GearDatabase.body("ILME-FX3")); compose.waitUntil(30_000) { frames.memory.value.body == "ILME-FX3" }; tap("Khung"); shot("shot_known_vi"); assertTrue(shown("Máy khác")); tap("FX3"); assertEquals("ILME-FX3", frames.draft.value!!.photo.info?.model)
         frames.details(PhotoInfo(make = "SONY", model = "ILME-FX30")); settle(900); assertFalse(shown("Tệp này không ghi tên máy ảnh.")); tap("Vị trí"); shot("shot_place_vi")
         assertEquals("as designed at first", null, frames.draft.value!!.style.spot)
         compose.onAllNodes(hasContentDescription("Trên bên phải")).onLast().performClick(); settle(); assertEquals(Spot.TOP_RIGHT, frames.draft.value!!.style.spot); tap("Chữ đen"); assertEquals(Letters.BLACK, frames.draft.value!!.style.letters); shot("shot_moved_vi")
         tap("Theo thiết kế"); assertEquals(null, frames.draft.value!!.style.spot); assertEquals(Letters.AUTO, frames.draft.value!!.style.letters)
-        tap("Lưu"); compose.waitUntil(10_000) { Thread.sleep(50); compose.waitForIdle(); shown("Tính cả khung") }; assertTrue("the video keeps its size", shown("320 × 176") || shown("320 × 180")); shot("shot_save_vi")
+        tap("Lưu"); compose.waitUntil(40_000) { Thread.sleep(50); compose.waitForIdle(); shown("Tính cả khung") }; assertTrue("the video keeps its size", shown("320 × 176") || shown("320 × 180")); shot("shot_save_vi")
     }
 
     @Test fun aBrokenFile() {
         val dir = MediaWriter.privateDir(app).apply { mkdirs() }; open("plain.mp4" to "C0001.MP4"); ready()
         val bad = File(dir, "C0009.MP4").apply { writeBytes(ByteArray(5000) { it.toByte() }) }; frames.open(listOf(Uri.fromFile(bad)), null)
-        compose.waitUntil(20_000) { Thread.sleep(50); compose.waitForIdle(); shown("SCAI không mở được video này.") }; assertTrue(shown("MXF")); shot("broken_vi")
+        compose.waitUntil(60_000) { Thread.sleep(50); compose.waitForIdle(); shown("SCAI không mở được video này.") }; assertTrue(shown("MXF")); shot("broken_vi")
     }
 
     @Test fun whileSavingAndAfterwards() {

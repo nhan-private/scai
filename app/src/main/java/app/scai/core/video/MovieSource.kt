@@ -31,7 +31,7 @@ internal class MovieSource private constructor(private val context: Context, val
 
     private val data: DataSource.Factory = file?.let { f -> DataSource.Factory { MediaDataSourceAdapter(f, false) } } ?: DefaultDataSource.Factory(context)
     /** For Media3's player and exporter. */
-    fun media(): MediaSource.Factory = DefaultMediaSourceFactory(data, DefaultExtractorsFactory()).setEnableClippingInMediaPeriod(true)
+    fun media(): MediaSource.Factory = DefaultMediaSourceFactory(data, DefaultExtractorsFactory())
     fun item(): MediaItem = MediaItem.fromUri(uri)
     /** Reads the coded pictures one by one. */
     fun extractor(): MediaExtractorCompat = MediaExtractorCompat(DefaultExtractorsFactory(), data).also { it.setDataSource(uri, 0) }

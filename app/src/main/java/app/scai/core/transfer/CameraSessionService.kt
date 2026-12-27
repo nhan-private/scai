@@ -8,7 +8,6 @@ import android.app.Service
 import android.content.Context
 import android.content.Intent
 import android.content.pm.ServiceInfo
-import android.os.Build
 import android.os.IBinder
 import android.os.PowerManager
 import androidx.core.app.NotificationCompat
@@ -50,7 +49,7 @@ class CameraSessionService : Service() {
         super.onCreate()
         val nm = getSystemService(NotificationManager::class.java)
         nm.createNotificationChannel(NotificationChannel(CHANNEL, getString(R.string.notif_channel), NotificationManager.IMPORTANCE_LOW))
-        val type = if (Build.VERSION.SDK_INT >= 29) ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE else 0
+        val type = ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE
         // Android refuses when SCAI has left the screen in the meantime; the session then works without the service while SCAI is open.
         runCatching { ServiceCompat.startForeground(this, ID, build(getString(R.string.notif_connecting), null, -1f), type) }.onFailure {
             ScaiLog.w("SCAI", "Foreground service refused: ${it.message}")
