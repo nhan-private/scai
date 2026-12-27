@@ -151,6 +151,7 @@ export const GLYPHS = {
   check: ['Xong', ['m4.75 12.6 4.6 4.65L19.25 7']],
   'check-circle': ['Đã xong', [circle(12, 12, 8.75), 'm8.1 12.3 2.7 2.7 5.2-5.5']],
   ring: ['Chưa chọn', [circle(12, 12, 8)]],
+  none: ['Không dùng', [circle(12, 12, 8.25), 'M6.25 17.75L17.75 6.25']],
   close: ['Đóng', ['m6.4 6.4 11.2 11.2M17.6 6.4 6.4 17.6']],
   plus: ['Thêm', ['M12 5v14M5 12h14']],
   minus: ['Bớt', ['M5 12h14']],

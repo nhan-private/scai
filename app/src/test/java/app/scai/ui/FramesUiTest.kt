@@ -1,5 +1,7 @@
 package app.scai.ui
 
+import org.junit.Assert.assertFalse
+import app.scai.core.frames.Slot
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
@@ -26,23 +28,28 @@ import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipeUp
 import androidx.exifinterface.media.ExifInterface
 import app.scai.MainActivity
 import app.scai.RealImageDecoder
 import app.scai.RealRegionDecoder
 import app.scai.ScaiApplication
 import app.scai.core.frames.Field
+import app.scai.core.frames.GearDatabase
+import app.scai.core.frames.GearPicture
 import app.scai.core.frames.PhotoInfo
+import app.scai.core.frames.SonyShelf
 import app.scai.core.transfer.MediaWriter
 import app.scai.forgetFileProviderPaths
 import app.scai.settings.StorageDestination
 import app.scai.settings.ThemeMode
 import app.scai.ui.screens.DetailText
 import com.github.takahirom.roborazzi.captureRoboImage
+import org.junit.After
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
+import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -60,6 +67,9 @@ class FramesUiTest {
     private val app get() = compose.activity.application as ScaiApplication
     private val frames get() = app.graph.frames
     private lateinit var lang: String
+
+    @Before fun shelf() = SonyShelf.open()
+    @After fun unplug() = SonyShelf.close()
 
     private fun s(text: String) = tr(lang, text)
     private fun settle(ms: Long = 400) { Thread.sleep(ms); compose.waitForIdle(); compose.mainClock.advanceTimeBy(700); compose.waitForIdle() }
@@ -95,6 +105,8 @@ class FramesUiTest {
         start("vi"); tap("Frames")
         settle(2500); shot("gallery_vi")
         compose.onAllNodes(hasScrollToNodeAction()).onLast().performScrollToNode(hasText(s("Old ticket"))); settle(900); shot("gallery_down_vi")
+        // The tab bar floats over the end of the wall: move the card out from under it.
+        compose.onAllNodes(hasScrollToNodeAction()).onLast().performTouchInput { swipeUp(centerY, centerY - 500, 400) }; settle(600)
         button(s("Favourite: %s").format(s("Old ticket"))); shot("gallery_marked_vi"); compose.waitUntil(5_000) { "ticket_classic" in frames.memory.value.favorites }
         compose.onAllNodes(hasScrollToNodeAction()).onLast().performScrollToNode(hasText(s("Favourites"))); settle()
         tap("Favourites"); settle(600); shot("gallery_liked_vi")
@@ -108,7 +120,7 @@ class FramesUiTest {
         compose.onAllNodes(hasContentDescription("DSC01001.JPG")).onFirst().performTouchInput { longClick() }; settle()
         button(s("Photo frame")); compose.waitUntil(10_000) { frames.draft.value != null }; settle(1500); shot("editor_vi")
         tap("Logo"); settle(800); shot("editor_logo_vi")
-        tap("Shooting details"); shot("editor_details_vi")
+        tap("Settings shown"); shot("editor_details_vi")
         compose.onAllNodes(hasText("Lưu") and hasAnyAncestor(isDialog())).onFirst().performClick()
         compose.waitUntil(20_000) { Thread.sleep(50); shown("Photo saved") }; shot("editor_saved_vi")
         val f = File(MediaWriter.privateDir(app), "DSC01001_SCAI.jpg"); assertTrue(f.length() > 10_000); assertTrue(original.contentEquals(File(MediaWriter.privateDir(app), "DSC01001.JPG").readBytes()))
@@ -116,10 +128,11 @@ class FramesUiTest {
     }
 
     @Test fun everyTabShowsWhatTheFrameHas() {
-        openEditor("en", 2, "device_below"); shot("editor_en")
-        tap("Logo"); settle(900); shot("editor_logo_en"); assertTrue("asks before anything is loaded", shown("Load pictures")); assertNull(app.graph.settings.current.gearPictures)
-        tap("Keep the drawings"); assertEquals(false, app.graph.settings.current.gearPictures); assertFalse(shown("Load pictures"))
-        tap("Lens"); settle(700); shot("editor_lens_en"); tap("Size"); shot("editor_size_en"); tap("Mine"); shot("editor_mine_en")
+        openEditor("en", 2, "device_below")
+        compose.waitUntil(20_000) { Thread.sleep(50); frames.pictures.state(GearDatabase.body("ILME-FX30")!!) is GearPicture.Ready }; settle(900); shot("editor_en")
+        tap("Logo"); settle(1500); shot("editor_logo_en"); assertTrue("the camera of the photo", shown("FX30")); button("FX3"); assertEquals("ILME-FX3", frames.draft.value!!.photo.info!!.model)
+        settle(900); shot("editor_other_body_en"); button("No picture"); assertEquals("NONE", frames.draft.value!!.style.device!!.name); settle(500); shot("editor_no_body_en")
+        tap("Lens"); settle(1500); shot("editor_lens_en"); assertEquals("LENS", frames.draft.value!!.style.device!!.name); tap("Size"); shot("editor_size_en"); tap("Mine"); shot("editor_mine_en")
         tap("Background"); settle(600); shot("editor_background_en"); tap("Margins"); shot("editor_margins_en"); tap("4:5"); assertEquals("PORTRAIT", frames.draft.value!!.style.ratio.name); settle(700); shot("editor_ratio_en")
         tap("Drop shadow"); shot("editor_shadow_en")
         tap("Styles"); tap("Save this style"); compose.onAllNodes(hasSetTextAction()).onLast().performTextReplacement("Travel"); settle(200)
@@ -129,8 +142,20 @@ class FramesUiTest {
         tap("Cancel"); button("Back"); assertNull(frames.draft.value)
     }
 
+    @Test fun withoutInternetTheFrameIsWholeAndSaysWhy() {
+        SonyShelf.offline(); openEditor("vi", 1, "device_below"); tap("Logo"); settle(900); shot("editor_offline_vi")
+        assertTrue(shown("No connection to Sony's site. Check the phone's internet connection, then try again."))
+        SonyShelf.open(); tap("Try again"); compose.waitUntil(20_000) { Thread.sleep(50); compose.waitForIdle(); !shown("Try again") }; settle(900); shot("editor_online_vi")
+    }
+
+    @Test fun picturesCanBeTurnedOffAndOn() {
+        app.graph.settings.setGearPictures(false); openEditor("vi", 1, "gear_lens"); tap("Logo"); settle(); assertTrue(shown("Loading Sony's pictures is turned off.")); shot("editor_off_vi")
+        assertEquals(GearPicture.Unknown, frames.pictures.state(GearDatabase.body("ILME-FX30")!!))
+        tap("Turn on"); assertTrue(app.graph.settings.current.gearPictures); compose.waitUntil(20_000) { Thread.sleep(50); frames.pictures.state(GearDatabase.lens("SEL55F18Z")!!) is GearPicture.Ready }
+    }
+
     @Test fun detailsCanBeCorrected() {
-        openEditor("en", 1, "bar_two_lines"); tap("Shooting details")
+        openEditor("en", 1, "bar_two_lines"); tap("Settings shown")
         tap("Aperture"); val field = compose.onAllNodes(hasSetTextAction()).onLast(); field.performTextReplacement("abc"); settle(200); assertTrue(shown("SCAI cannot read this.")); shot("details_error_en")
         field.performTextReplacement("1,8"); settle(200); tap("Apply"); assertEquals(1.8, frames.draft.value!!.photo.info!!.aperture!!, .001)
         tap("Lens"); compose.onAllNodes(hasSetTextAction()).onLast().performTextReplacement("24-70 gm"); settle(500); shot("details_lens_en")
@@ -138,9 +163,31 @@ class FramesUiTest {
         tap("Details from the file"); assertNull(frames.draft.value!!.photo.info)
     }
 
+    @Test fun wordsOfAFrameCanBeChanged() {
+        openEditor("vi", 1, "graduation_script"); shot("editor_words_before_vi")
+        val before = frames.renderer.preview(kotlinx.coroutines.runBlocking { frames.photo(frames.draft.value!!.photo) }, frames.draft.value!!.style, 700, 700)
+        tap("Settings shown"); assertTrue("the words stand in the list", shown("Tốt nghiệp")); shot("editor_words_list_vi")
+        compose.onAllNodes(hasText("Tốt nghiệp", substring = true)).onLast().also { runCatching { it.performScrollTo() } }.performClick(); settle()
+        compose.onAllNodes(hasSetTextAction()).onLast().performTextReplacement("Kỷ yếu 12A1"); settle(200); tap("Apply"); settle(900)
+        assertEquals("Kỷ yếu 12A1", frames.draft.value!!.style.texts[Slot.TITLE]); shot("editor_words_after_vi")
+        val after = frames.renderer.preview(kotlinx.coroutines.runBlocking { frames.photo(frames.draft.value!!.photo) }, frames.draft.value!!.style, 700, 700)
+        assertFalse("the picture shows the new words", before.sameAs(after))
+        // Empty words leave the picture.
+        compose.onAllNodes(hasText("Kỷ yếu 12A1", substring = true)).onLast().also { runCatching { it.performScrollTo() } }.performClick(); settle()
+        compose.onAllNodes(hasSetTextAction()).onLast().performTextReplacement(""); settle(200); tap("Apply"); settle(900); shot("editor_words_none_vi")
+        assertEquals("", frames.draft.value!!.style.texts[Slot.TITLE])
+    }
+
+    @Test fun theRowsAreGroupedAndOpenAtThisCamera() {
+        openEditor("vi", 1, "gear_cinema"); tap("Logo"); settle(1500)
+        assertTrue("the neighbours of the FX30", has("FX3") && has("FX30") && has("FX5")); shot("editor_groups_vi")
+        tap("CineAlta"); settle(1500); assertTrue("the CineAlta cameras", has("VENICE 2") && has("VENICE") && has("BURANO")); shot("editor_cinealta_vi")
+        button("VENICE 2"); settle(1200); assertEquals("MPC-3628", frames.draft.value!!.photo.info!!.model); shot("editor_venice2_vi")
+    }
+
     @Test @Config(qualifiers = "w851dp-h393dp-land-xhdpi") fun heldSideways() { openEditor("vi", 2, "blur_details"); shot("editor_land_vi"); tap("Logo"); shot("editor_land_logo_vi") }
     @Test @Config(qualifiers = "w320dp-h568dp-xhdpi") fun smallPhone() { start("vi"); tap("Frames"); settle(1500); shot("gallery_small_vi"); frames.open(listOf(Uri.fromFile(File(MediaWriter.privateDir(app), "DSC01001.JPG"))), "white_settings"); compose.waitUntil(10_000) { frames.draft.value != null }; settle(1200); shot("editor_small_vi") }
-    @Test @Config(fontScale = 2f) fun largeText() { openEditor("vi", 1, "glass_bar"); shot("editor_large_vi"); tap("Shooting details"); shot("editor_large_details_vi") }
+    @Test @Config(fontScale = 2f) fun largeText() { openEditor("vi", 1, "glass_bar"); shot("editor_large_vi"); tap("Settings shown"); shot("editor_large_details_vi") }
     @Test fun lightAppearance() { start("vi"); app.graph.settings.updateUi { it.copy(theme = ThemeMode.LIGHT) }; settle(); tap("Frames"); settle(2500); shot("gallery_light_vi") }
 
     @Test fun typedDetailsAreUnderstood() {

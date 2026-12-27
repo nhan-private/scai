@@ -51,6 +51,52 @@ internal object Blur {
 internal object Raster {
     fun bitmap(px: IntArray, w: Int, h: Int): Bitmap = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888).also { it.setPixels(px, 0, w, 0, 0, w, h) }
 
+    /**
+     * [src] with [w] x [h] pixels. Getting smaller, every pixel of the picture takes part; getting larger, edges stay crisp instead of
+     * turning into a blur (Lanczos, three lobes). Works on premultiplied colours, so that the rim of a cut-out product stays clean.
+     */
+    fun sized(src: Bitmap, w: Int, h: Int): Bitmap {
+        if (src.width == w && src.height == h) return src
+        val px = IntArray(src.width * src.height).also { src.getPixels(it, 0, src.width, 0, 0, src.width, src.height) }
+        return bitmap(sized(px, src.width, src.height, w, h), w, h)
+    }
+
+    internal fun sized(px: IntArray, sw: Int, sh: Int, w: Int, h: Int): IntArray {
+        // First the lines, then the columns; four channels beside each other.
+        val across = weights(sw, w); val down = weights(sh, h)
+        val mid = FloatArray(w * sh * 4); val line = FloatArray(sw * 4)
+        for (y in 0 until sh) {
+            for (x in 0 until sw) { val c = px[y * sw + x]; val a = c ushr 24; val f = a / 255f; val o = x * 4; line[o] = a.toFloat(); line[o + 1] = (c shr 16 and 255) * f; line[o + 2] = (c shr 8 and 255) * f; line[o + 3] = (c and 255) * f }
+            for (x in 0 until w) {
+                val k = across[x]; var a = 0f; var r = 0f; var g = 0f; var b = 0f
+                for (i in k.f.indices) { val o = (k.from + i) * 4; val f = k.f[i]; a += line[o] * f; r += line[o + 1] * f; g += line[o + 2] * f; b += line[o + 3] * f }
+                val o = (y * w + x) * 4; mid[o] = a; mid[o + 1] = r; mid[o + 2] = g; mid[o + 3] = b
+            }
+        }
+        val out = IntArray(w * h); val sum = FloatArray(w * 4)
+        for (y in 0 until h) {
+            sum.fill(0f); val k = down[y]
+            for (i in k.f.indices) { val f = k.f[i]; val o = (k.from + i) * w * 4; for (j in sum.indices) sum[j] += mid[o + j] * f }
+            for (x in 0 until w) {
+                val a = sum[x * 4].coerceIn(0f, 255f); if (a < .5f) continue
+                fun v(i: Int) = (sum[x * 4 + i] * 255f / a).roundToInt().coerceIn(0, 255)
+                out[y * w + x] = (a.roundToInt() shl 24) or (v(1) shl 16) or (v(2) shl 8) or v(3)
+            }
+        }
+        return out
+    }
+
+    private class Weights(val from: Int, val f: FloatArray)
+    private fun weights(from: Int, to: Int): Array<Weights> {
+        val step = from.toFloat() / to; val wide = max(1f, step); val reach = 3f * wide
+        return Array(to) { i ->
+            val centre = (i + .5f) * step; val a = max(0, kotlin.math.floor(centre - reach).toInt()); val b = min(from, kotlin.math.ceil(centre + reach).toInt())
+            val f = FloatArray(max(1, b - a)) { j -> lanczos((a + j + .5f - centre) / wide) }; val sum = f.sum(); for (j in f.indices) f[j] /= sum
+            Weights(min(a, from - 1), f)
+        }
+    }
+    private fun lanczos(x: Float): Float { if (abs(x) < 1e-5f) return 1f; if (abs(x) >= 3f) return 0f; val p = (Math.PI * x).toFloat(); return 3f * kotlin.math.sin(p) * kotlin.math.sin(p / 3f) / (p * p) }
+
     /** Halves the picture until the last step: a single large step would skip pixels and flicker with fine patterns. */
     fun scaled(src: Bitmap, w: Int, h: Int): Bitmap {
         var b = src
@@ -73,6 +119,21 @@ internal object Shade {
     }
     fun alpha(c: Int, a: Float): Int = (c and 0xFFFFFF) or ((a * 255).roundToInt().coerceIn(0, 255) shl 24)
     fun hex(c: Int): String = "#%06X".format(java.util.Locale.US, c and 0xFFFFFF)
+
+    /** A colour of a given lightness (0..1), strength and hue (OKLCh); the strength gives way where the screen has no such colour. */
+    fun tone(lightness: Float, chroma: Float, hue: Float): Int {
+        var c = chroma
+        while (true) {
+            val a = c * kotlin.math.cos(hue); val b = c * kotlin.math.sin(hue)
+            val x = (lightness + .3963378f * a + .2158038f * b).pow(3); val y = (lightness - .1055613f * a - .0638542f * b).pow(3); val z = (lightness - .0894842f * a - 1.2914855f * b).pow(3)
+            val v = floatArrayOf(4.0767417f * x - 3.3077116f * y + .2309699f * z, -1.2684380f * x + 2.6097574f * y - .3413194f * z, -.0041961f * x - .7034186f * y + 1.7076147f * z)
+            if (c <= .004f || v.all { it in -.001f..1.001f }) {
+                fun g(l: Float) = l.coerceIn(0f, 1f).let { if (it <= .0031308f) it * 12.92f else 1.055f * it.pow(1 / 2.4f) - .055f } * 255
+                return Color.rgb(g(v[0]).roundToInt(), g(v[1]).roundToInt(), g(v[2]).roundToInt())
+            }
+            c -= .004f
+        }
+    }
 
     /** The colour in OKLab, where equal steps look equally large. */
     fun lab(c: Int): FloatArray {
@@ -133,15 +194,27 @@ internal object Palette {
  * so that a white lens barrel or a silver camera stays whole; the rim keeps its soft edge.
  */
 object CutOut {
-    class Part(val pixels: IntArray, val width: Int, val height: Int, val area: Int)
+    /** [x], [y]: where the part lies in the whole picture. */
+    class Part(val pixels: IntArray, val width: Int, val height: Int, val area: Int, val x: Int, val y: Int) { fun bitmap(): Bitmap = Bitmap.createBitmap(pixels, width, height, Bitmap.Config.ARGB_8888) }
 
-    fun of(b: Bitmap): List<Bitmap> {
-        val px = IntArray(b.width * b.height); b.getPixels(px, 0, b.width, 0, 0, b.width, b.height)
-        return parts(px, b.width, b.height).map { Bitmap.createBitmap(it.pixels, it.width, it.height, Bitmap.Config.ARGB_8888) }
+    fun of(b: Bitmap, floor: Int = b.height, open: Boolean = false, rings: Boolean = false): List<Part> { val px = IntArray(b.width * b.height); b.getPixels(px, 0, b.width, 0, 0, b.width, b.height); return parts(px, b.width, b.height, floor, open, rings) }
+
+    /** A picture that is transparent around the product already: only the empty edge goes. */
+    fun trimmed(b: Bitmap): Part? {
+        val w = b.width; val h = b.height; val px = IntArray(w * h); b.getPixels(px, 0, w, 0, 0, w, h)
+        var x0 = w; var y0 = h; var x1 = -1; var y1 = -1
+        for (y in 0 until h) for (x in 0 until w) if (px[y * w + x] ushr 24 > 8) { x0 = min(x0, x); x1 = max(x1, x); y0 = min(y0, y); y1 = max(y1, y) }
+        if (x1 < x0) return null
+        val pw = x1 - x0 + 1; val ph = y1 - y0 + 1
+        return Part(IntArray(pw * ph) { i -> px[(y0 + i / pw) * w + x0 + i % pw] }, pw, ph, pw * ph, x0, y0)
     }
 
-    /** The separate products of the picture, largest first: Sony shows some cameras in two colours at once. Captions are left out. */
-    fun parts(px: IntArray, w: Int, h: Int): List<Part> {
+    /**
+     * The separate products of the picture, largest first: Sony shows some cameras in two colours at once. Captions are left out.
+     * From the row [floor] down lies the shadow that the product throws on the ground; it becomes a shadow on any ground. [open]: the ground
+     * also shows through the openings of the product, such as the one below a handle. [rings]: and through the rings of a camera's strap.
+     */
+    fun parts(px: IntArray, w: Int, h: Int, floor: Int = h, open: Boolean = false, rings: Boolean = false): List<Part> {
         val outside = BooleanArray(px.size)
         val queue = IntArray(px.size); var head = 0; var tail = 0
         fun white(c: Int): Boolean { val r = c shr 16 and 255; val g = c shr 8 and 255; val b = c and 255; val lo = min(r, min(g, b)); return lo >= WHITE && max(r, max(g, b)) - lo <= 9 }
@@ -151,6 +224,19 @@ object CutOut {
         while (head < tail) {
             val i = queue[head++]; val x = i % w; val y = i / w
             if (x > 0) visit(i - 1); if (x < w - 1) visit(i + 1); if (y > 0) visit(i - w); if (y < h - 1) visit(i + w)
+        }
+        for (i in floor.coerceAtMost(h) * w until px.size) if (light(px[i]) >= 250) outside[i] = true
+        val seen = BooleanArray(px.size)
+        /** Pure white around [start] that the product encloses: its pixels are the first [tail] of the queue. */
+        fun enclosed(start: Int) {
+            head = 0; tail = 0; queue[tail++] = start; seen[start] = true
+            fun go(j: Int) { if (!outside[j] && !seen[j] && white(px[j])) { seen[j] = true; queue[tail++] = j } }
+            while (head < tail) { val i = queue[head++]; val x = i % w; if (x > 0) go(i - 1); if (x < w - 1) go(i + 1); if (i >= w) go(i - w); if (i < px.size - w) go(i + w) }
+        }
+        if (open) for (start in px.indices) if (!outside[start] && !seen[start] && white(px[start])) {
+            enclosed(start)
+            // Smaller ones are lights on metal and white letters.
+            if (tail >= OPENING) for (i in 0 until tail) outside[queue[i]] = true
         }
         // Close to a dark product the picture's compression leaves grey specks in the white: they belong to the ground as well. Beside a
         // white lens there is nothing dark, and its pale edge stays.
@@ -195,12 +281,21 @@ object CutOut {
         return whole.filter { boxes[it].area >= largest * .3f }.sortedByDescending { boxes[it].area }.map { index ->
             val b = boxes[index]
             val pw = b.x1 - b.x0 + 1; val ph = b.y1 - b.y0 + 1
+            // The rings of the strap hang at both sides in the upper half: small white fields, about as wide as high.
+            if (rings) for (y in b.y0..b.y0 + ph * 3 / 5) for (x in b.x0..b.x1) {
+                val start = y * w + x; if (x in b.x0 + pw * 3 / 40..b.x1 - pw * 3 / 40 || outside[start] || seen[start] || !white(px[start])) continue
+                enclosed(start)
+                var x0 = w; var x1 = 0; var y0 = h; var y1 = 0
+                for (i in 0 until tail) { val q = queue[i]; x0 = min(x0, q % w); x1 = max(x1, q % w); y0 = min(y0, q / w); y1 = max(y1, q / w) }
+                val rw = x1 - x0 + 1; val rh = y1 - y0 + 1
+                if (tail >= 18 && rw * 5 > rh * 3 && rh * 5 > rw * 3 && tail * 20 > rw * rh * 9 && (x1 < b.x0 + pw * 2 / 25 || x0 > b.x1 - pw * 2 / 25)) for (i in 0 until tail) { outside[queue[i]] = true; label[queue[i]] = 0 }
+            }
             val out = IntArray(pw * ph)
             for (y in 0 until ph) for (x in 0 until pw) {
                 val i = (y + b.y0) * w + x + b.x0
-                if (label[i] > 0 && of[label[i] - 1] == index) out[y * pw + x] = rim(px, outside, i, w, h)
+                if (label[i] > 0 && of[label[i] - 1] == index) out[y * pw + x] = if (y + b.y0 >= floor) (255 - light(px[i])) shl 24 else rim(px, outside, i, w, h)
             }
-            Part(out, pw, ph, b.area)
+            Part(out, pw, ph, b.area, b.x0, b.y0)
         }
     }
 
@@ -229,4 +324,5 @@ object CutOut {
         return false
     }
     private const val WHITE = 253
+    private const val OPENING = 90
 }

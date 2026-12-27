@@ -142,10 +142,10 @@ fun SettingsScreen(vm: AppViewModel, bars: PaddingValues, onLanguageChanged: () 
 
             SectionHeader(t("Photo frames"))
             GlassCard {
-                ToggleRow(t("Load Sony's product pictures"), s.gearPictures == true, { v -> repo.setGearPictures(v) },
+                ToggleRow(t("Load Sony's product pictures"), s.gearPictures, { v -> repo.setGearPictures(v) },
                     t("Pictures of cameras and lenses come from %s, stay on this phone and are for private use only.", GearSource.SITE), Glyph.Camera, Tone.Violet)
                 Hairline()
-                SettingRow(t("Delete Sony's pictures"), t("SCAI shows its own drawings again."), Glyph.Trash, Tone.Red, onClick = { vm.graph.frames.pictures.forgetFetched(); vm.toast("Pictures deleted", ToastKind.DONE) })
+                SettingRow(t("Delete Sony's pictures"), t("They are loaded again when a frame needs them."), Glyph.Trash, Tone.Red, onClick = { vm.graph.frames.pictures.forgetFetched(); vm.toast("Pictures deleted", ToastKind.DONE) })
             }
 
             SectionHeader(t("About SCAI"))

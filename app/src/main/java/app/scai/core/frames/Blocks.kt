@@ -15,6 +15,7 @@ import android.graphics.Typeface
 import kotlin.math.ceil
 import kotlin.math.max
 import kotlin.math.min
+import kotlin.math.roundToInt
 
 /**
  * Parts of a frame. A part knows its size and draws itself at a place; rows and columns put parts together. Sizes count in units of the
@@ -37,24 +38,40 @@ internal class Gap(w: Float, h: Float = 0f) : Block(w, h) { override fun draw(c:
 
 internal fun paint(color: Int, f: Paint.() -> Unit = {}) = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG or Paint.DITHER_FLAG).apply { this.color = color; f() }
 
-/** One line of text, as high as its capitals plus some air, so that rows centre on the letters and not on the font's invisible box. */
-internal class Txt(val text: String, val size: Float, color: Int, face: Typeface, spacing: Float = 0f, line: Float = 1.28f) : Block(measure(text, size, face, spacing), size * line) {
+/**
+ * One line of text. Its box is exactly as high as the capitals and as wide as the ink, so that letters line up with the edge of a photo
+ * and distances in a design are distances between what the eye sees. Accents and descenders stand out of the box.
+ */
+internal class Txt(val text: String, val size: Float, color: Int, face: Typeface, spacing: Float = 0f) : Block(ink(text, size, face, spacing).width(), capHeight(face) * size) {
     private val p = pen(size, face, spacing).apply { this.color = color }
-    private val cap = capHeight(face) * size
-    override fun draw(c: Canvas, x: Float, y: Float) { c.drawText(text, x, y + (h + cap) / 2, p) }
+    private val left = ink(text, size, face, spacing).left
+    override fun draw(c: Canvas, x: Float, y: Float) { c.drawText(text, x - left, y + h, p) }
 
     companion object {
         private fun pen(size: Float, face: Typeface, spacing: Float) = Paint(Paint.ANTI_ALIAS_FLAG or Paint.SUBPIXEL_TEXT_FLAG or Paint.LINEAR_TEXT_FLAG).apply { textSize = size; typeface = face; letterSpacing = spacing }
-        private fun measure(t: String, size: Float, face: Typeface, spacing: Float) = pen(size, face, spacing).measureText(t).let { if (t.isEmpty()) 0f else it - spacing * size }
-        private fun capHeight(face: Typeface): Float { val r = android.graphics.Rect(); pen(100f, face, 0f).getTextBounds("H", 0, 1, r); return if (r.height() > 0) r.height() / 100f else .72f }
+        private const val FINE = 200f
+        /** From the first to the last ink of the line, measured large because bounds come in whole pixels. */
+        private fun ink(t: String, size: Float, face: Typeface, spacing: Float): RectF {
+            if (t.isBlank()) return RectF()
+            val r = android.graphics.Rect(); pen(FINE, face, spacing).getTextBounds(t, 0, t.length, r)
+            return RectF(r.left / FINE * size, 0f, r.right / FINE * size, 0f)
+        }
+        private val caps = java.util.concurrent.ConcurrentHashMap<Typeface, Float>()
+        internal fun capHeight(face: Typeface): Float = caps.getOrPut(face) { val r = android.graphics.Rect(); pen(FINE, face, 0f).getTextBounds("H", 0, 1, r); if (r.height() > 0) r.height() / FINE else .72f }
     }
 }
 
 internal class Shape(w: Float, h: Float, private val f: Canvas.(x: Float, y: Float) -> Unit) : Block(w, h) { override fun draw(c: Canvas, x: Float, y: Float) = c.f(x, y) }
 
-internal class Picture(private val b: Bitmap, h: Float, private val tint: Int? = null) : Block(h * b.width / b.height, h) {
+/** A picture of a product or a logo. It is brought to the exact number of pixels first, so that it is as sharp in a small preview as in the file. */
+internal class Picture(private val b: Bitmap, h: Float) : Block(h * b.width / b.height, h) {
     override fun draw(c: Canvas, x: Float, y: Float) {
-        c.drawBitmap(b, null, RectF(x, y, x + w, y + h), paint(Color.BLACK) { tint?.let { colorFilter = PorterDuffColorFilter(it, PorterDuff.Mode.SRC_IN) } })
+        val v = FloatArray(9).also { @Suppress("DEPRECATION") c.matrix.getValues(it) }
+        val sx = v[Matrix.MSCALE_X]; val sy = v[Matrix.MSCALE_Y]; val pw = (w * sx).roundToInt(); val ph = (h * sy).roundToInt()
+        if (v[Matrix.MSKEW_X] != 0f || v[Matrix.MSKEW_Y] != 0f || pw < 2 || ph < 2) { c.drawBitmap(b, null, RectF(x, y, x + w, y + h), paint(Color.BLACK)); return }
+        val p = Raster.sized(b, pw, ph)
+        c.save(); c.setMatrix(null)
+        c.drawBitmap(p, (x * sx + v[Matrix.MTRANS_X]).roundToInt().toFloat(), (y * sy + v[Matrix.MTRANS_Y]).roundToInt().toFloat(), null); c.restore()
     }
 }
 
@@ -88,6 +105,17 @@ internal class Col private constructor(private val shown: List<Block>, private v
     private companion object { fun height(s: List<Block>, gap: Float) = s.sumOf { it.h.toDouble() }.toFloat() + gap * max(0, s.size - 1) }
 }
 
+/** Two parts at the ends of a line that is [w] units wide. If they do not fit beside each other, both get smaller. */
+internal class Ends private constructor(w: Float, private val a: Block, private val b: Block) : Block(w, max(a.h, b.h)) {
+    override fun draw(c: Canvas, x: Float, y: Float) { a.draw(c, x, y + (h - a.h) / 2); b.draw(c, x + w - b.w, y + (h - b.h) / 2) }
+    companion object {
+        fun of(w: Float, left: Block, right: Block, gap: Float = 56f, maxH: Float = Float.MAX_VALUE): Block {
+            val f = min(1f, (w - if (left.w > 0 && right.w > 0) gap else 0f) / max(1f, left.w + right.w))
+            return Ends(w, left.fit(left.w * f, maxH), right.fit(right.w * f, maxH))
+        }
+    }
+}
+
 /** [inner] with space around it, on a ground of its own when [back] draws one. */
 internal class Pad(private val inner: Block, private val l: Float, private val t: Float = l, r: Float = l, b: Float = t, private val back: (Canvas.(RectF) -> Unit)? = null) : Block(inner.w + l + r, inner.h + t + b) {
     override fun draw(c: Canvas, x: Float, y: Float) { back?.invoke(c, RectF(x, y, x + w, y + h)); inner.draw(c, x + l, y + t) }
@@ -119,10 +147,10 @@ internal class Tilted(private val inner: Block, private val degrees: Float) : Bl
 }
 
 /**
- * A soft shadow in the shape of [inner]. It is worked out in a small picture of a fixed size and drawn larger, so it looks the same in the
+ * A soft shadow in the shape of [inner] and, unless [only], [inner] itself. It is worked out in a small picture of a fixed size and drawn larger, so it looks the same in the
  * preview and in the file, on every version of Android.
  */
-internal class Shadowed(private val inner: Block, private val radius: Float, private val dy: Float, private val strength: Float, private val color: Int = Color.BLACK) : Block(inner.w, inner.h) {
+internal class Shadowed(private val inner: Block, private val radius: Float, private val dy: Float, private val strength: Float, private val color: Int = Color.BLACK, private val only: Boolean = false) : Block(inner.w, inner.h) {
     private var soft: Bitmap? = null
     override fun draw(c: Canvas, x: Float, y: Float) {
         if (strength > 0f && radius > 0f && w > 0 && h > 0) {
@@ -138,12 +166,18 @@ internal class Shadowed(private val inner: Block, private val radius: Float, pri
             c.drawBitmap(b, null, RectF(x - pad, y - pad + dy, x - pad + b.width / f, y - pad + dy + b.height / f),
                 paint(Color.BLACK) { alpha = (strength.coerceIn(0f, 1f) * 255).toInt(); colorFilter = PorterDuffColorFilter(color, PorterDuff.Mode.SRC_IN) })
         }
-        inner.draw(c, x, y)
+        if (!only) inner.draw(c, x, y)
     }
 }
 
 internal fun rule(length: Float, thick: Float, color: Int, vertical: Boolean = true): Block =
     Divider(if (vertical) Shape(thick, length) { x, y -> drawRect(x, y, x + thick, y + length, paint(color)) } else Shape(length, thick) { x, y -> drawRect(x, y, x + length, y + thick, paint(color)) })
+
+/** A dashed line, as where a ticket is torn off. */
+internal fun dashes(length: Float, dash: Float, gap: Float, thick: Float, color: Int, vertical: Boolean = false): Block {
+    val n = max(1, ((length + gap) / (dash + gap)).toInt()); val step = (length - dash) / max(1, n - 1)
+    return if (vertical) Shape(thick, length) { x, y -> repeat(n) { drawRect(x, y + it * step, x + thick, y + it * step + dash, paint(color)) } } else Shape(length, thick) { x, y -> repeat(n) { drawRect(x + it * step, y, x + it * step + dash, y + thick, paint(color)) } }
+}
 
 internal fun panel(color: Int, corner: Float): Canvas.(RectF) -> Unit = { r -> drawRoundRect(r, corner, corner, paint(color)) }
 internal fun outline(color: Int, corner: Float, thick: Float): Canvas.(RectF) -> Unit = { r -> val i = thick / 2; drawRoundRect(RectF(r.left + i, r.top + i, r.right - i, r.bottom - i), corner, corner, paint(color) { style = Paint.Style.STROKE; strokeWidth = thick }) }

@@ -108,7 +108,7 @@ Bảng này cũng là danh sách các từ tiếng Anh được phép có mặt 
 |---|---|---|---|
 | SCAI; Sony; Android; Google Photos; Files; Creators' App; PlayMemories Camera Apps; Imaging Edge; Smart Remote; Smart Remote Control | tên riêng | Ứng dụng, hãng | SP |
 | G Master; Master; ZEISS; Carl Zeiss AG; Logo | tên riêng | Tên dòng ống kính và hãng in trên ống kính; “logo” là từ mượn đã quen | SP |
-| Alpha; NEX; ZV; Cinema Line; Cyber-shot; RX; QX; Action Cam; Handycam; FX30; SLT; DSLR | tên riêng | Dòng máy | S1 SP |
+| Alpha; NEX; ZV; Cinema Line; CineAlta; Cyber-shot; RX; QX; Action Cam; Handycam; FX30; SLT; DSLR | tên riêng | Dòng máy | S1 SP |
 | Live View | máy ảnh | Đúng tên trên menu và trong giới dùng máy ảnh | SP |
 | USB; USB-C; USB Streaming; Hub; HDMI; Wi-Fi; Bluetooth; Bluetooth LE; MTP; PC Remote; Remote API; Remote Shooting; Mass Storage; IP; TCP; VPN; DIRECT | kết nối | Tên chuẩn, tên chế độ | S1 A1 |
 | MENU; Setup; USB Connection Mode; Network; Network Option; Access Authen.; Access Authen. Settings; Cnct./Remote Sht.; Remote Shoot Function; Ctrl w/ Smartphone; Bluetooth Function; Bluetooth Rmt Ctrl; Pairing; Wi-Fi Connect; Wi-Fi Direct Info.; Access Point Set.; Wi-Fi Frequency Band; USB Power Supply; Remote Shoot Setting; Save Image Size; RAW+J Save Image; Original | mục menu | Viết đúng như trên máy ảnh để người dùng dò theo. Tên nhiều chữ chỉ được chấp nhận khi viết đủ cả cụm | SP |

@@ -35,7 +35,7 @@ class FrameExporter(private val context: Context, private val loader: PhotoLoade
     fun save(photo: FramePhoto, style: FrameStyle, room: Long = room()): Saved {
         val sheet = renderer.compose(photo, style)
         // One unit of the sheet in pixels of the photo, so that the photo keeps its own size in the frame.
-        val full = min(photo.width.toFloat(), photo.height * 1.2f) / 1000
+        val full = Kit.unit(photo.width, photo.height)
         var k = min(1.0, sqrt(room / (sheet.w.toDouble() * full * sheet.h * full))).toFloat()
         var out: Bitmap? = null; var smaller = k < .999f
         repeat(3) {

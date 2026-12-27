@@ -2,9 +2,11 @@ package app.scai.core.frames
 
 import android.graphics.Canvas
 import android.graphics.Color
-import android.graphics.Paint
+import android.graphics.LinearGradient
 import android.graphics.Path
 import android.graphics.RectF
+import android.graphics.Shader
+import android.graphics.Typeface
 import kotlin.math.max
 import kotlin.math.min
 
@@ -12,9 +14,13 @@ import kotlin.math.min
 class FrameTemplate internal constructor(
     val id: String, val title: String, val category: Category, val ground: Ground,
     val uses: Set<Control>, val badge: Badge? = null, val texts: Map<Slot, String> = emptyMap(),
+    /** How light a ground in a colour of the photo is, 0..1. */
+    internal val tone: Float = .88f,
     internal val compose: Kit.() -> Comp,
 ) {
     fun style() = FrameStyle(id)
+    /** Shows the camera from behind with the photo on its display. */
+    val showsBack: Boolean get() = id == "device_viewfinder"
 }
 
 /** A sheet on which a frame is put together; [on] is where the photo lies. */
@@ -26,387 +32,390 @@ internal class Sheet(val kit: Kit, val w: Float, val h: Float, val on: RectF) {
     fun done() = Comp(w, h, back, items)
 }
 
+/**
+ * The designs. Their proportions follow the photo-frame app 光影边框, which the owner of SCAI chose as the model: a lot of white, small
+ * letters in two weights, one mark, and the maker's own picture of the camera. All sizes are parts of 1250, the width of the photo.
+ */
 object FrameTemplates {
     private val INFO = setOf(Control.MARK, Control.FIELDS, Control.TEXT_SIZE)
     private val LOOK = setOf(Control.GROUND, Control.CORNER, Control.MARGIN)
     private val ALL = INFO + LOOK + Control.SHADOW
 
+    // Sizes of letters
+    private const val HEAD = 28f
+    private const val TEXT = 21f
+    private const val TINY = 17f
+
     /** The photo with room around it. */
-    private fun Kit.around(l: Float, t: Float, r: Float, b: Float, corner: Float = 0f, shadow: Float = 0f, f: Sheet.() -> Unit): Comp {
+    private fun Kit.around(l: Float, t: Float, r: Float, b: Float, corner: Float = 0f, shadow: Float = 0f, f: Sheet.() -> Unit = {}): Comp {
         val s = Sheet(this, l + pw + r, t + ph + b, RectF(l, t, l + pw, t + ph))
         s.put(photo(corner = corner(corner), shadow = shadow), l, t); s.f(); return s.done()
     }
 
     /** The photo fills the picture. */
-    private fun Kit.full(f: Sheet.() -> Unit) = around(0f, 0f, 0f, 0f, f = f).let { if (style.corner == null || style.corner == 0f) it else Comp(it.w, it.h, back, it.items) }
+    private fun Kit.full(f: Sheet.() -> Unit) = around(0f, 0f, 0f, 0f, f = f)
 
-    /** A bar of [height] below the photo; the middle of the bar is given to [f]. */
-    private fun Kit.bar(height: Float, side: Float = 0f, f: Sheet.(mid: Float, l: Float, r: Float) -> Unit) =
-        around(margin(side), margin(side), margin(side), height) { f(on.bottom + height / 2, on.left + 40f - min(on.left, 30f), on.right - 40f + min(on.left, 30f)) }
+    /** The photo with a margin and [part] in the middle below it, with [top] units of air above it and [bottom] below. Where nothing is to be shown, the sheet closes up. */
+    private fun Kit.under(m: Float, top: Float, part: Block, bottom: Float, corner: Float = 0f, shadow: Float = 0f): Comp {
+        val b = part.fit(pw); if (b.h <= 0) return around(m, m, m, m, corner, shadow)
+        return around(m, m, m, top + b.h + bottom, corner, shadow) { put(b, on.centerX(), on.bottom + top, .5f, 0f) }
+    }
+
+    /** A bar below the photo with a part at each end. [edge] is a thin border on the other sides. */
+    private fun Kit.bar(height: Float, left: Block, right: Block, edge: Float = 0f, inset: Float = 50f): Comp = around(edge, edge, edge, height) {
+        put(Ends.of(w - 2 * inset, left, right, maxH = height * .74f), w / 2, on.bottom + (height - edge * .35f) / 2, .5f, .5f)
+    }
+
+    /** What stands beside the photo on a wide sheet: a scale for it, the width of its column, and the middle of the column on either side. */
+    private class Side(val k: Float, val width: Float, val left: Float, val right: Float)
+
+    /**
+     * The photo and its details beside each other. An upright photo gets a sheet of 3:2, like the page of a book; a wide one a column at
+     * its side. [at]: -1 the photo stands left, 0 in the middle, 1 right.
+     */
+    private fun Kit.page(at: Int, column: Float, corner: Float = 0f, shadow: Float = 0f, f: Sheet.(Side) -> Unit): Comp {
+        val tall = ph > pw * .95f
+        val m = if (tall) margin(ph * .065f) else margin(58f)
+        val h = ph + 2 * m
+        val w: Float; val cw: Float; val gap: Float
+        if (tall) { w = max(h * 1.5f, pw * 1.6f); cw = w * column; gap = if (at == 0) 0f else (w - pw - cw) * .34f }
+        else { cw = 1500f * column * if (at == 0) .86f else 1f; gap = max(m, 62f); w = pw + if (at == 0) 2 * (cw + 2 * gap) else cw + 2 * gap + m }
+        val x = when { at == 0 -> (w - pw) / 2; tall -> (w - pw - cw - gap) / 2 + if (at > 0) cw + gap else 0f; at > 0 -> w - m - pw; else -> m }
+        val s = Sheet(this, w, h, RectF(x, m, x + pw, m + ph))
+        s.put(photo(corner = corner(corner), shadow = shadow), x, m)
+        val left = if (at == 0) x / 2 else if (tall) x - gap - cw / 2 else x / 2
+        val right = if (at == 0) x + pw + x / 2 else if (tall) x + pw + gap + cw / 2 else x + pw + (w - x - pw) / 2
+        s.f(Side(cw / 256f, cw, left, right)); return s.done()
+    }
 
     // ------------------------------------------------------------------ parts
 
-    /** F, ISO and S, each in a small box with its value below. */
-    private fun Kit.boxes(size: Float, ink: Int = this.ink, soft: Int = this.soft, gap: Float = size * 1.5f, column: Boolean = false, solid: Boolean = false): Block {
-        fun one(name: String, value: String?): Block = if (value == null) Nothing else {
-            val label = Txt(name, size * .62f * textScale, if (solid) (if (Shade.luminance(ink) > .5f) 0xFF141518.toInt() else Color.WHITE) else soft, faces.bold, .04f)
-            Col(listOf(Pad(label, size * .42f, size * .1f, back = if (solid) panel(ink, size * .26f) else outline(soft, size * .26f, max(1.5f, size * .055f))), txt(value, size, ink, faces.bold)), size * .3f)
-        }
-        val i = listOf(one("F", aperture), one("ISO", iso), one("S", shutter?.removeSuffix("″")?.let { if (shutter!!.endsWith("″")) "$it\"" else it }), one("MM", focal?.removeSuffix("mm")))
-        return if (column) Col(i, gap) else Row(i, gap)
+    private class Value(val label: String, val text: String)
+    private val Kit.values: List<Value> get() = listOfNotNull(aperture?.let { Value("F", it) }, focal?.let { Value("MM", it.removeSuffix("mm")) }, shutter?.let { Value("S", it) }, iso?.let { Value("ISO", it) })
+
+    /** The small outlined label of a value. */
+    private fun Kit.chip(label: String, h: Float): Block {
+        val t = Txt(label, h * .4f, ink, faces.medium, .03f)
+        return Shape(h * 1.7f, h) { x, y -> outline(if (darkGround) 0xB3FFFFFF.toInt() else 0xFF55585E.toInt(), h * .26f, max(1.5f, h * .04f)).invoke(this, RectF(x, y, x + h * 1.7f, y + h)); t.draw(this, x + (h * 1.7f - t.w) / 2, y + (h - t.h) / 2) }
+    }
+    /** The values beside each other, each below its label. */
+    private fun Kit.chipRow(h: Float, gap: Float): Block = Row(values.map { v -> Col(listOf(chip(v.label, h), txt(v.text, h * .5f, ink, faces.medium)), h * .42f) }, gap)
+    /** The values below each other, each beside its label, [w] units wide. */
+    private fun Kit.chipColumn(w: Float, h: Float, gap: Float): Block = Col(values.map { v -> val c = chip(v.label, h); val t = txt(v.text, h * .66f, ink, faces.medium).fit(w * .5f)
+        Shape(w, h) { x, y -> c.draw(this, x, y); t.draw(this, x + w * .76f - t.w / 2, y + (h - t.h) / 2) } }, gap)
+
+    private fun Kit.settingsLine(size: Float, color: Int = ink, face: Typeface = faces.medium, join: String = "  ", spacing: Float = 0f) = line(settings, size, color, face, join, spacing)
+
+    /** Two lines: the first one strong, the second one quiet. */
+    private fun Kit.pair(first: Block, second: Block, gap: Float = 17f, align: Align = Align.START) = Col(listOf(first, second), gap, align)
+    private fun Kit.head(text: String?, size: Float = HEAD, color: Int = ink) = txt(text, size, color, faces.semi)
+    private fun Kit.quiet(text: String?, size: Float = TEXT, color: Int = soft) = txt(text, size, color, faces.regular)
+
+    private fun disc(d: Float, color: Int, ring: Int = 0, thick: Float = 0f): Block = Shape(d, d) { x, y ->
+        drawCircle(x + d / 2, y + d / 2, d / 2, paint(color)); if (thick > 0) drawCircle(x + d / 2, y + d / 2, d / 2 - thick / 2, paint(ring) { style = android.graphics.Paint.Style.STROKE; strokeWidth = thick })
+    }
+    /** The colours of the photo, from the one that covers most of it. */
+    private fun Kit.colours(n: Int): List<Int> = palette.take(n).map { it.color }
+
+    /** The name of a lens with ZEISS' red T*. */
+    private fun Kit.lensName(size: Float, color: Int = ink, face: Typeface = faces.semi): Block {
+        val name = lens ?: return Nothing; val at = name.indexOf("T*"); if (at < 0) return txt(name, size, color, face)
+        return Row(listOf(txt(name.substring(0, at).trim(), size, color, face), txt("T*", size, Kit.T_RED, face), txt(name.substring(at + 2).trim(), size, color, face)), size * .27f)
     }
 
-    private fun Kit.settingsLine(size: Float, color: Int = ink, face: android.graphics.Typeface = faces.medium, join: String = "  ") = line(settings, size, color, face, join)
-
-    /** Name of the camera, large, with the lens or the date in a small line below it. */
-    private fun Kit.names(size: Float, color: Int = ink, second: Int = soft, align: Align = Align.START, under: List<String?> = listOf(lens ?: dateTime)) =
-        Col(listOf(txt(camera, size, color, faces.bold), line(under, size * .6f, second, join = "  ·  ")), size * .22f, align)
-
-    private fun Kit.dots(count: Int, d: Float, gap: Float, codes: Float = 0f): Block =
-        Row(palette.take(count).map { s -> Col(listOf(Shape(d, d) { x, y -> drawCircle(x + d / 2, y + d / 2, d / 2, paint(s.color)); drawCircle(x + d / 2, y + d / 2, d / 2 - 1, paint(0x22000000) { style = Paint.Style.STROKE; strokeWidth = 1.6f }) },
-            if (codes > 0) txt(Shade.hex(s.color), codes, soft, faces.medium) else Nothing), d * .22f) }, gap)
-
-    private fun Kit.lensMark(h: Float, color: Int = ink) = mark(h, color, aboutLens = true)
-
-    private fun Kit.zeissNames(size: Float, color: Int): Block {
-        val name = lens ?: camera ?: return Nothing
-        // "T*" is always red, as on the lens.
-        val at = name.indexOf("T*"); if (at < 0) return txt(name, size, color, faces.medium)
-        return Row(listOf(txt(name.substring(0, at).trim(), size, color, faces.medium), txt("T*", size, Kit.T_RED, faces.bold), txt(name.substring(at + 2).trim(), size, color, faces.medium)), size * .28f)
+    /** White letters lie on a shade that runs out upwards; the brighter the photo is there, the stronger it is. */
+    private fun Sheet.shade(top: Float) {
+        val area = RectF(0f, 1f - top * .7f, 1f, 1f); val a = ((kit.brightness(area) - .2f) * .85f).coerceIn(0f, .52f); if (a < .03f) return
+        val hh = on.height() * top; val c = kit.corner(0f)
+        put(Shape(on.width(), hh) { x, y ->
+            save(); clipPath(Path().apply { addRoundRect(RectF(x, y + hh - on.height(), x + on.width(), y + hh), c, c, Path.Direction.CW) })
+            drawRect(x, y, x + on.width(), y + hh, paint(Color.BLACK) { shader = LinearGradient(0f, y, 0f, y + hh, intArrayOf(0, Shade.alpha(Color.BLACK, a * .45f), Shade.alpha(Color.BLACK, a)), floatArrayOf(0f, .5f, 1f), Shader.TileMode.CLAMP) }); restore()
+        }, on.left, on.bottom - hh)
     }
 
-    private fun Kit.title(size: Float, color: Int = ink, face: android.graphics.Typeface = faces.serifItalic) = txt(slot(Slot.TITLE), size, color, face)
+    /** Letters on the photo in the area [at] of it, in the colour that can be read there; [top]: how far the shade behind white ones reaches up. */
+    private fun Sheet.written(at: RectF, top: Float, x: Float, y: Float, ax: Float, ay: Float, room: Float = .86f, strength: Float = .42f, f: (Int) -> Block) {
+        val ink = kit.inkOn(at); if (ink != Color.WHITE) { put(f(ink).fit(on.width() * room), x, y, ax, ay); return }
+        if (top > 0f) shade(top); put(kit.onPhoto(f(ink), strength).fit(on.width() * room), x, y, ax, ay)
+    }
+    private val BELOW = RectF(.28f, .86f, .72f, .98f)
 
-    /** Black or white, whichever can be read on this part of the photo. */
-    private fun Kit.over(l: Float, t: Float, r: Float, b: Float): Int = if (brightness(RectF(l, t, r, b)) > .62f) 0xFF101114.toInt() else Color.WHITE
-
-    private fun t(id: String, title: String, c: Category, g: Ground = Ground.WHITE, uses: Set<Control> = ALL, badge: Badge? = null, texts: Map<Slot, String> = emptyMap(), f: Kit.() -> Comp) = FrameTemplate(id, title, c, g, uses, badge, texts, f)
+    private fun t(id: String, title: String, c: Category, g: Ground = Ground.WHITE, uses: Set<Control> = ALL, badge: Badge? = null, texts: Map<Slot, String> = emptyMap(), tone: Float = .88f, f: Kit.() -> Comp) = FrameTemplate(id, title, c, g, uses, badge, texts, tone, f)
 
     // ------------------------------------------------------------------ the frames
 
     val all: List<FrameTemplate> = buildList {
         // ---- camera and lens: made for Sony and ZEISS products
         val gear = ALL + Control.DEVICE
-        add(t("gear_pair", "Camera and lens", Category.GEAR, uses = gear, badge = Badge.HOT) {
-            val m = margin(44f)
-            val room = pw - 2 * m
-            around(m, m, m, 300f, corner = 10f) {
-                val body = Row(listOf(device(210f, 170f, Device.BODY), Col(listOf(mark(22f), txt(camera, 38f, ink, faces.bold), line(listOf(dateTime), 20f, soft)), 9f, Align.START)), 30f)
-                val glass = if (info.lensName == null || style.device in setOf(Device.LENS, Device.NONE, Device.OWN)) Nothing else Row(listOf(kit.lens(120f * deviceScale)?.fit(200f * deviceScale) ?: Nothing,
-                    Col(listOf(if (info.glass?.line in setOf(null, LensLine.SONY)) Nothing else brand(when (info.glass!!.line) { LensLine.G_MASTER -> Mark.G_MASTER; LensLine.G -> Mark.G; else -> Mark.ZEISS }, 20f * markScale), txt(lens, 25f, ink, faces.bold), settingsLine(20f, soft)), 9f, Align.START)), 26f)
-                val both = glass.w > 0
-                if (both) { put(body.fit(room * .46f, 220f), on.left + room * .02f, on.bottom + 150f, 0f, .5f); put(rule(130f, 2f, faint), on.left + pw * .49f, on.bottom + 150f, .5f, .5f); put(glass.fit(room * .48f, 220f), on.left + pw * .52f, on.bottom + 150f, 0f, .5f) }
-                else put(Row(listOf(body, settingsLine(24f, soft)), 60f).fit(pw * .94f, 220f), on.centerX(), on.bottom + 150f, .5f, .5f)
-            }
+        add(t("gear_pair", "Camera with its lens", Category.GEAR, uses = gear, badge = Badge.HOT) {
+            val names = Row(listOf(head(camera, 25f), rule(22f, 1.6f, 0xFFC4C6CB.toInt()), txt(lens, 25f, ink, faces.light)), 18f)
+            under(margin(96f), 66f, Col(listOf(device(214f, 128f, Device.BOTH), Gap(1f, 22f), names, settingsLine(TINY + 1, soft, faces.regular)), 22f), 78f, corner = 14f, shadow = .42f)
         })
         add(t("gear_lens", "Lens portrait", Category.GEAR, uses = gear, badge = Badge.NEW) {
-            val m = margin(44f)
-            around(m, m, m, 290f, corner = 10f) {
-                val pic = device(330f, 210f, Device.LENS)
-                val text = Col(listOf(lensMark(28f), zeissNames(34f, ink), line(listOf(camera, settings.joinToString("  ").ifEmpty { null }), 23f, soft, join = "   ·   ")), 16f, Align.START)
-                put(Row(listOf(pic, text), 50f).fit(pw * .96f, 250f), on.centerX(), on.bottom + 146f, .5f, .5f)
+            val m = margin(48f)
+            around(m, m, m, 214f, corner = 8f) {
+                val own = if (lensOwn == Mark.SONY) mark(17f) else mark(15f, own = lensOwn)
+                val left = Row(listOf(device(230f, 150f, Device.LENS), Col(listOf(own, lensName(26f)), 19f, Align.START)), 44f)
+                put(Ends.of(pw, left, Col(listOf(txt(camera, TEXT, ink, faces.medium), settingsLine(TINY, soft, faces.regular)), 17f, Align.END), maxH = 160f), on.centerX(), on.bottom + 107f, .5f, .5f)
             }
         })
-        add(t("gear_master", "G Master stripe", Category.GEAR, Ground.BLACK, gear) {
-            around(0f, 0f, 0f, 190f) {
-                put(Shape(w, 6f) { x, y -> drawRect(x, y, x + this@around.w, y + 6f, paint(Kit.G_ORANGE)) }, 0f, on.bottom)
-                val pic = device(230f, 140f, Device.LENS)
-                put(Row(listOf(pic, Col(listOf(lensMark(26f), txt(lens ?: camera, 27f, ink, faces.medium)), 14f, Align.START)), 36f).fit(pw * .56f, 160f), 44f, on.bottom + 99f, 0f, .5f)
-                put(Col(listOf(txt(camera.takeIf { lens != null }, 30f, ink, faces.bold), settingsLine(23f, soft)), 10f, Align.END).fit(pw * .36f), w - 44f, on.bottom + 99f, 1f, .5f)
+        add(t("gear_master", "G Master stripe", Category.GEAR, uses = gear) {
+            around(0f, 0f, 0f, 176f) {
+                put(Shape(w, 5f) { x, y -> drawRect(x, y, x + this@around.w, y + 5f, paint(Kit.G_ORANGE)) }, 0f, on.bottom)
+                val left = Row(listOf(device(210f, 130f, Device.LENS), mark(19f, own = lensOwn)), 46f)
+                put(Ends.of(w - 100f, left, Col(listOf(lensName(24f), line(listOf(camera, settings.joinToString("  ").ifEmpty { null }), TINY + 1, soft, faces.regular, "   ")), 17f, Align.END), maxH = 134f), w / 2, on.bottom + 91f, .5f, .5f)
             }
         })
         add(t("gear_zeiss", "ZEISS blue", Category.GEAR, uses = gear, badge = Badge.HOT) {
-            around(0f, 0f, 0f, 180f) {
-                put(Shape(14f, 180f) { x, y -> drawRect(x, y, x + 14f, y + 180f, paint(Kit.ZEISS_BLUE)) }, 0f, on.bottom)
-                val badge = if (style.mark == Mark.AUTO) brand(Mark.ZEISS, 48f * markScale) else mark(30f)
-                put(Row(listOf(badge, Col(listOf(zeissNames(32f, ink), line(listOf(camera, settings.joinToString("  ").ifEmpty { null }), 22f, soft, join = "   ·   ")), 12f, Align.START)), 32f).fit(pw * .68f, 150f), 54f, on.bottom + 90f, 0f, .5f)
-                put(device(250f, 140f, Device.LENS).fit(pw * .25f, 160f), w - 40f, on.bottom + 90f, 1f, .5f)
+            around(0f, 0f, 0f, 172f) {
+                val sign = if (style.mark == Mark.AUTO) shield(92f * markScale.coerceAtMost(1.3f)) else mark(24f)
+                val names = Col(listOf(lensName(27f).let { if (it.w > 0) it else head(camera) }, line(listOf(camera, settings.joinToString("  ").ifEmpty { null }), TINY + 1, soft, faces.regular, "   ")), 18f, Align.START)
+                put(Ends.of(w - 100f, Row(listOf(sign, names), 36f), device(220f, 132f, Device.LENS), maxH = 134f), w / 2, on.bottom + 86f, .5f, .5f)
             }
         })
-        add(t("gear_cinema", "Cinema Line", Category.GEAR, Ground.BLACK, gear) {
-            val b = max(96f, ph * .12f)
-            around(0f, b, 0f, b + 60f) {
-                put(brand(if (style.mark == Mark.AUTO) Mark.CINEMA_LINE else style.mark, 19f * markScale, 0xFFE6E7EA.toInt()), 44f, b / 2, 0f, .5f)
-                put(line(listOf(date("yyyy.MM.dd"), time()), 20f, 0xFF9EA2AA.toInt(), faces.mono), w - 44f, b / 2, 1f, .5f)
-                val y = on.bottom + (b + 60f) / 2
-                put(Row(listOf(device(180f, 124f, Device.BODY), Col(listOf(txt(camera, 40f, ink, faces.bold), txt(lens, 21f, soft)), 8f, Align.START)), 30f).fit(pw * .56f, b + 40f), 44f, y, 0f, .5f)
-                put(boxes(26f, gap = 32f).fit(pw * .36f, b), w - 44f, y, 1f, .5f)
+        add(t("gear_cinema", "Cinema camera", Category.GEAR, Ground.BLACK, gear) {
+            val b = max(88f, ph * .1f)
+            around(0f, b, 0f, b + 74f) {
+                // Cinema Line or CineAlta, as Sony counts the camera; other cameras show Sony's name.
+                val line = info.body?.mark ?: Mark.CINEMA_LINE; val light = 0xFFEDEEF0.toInt()
+                put(Ends.of(w - 100f, if (style.mark == Mark.AUTO && line != Mark.SONY) brand(line, 15f * markScale, light) else mark(18f, light), txt(dateTime, 16f, 0xFF8D9097.toInt(), faces.mono, .02f)), w / 2, b / 2, .5f, .5f)
+                fun cell(name: String, value: String?): Block = if (value == null) Nothing else Col(listOf(txt(name, 12.5f, 0xFF83868D.toInt(), faces.medium, .14f), txt(value, 24f, Color.WHITE, faces.light)), 17f, Align.START)
+                val left = Row(listOf(device(180f, 116f, Device.BODY), Col(listOf(head(camera, 27f), quiet(lens, TINY + 1)), 17f, Align.START)), 34f)
+                put(Ends.of(w - 100f, left, Row(listOf(cell("FOCAL", focal), cell("IRIS", opening()), cell("SHUTTER", shutter), cell("ISO", iso)), 54f, Align.START), maxH = b + 34f), w / 2, on.bottom + (b + 74f) / 2, .5f, .5f)
             }
         })
-        add(t("gear_alpha", "Alpha orange", Category.GEAR, uses = gear) {
-            around(0f, 0f, 0f, 160f) {
-                val a = if (style.mark == Mark.AUTO) Txt("α", 150f * markScale, Kit.ALPHA_ORANGE, faces.bold, line = .74f).fit(200f, 150f) else mark(32f)
-                val name = camera?.removePrefix("α")?.trim()
-                put(Row(listOf(a, Col(listOf(txt(name, 46f, ink, faces.bold), txt(lens, 21f, soft)), 6f, Align.START)), 26f).fit(pw * .52f, 140f), 44f, on.bottom + 80f, 0f, .5f)
-                put(Row(listOf(Col(listOf(settingsLine(25f, ink, faces.bold), txt(dateTime, 20f, soft)), 10f, Align.END), device(170f, 120f, Device.BODY)), 28f).fit(pw * .44f, 140f), w - 40f, on.bottom + 80f, 1f, .5f)
+        add(t("gear_alpha", "Alpha", Category.GEAR, uses = gear) {
+            around(0f, 0f, 0f, 178f) {
+                val name = txt(camera?.removePrefix("α")?.trim(), 78f, ink, faces.light)
+                val a = if (style.mark == Mark.AUTO) mark(33f, own = Mark.ALPHA) else mark(30f)
+                val right = Row(listOf(Col(listOf(settingsLine(22f, ink, faces.medium), quiet(lens ?: dateTime, TINY + 1)), 17f, Align.END), device(190f, 118f, Device.BODY)), 40f)
+                put(Ends.of(w - 100f, Row(listOf(a, name), 20f), right, maxH = 130f), w / 2, on.bottom + 89f, .5f, .5f)
             }
         })
 
         // ---- white border
-        add(t("white_settings", "Border and details", Category.WHITE, badge = Badge.HOT) {
-            val m = margin(46f)
-            around(m, m, m, m) { put(onPhoto(Col(listOf(mark(28f, Color.WHITE), settingsLine(23f, Color.WHITE)), 14f)).fit(pw * .8f), on.centerX(), on.bottom - 40f, .5f, 1f) }
-        })
-        add(t("white_plain", "Border only", Category.WHITE, uses = LOOK + Control.SHADOW) { val m = margin(52f); around(m, m, m, m) {} })
-        add(t("white_mark", "Border and logo", Category.WHITE, uses = LOOK + Control.MARK) {
-            val m = margin(46f)
-            around(m, m, m, m) { put(onPhoto(mark(32f, Color.WHITE)), on.centerX(), on.bottom - 44f, .5f, 1f) }
-        })
-        add(t("white_line", "Border and settings", Category.WHITE, uses = LOOK + Control.FIELDS + Control.TEXT_SIZE) {
-            val m = margin(46f)
-            around(m, m, m, m) { put(onPhoto(settingsLine(25f, Color.WHITE, join = "   ")).fit(pw * .86f), on.centerX(), on.bottom - 40f, .5f, 1f) }
-        })
+        fun inside(part: Kit.(Int) -> Block): Kit.() -> Comp = { val m = margin(38f); around(m, m, m, m, corner = 14f) { written(BELOW, .3f, on.centerX(), on.bottom - 38f, .5f, 1f) { part(it) } } }
+        add(t("white_settings", "Border and details", Category.WHITE, badge = Badge.HOT, uses = INFO + LOOK, f = inside { c -> Col(listOf(mark(22f, c), settingsLine(TINY + 1, c, spacing = .02f)), 19f) }))
+        add(t("white_plain", "Border only", Category.WHITE, uses = LOOK + Control.SHADOW) { val m = margin(46f); around(m, m, m, m) })
+        add(t("white_mark", "Border and logo", Category.WHITE, uses = LOOK + Control.MARK, f = inside { c -> mark(25f, c) }))
+        add(t("white_line", "Border and settings", Category.WHITE, uses = LOOK + Control.FIELDS + Control.TEXT_SIZE, f = inside { c -> settingsLine(20f, c, join = "   ", spacing = .02f) }))
 
         // ---- blurred background
-        add(t("blur_date", "Simple date", Category.BLUR, Ground.BLUR_LIGHT, badge = Badge.HOT) {
-            val m = margin(72f)
-            around(m, m, m, m + 120f, corner = 22f, shadow = .5f) {
-                put(Col(listOf(Row(listOf(mark(26f), txt(camera, 34f, ink, faces.bold)), 18f), txt(dateTime, 22f, soft)), 14f).fit(pw), on.centerX(), on.bottom + (h - on.bottom) / 2 + 6f, .5f, .5f)
-            }
+        fun blurred(second: Kit.() -> Block): Kit.() -> Comp = { under(margin(84f), 54f, Col(listOf(Row(listOf(mark(25f), txt(camera, 27f, ink, faces.regular)), 24f), second()), 25f), 62f, corner = 20f, shadow = .8f) }
+        add(t("blur_date", "Simple date", Category.BLUR, Ground.BLUR_DARK, badge = Badge.HOT, f = blurred { quiet(dateTime) }))
+        add(t("blur_details", "Blurred background", Category.BLUR, Ground.BLUR_DARK, badge = Badge.HOT, f = blurred { settingsLine(TEXT, soft, faces.regular) }))
+        add(t("blur_plain", "Blurred border", Category.BLUR, Ground.BLUR_DARK, LOOK + Control.SHADOW) {
+            if (ph < pw * .95f) { val m = margin(84f); return@t around(m, m, m, m, corner = 20f, shadow = .8f) }
+            // An upright photo stands on a wide ground.
+            val m = margin(ph * .055f); val h = ph + 2 * m; val side = max(m, (h * 1.42f - pw) / 2); around(side, m, side, m, corner = 24f, shadow = .8f)
         })
-        add(t("blur_details", "Blurred background", Category.BLUR, Ground.BLUR_DARK, badge = Badge.HOT) {
-            val m = margin(72f)
-            around(m, m, m, m + 130f, corner = 22f, shadow = .6f) {
-                put(Col(listOf(Row(listOf(mark(28f), txt(camera, 36f, ink, faces.bold)), 18f), settingsLine(24f, ink), txt(lens, 19f, soft)), 13f).fit(pw), on.centerX(), on.bottom + (h - on.bottom) / 2 + 4f, .5f, .5f)
-            }
-        })
-        add(t("blur_plain", "Blurred border", Category.BLUR, Ground.BLUR_DARK, LOOK + Control.SHADOW) { val m = margin(84f); around(m, m, m, m, corner = 22f, shadow = .6f) {} })
 
         // ---- with the camera
-        add(t("device_viewfinder", "Viewfinder", Category.DEVICE, Ground.PHOTO, ALL, badge = Badge.NEW) {
-            val top = 430f
-            around(0f, top, 0f, 0f) {
-                val cam = DrawnGear.back(290f, info.body) { c, d ->
-                    val fit = min(d.width() / pw, d.height() / ph); val pic = photo(pw, ph, 0f)
-                    c.save(); c.translate(d.centerX() - pw * fit / 2, d.centerY() - ph * fit / 2); c.scale(fit, fit); pic.draw(c, 0f, 0f); c.restore()
-                }
-                val text = Col(listOf(mark(26f), txt(camera, 52f, ink, faces.bold), txt(lens, 21f, soft), Gap(1f, 6f), settingsLine(26f, ink), txt(dateTime, 21f, soft)), 13f, Align.START)
-                put(Row(listOf(Shadowed(cam, 20f, 12f, .45f), rule(250f, 2f, faint), text), 46f).fit(pw * .92f, top - 60f), w / 2, top / 2, .5f, .5f)
-            }
+        add(t("device_viewfinder", "Viewfinder", Category.DEVICE, Ground.PHOTO, ALL, badge = Badge.NEW, tone = .93f) {
+            val cam = viewfinder(520f, 330f).let { if (it.w > 0) it else device(400f, 250f) }
+            val text = Col(listOf(mark(20f), Gap(1f, 12f), txt(camera, 50f, ink, faces.light), quiet(lens, 19f), Gap(1f, 10f), settingsLine(20f, ink), quiet(dateTime, TINY)), 21f, Align.START)
+            val row = Row(listOf(cam, rule(210f, 1.6f, faint), text), 62f).fit(pw - 100f)
+            val top = if (row.h > 0) row.h + 128f else 0f
+            around(0f, top, 0f, 0f) { put(row, w / 2, top / 2, .5f, .5f) }
         })
         add(t("device_below", "Camera below", Category.DEVICE, uses = gear, badge = Badge.HOT) {
-            val m = margin(60f)
-            around(m, m, m, 300f, corner = 14f, shadow = .45f) { put(Col(listOf(device(260f, 160f), settingsLine(25f, ink, join = " · ")), 26f).fit(pw, 260f), on.centerX(), on.bottom + 156f, .5f, .5f) }
+            under(margin(109f), 72f, Col(listOf(device(214f, 126f), settingsLine(24f, 0xFF3C3E43.toInt().let { if (darkGround) ink else it }, faces.medium, "  ·  ")), 50f), 82f, corner = 14f, shadow = .5f)
         })
         add(t("device_stand", "Camera stand", Category.DEVICE, uses = gear, badge = Badge.HOT) {
-            val m = margin(50f)
-            around(m, m, m, 250f, corner = 10f) { put(Row(listOf(device(250f, 170f), rule(120f, 2f, faint), boxes(32f, gap = 50f)), 50f).fit(pw * .94f, 210f), on.centerX(), on.bottom + 128f, .5f, .5f) }
+            under(margin(40f), 44f, Row(listOf(device(220f, 128f), rule(84f, 1.6f, 0xFFD5D7DB.toInt().let { if (darkGround) faint else it }), chipRow(38f, 62f)), 62f), 46f, corner = 8f)
         })
-        fun side(left: Boolean): Kit.() -> Comp = {
-            val m = margin(50f); val room = 280f
-            around(if (left) room else m, m, if (left) m else room, m, corner = 10f) {
-                val x = if (left) (room) / 2 else on.right + room / 2
-                put(Col(listOf(device(210f, 170f), txt(camera, 32f, ink, faces.bold), rule(60f, 2f, faint, false), boxes(28f, gap = 30f, column = true)), 32f).fit(room - 40f, ph * .96f), x, on.centerY(), .5f, .5f)
-            }
-        }
-        add(t("device_right", "Camera on the right", Category.DEVICE, uses = gear, f = side(false)))
-        add(t("device_left", "Camera on the left", Category.DEVICE, uses = gear, f = side(true)))
-        add(t("device_both_sides", "Camera and settings", Category.DEVICE, uses = gear) {
-            val m = margin(50f); val room = 250f
-            around(room, m, room, m, corner = 10f) {
-                put(Col(listOf(device(200f, 160f), txt(camera, 28f, ink, faces.bold), txt(lens, 16f, soft).fit(room - 40f)), 22f).fit(room - 36f, ph), room / 2, on.centerY(), .5f, .5f)
-                put(boxes(28f, gap = 34f, column = true).fit(room - 60f, ph * .94f), on.right + room / 2, on.centerY(), .5f, .5f)
-            }
-        })
+        fun shown(at: Int): Kit.() -> Comp = { page(at, .2f, corner = 14f, shadow = .5f) { s ->
+            put(Col(listOf(device(s.width, h * .3f), Gap(1f, 6f * s.k), txt(camera, 27f * s.k, ink, faces.semi).fit(s.width), Gap(1f, 10f * s.k), chipColumn(s.width * .78f, 40f * s.k, 34f * s.k)), 22f * s.k).fit(s.width * 1.1f, h * .88f), if (at < 0) s.right else s.left, h / 2, .5f, .5f)
+        } }
+        add(t("device_right", "Camera on the right", Category.DEVICE, uses = gear, f = shown(-1)))
+        add(t("device_left", "Camera on the left", Category.DEVICE, uses = gear, f = shown(1)))
+        add(t("device_both_sides", "Camera and settings", Category.DEVICE, uses = gear) { page(0, .19f, corner = 14f, shadow = .5f) { s ->
+            put(Col(listOf(device(s.width, h * .3f), Gap(1f, 8f * s.k), txt(camera, 29f * s.k, ink, faces.semi), quiet(lens, 17f * s.k).fit(s.width)), 20f * s.k).fit(s.width * 1.1f, h * .88f), s.left, h / 2, .5f, .5f)
+            put(chipColumn(s.width * .78f, 40f * s.k, 36f * s.k).fit(s.width, h * .88f), s.right, h / 2, .5f, .5f)
+        } })
 
         // ---- picture frames
         add(t("image_space", "Classic space", Category.IMAGE, texts = mapOf(Slot.TITLE to ""), badge = Badge.HOT) {
-            val m = margin(50f)
-            around(m, m, m, 250f) {
-                val head = if (style.texts[Slot.TITLE].isNullOrBlank()) mark(38f) else title(48f)
-                put(Col(listOf(head, line(listOf(camera, lens, settings.joinToString("  ").ifEmpty { null }), 21f, soft, join = "  |  ").fit(pw)), 24f), on.centerX(), on.bottom + 128f, .5f, .5f)
-            }
+            val own = slot(Slot.TITLE).ifBlank { null }
+            val first = Row(listOf(Row(if (own != null) listOf(head(own, 25f)) else listOf(head(camera, 25f), txt(lens, 25f, ink, faces.light)), 13f), rule(24f, 1.6f, soft), mark(16f)), 17f)
+            under(margin(38f), 70f, Col(listOf(first, line(listOf(settings.joinToString("  ").ifEmpty { null }, date()), TINY, soft, faces.regular, "   |   ")), 25f), 72f)
         })
         add(t("image_centre", "In the picture", Category.IMAGE, Ground.BLACK, INFO) {
-            full { val c = over(.25f, .84f, .75f, .97f); put(onPhoto(Col(listOf(mark(34f, c), txt(camera, 27f, c, faces.bold), settingsLine(21f, c)), 13f), if (c == Color.WHITE) .55f else 0f).fit(pw * .8f), on.centerX(), on.bottom - 46f, .5f, 1f) }
+            full { written(BELOW, .42f, on.centerX(), on.bottom - 58f, .5f, 1f, .8f) { c -> Col(listOf(mark(27f, c), txt(camera, 20f, c, faces.medium, .1f), settingsLine(TINY + 1, Shade.alpha(c, .92f), faces.regular, "   ", .03f)), 22f) } }
         })
         add(t("image_gradient", "Gradient border", Category.IMAGE, Ground.GRADIENT, badge = Badge.NEW) {
-            val m = margin(70f)
-            around(m, m, m, m + 80f, corner = 18f, shadow = .4f) { put(Row(listOf(mark(26f), settingsLine(23f, ink)), 26f).fit(pw), on.centerX(), on.bottom + (h - on.bottom) / 2 + 4f, .5f, .5f) }
+            under(margin(78f), 56f, Col(listOf(Row(listOf(head(camera, 25f), txt(lens, 25f, ink, faces.light)), 13f), settingsLine(TINY + 1, soft, faces.medium)), 23f), 62f, corner = 18f, shadow = .55f)
         })
 
         // ---- liquid glass
+        fun Sheet.onGlass(area: RectF): Pair<Boolean, Int> = (kit.brightness(area) < .56f).let { it to if (it) Color.WHITE else 0xFF16181C.toInt() }
         add(t("glass_bar", "Liquid glass", Category.GLASS, Ground.BLUR_DARK, INFO, badge = Badge.HOT) {
             full {
-                val gw = pw - 80f; val gh = 124f; val dark = brightness(RectF(.04f, .82f, .96f, .97f)) < .5f
-                val c = if (dark) Color.WHITE else 0xFF101114.toInt(); val s = if (dark) 0xFFE0E3E9.toInt() else 0xFF3A3D43.toInt()
-                val left = Col(listOf(txt(camera, 32f, c, faces.bold), txt(dateTime, 19f, s)), 8f, Align.START).fit(gw * .32f, 96f)
-                val right = Col(listOf(settingsLine(23f, c, faces.bold), txt(coordinates ?: lens, 18f, s)), 9f, Align.START).fit(gw * .4f, 96f)
-                val m = mark(24f, c).fit(gw * .17f, 80f)
-                val inner = Shape(gw, gh) { x, y ->
-                    left.draw(this, x + 38f, y + (gh - left.h) / 2); right.draw(this, x + gw - 38f - right.w, y + (gh - right.h) / 2)
-                    if (m.w > 0) { m.draw(this, x + gw - 38f - right.w - 36f - m.w, y + (gh - m.h) / 2); rule(56f, 2f, Shade.alpha(c, .4f)).draw(this, x + gw - 38f - right.w - 19f, y + (gh - 56f) / 2) }
-                }
-                if (left.w + right.w + m.w > 0) put(glass(inner, gw, gh, 40f, on, dark), on.centerX(), on.bottom - 38f, .5f, 1f)
+                val gw = pw - 84f; val gh = 120f; val (dark, c) = onGlass(RectF(.04f, .82f, .96f, .97f)); val s = Shade.alpha(c, .8f)
+                val left = Col(listOf(txt(camera, 27f, c, faces.semi), txt(dateTime, TINY, s, faces.regular)), 17f, Align.START)
+                val right = Row(listOf(mark(21f, c), rule(56f, 1.6f, Shade.alpha(c, .45f)), Col(listOf(settingsLine(22f, c, faces.semi), txt(coordinates ?: lens, TINY, s, faces.regular)), 17f, Align.START)), 24f)
+                if (left.w + right.w > 0) put(glass(Ends.of(gw - 84f, left, right, maxH = 80f), gw, gh, 38f, on, dark), on.centerX(), on.bottom - 42f, .5f, 1f)
             }
         })
         add(t("glass_travel", "Travel glass", Category.GLASS, Ground.BLUR_DARK, INFO, texts = mapOf(Slot.PLACE to "Hà Nội", Slot.LINE to "Việt Nam")) {
             full {
-                val dark = brightness(RectF(.04f, .7f, .5f, .97f)) < .5f; val c = if (dark) Color.WHITE else 0xFF101114.toInt(); val s = if (dark) 0xFFE0E3E9.toInt() else 0xFF3A3D43.toInt()
-                val inner = Col(listOf(txt(place ?: camera, 58f, c, faces.serif), txt(slot(Slot.LINE), 23f, s), rule(70f, 3f, Kit.ALPHA_ORANGE, false), txt(dateTime, 22f, c), txt(coordinates, 18f, s), Row(listOf(mark(19f, c), settingsLine(18f, s)), 16f)), 13f, Align.START).fit(pw * .6f, ph * .6f)
-                if (inner.w > 0) put(glass(inner, inner.w + 84f, inner.h + 70f, 38f, on, dark), 44f, on.bottom - 44f, 0f, 1f)
+                val (dark, c) = onGlass(RectF(.04f, .66f, .45f, .97f)); val s = Shade.alpha(c, .8f)
+                val inner = Col(listOf(txt(place ?: camera, 60f, c, faces.serif), txt(slot(Slot.LINE).uppercase(), 15f, s, faces.medium, .24f), Gap(1f, 6f), rule(46f, 1.6f, Shade.alpha(c, .6f), false), Gap(1f, 6f), txt(dateTime, TINY, c, faces.regular, .03f), txt(coordinates, TINY, s, faces.regular, .03f), Row(listOf(mark(14f, c), txt(camera.takeIf { place != null }, TINY, s, faces.regular)), 14f)), 17f, Align.START).fit(pw * .6f, ph * .62f)
+                if (inner.w > 0) put(glass(inner, max(330f, inner.w + 96f), inner.h + 92f, 40f, on, dark), 48f, on.bottom - 48f, 0f, 1f)
             }
         })
         add(t("glass_minimal", "Minimal glass", Category.GLASS, Ground.BLUR_DARK, INFO, badge = Badge.NEW) {
             full {
-                val dark = brightness(RectF(.2f, .85f, .8f, .97f)) < .5f; val c = if (dark) Color.WHITE else 0xFF101114.toInt()
-                val inner = Row(listOf(mark(22f, c), settingsLine(23f, c, faces.bold)), 26f).fit(pw * .8f)
-                if (inner.w > 0) put(glass(inner, inner.w + 76f, 78f, 39f, on, dark), on.centerX(), on.bottom - 42f, .5f, 1f)
+                val (dark, c) = onGlass(RectF(.25f, .87f, .75f, .97f))
+                val inner = Row(listOf(mark(17f, c), rule(22f, 1.6f, Shade.alpha(c, .45f)), settingsLine(19f, c, faces.medium)), 24f).fit(pw * .8f)
+                if (inner.w > 0) put(glass(inner, inner.w + 80f, 68f, 34f, on, dark), on.centerX(), on.bottom - 46f, .5f, 1f)
             }
         })
         add(t("glass_three", "Three columns", Category.GLASS, Ground.BLUR_DARK, INFO) {
             full {
-                val gw = pw - 80f; val gh = 160f; val dark = brightness(RectF(.04f, .8f, .96f, .97f)) < .5f; val c = if (dark) Color.WHITE else 0xFF101114.toInt(); val s = if (dark) 0xFFD5D9E1.toInt() else 0xFF3A3D43.toInt()
-                fun cell(name: String, value: String?) = if (value == null) null else Col(listOf(txt(value, 34f, c, faces.bold), txt(name, 15f, s, faces.medium, .08f)), 6f)
-                val cells = listOfNotNull(cell("APERTURE", aperture?.let { "f/$it" }), cell("SHUTTER", shutter), cell("ISO", iso))
-                val inner = Shape(gw, gh) { x, y ->
-                    val head = Row(listOf(mark(17f, c), txt(camera, 21f, c, faces.bold)), 14f).fit(gw * .8f); head.draw(this, x + (gw - head.w) / 2, y + 20f)
-                    cells.forEachIndexed { i, b -> val cw = (gw - 60f) / cells.size; val f = b.fit(cw - 20f, 76f); f.draw(this, x + 30f + cw * i + (cw - f.w) / 2, y + 62f); if (i > 0) rule(56f, 1.6f, Shade.alpha(c, .35f)).draw(this, x + 30f + cw * i, y + 72f) }
+                val gw = min(pw - 84f, 900f); val (dark, c) = onGlass(RectF(.15f, .78f, .85f, .97f)); val s = Shade.alpha(c, .72f)
+                fun cell(name: String, value: String?) = if (value == null) null else Col(listOf(txt(value, 34f, c, faces.light), txt(name, 13f, s, faces.medium, .16f)), 19f)
+                val cells = listOfNotNull(cell("APERTURE", opening()), cell("SHUTTER", shutter), cell("ISO", iso))
+                val top = Row(listOf(mark(15f, c), txt(camera, 19f, c, faces.medium)), 16f).fit(gw * .8f)
+                val inner = Shape(gw, 150f) { x, y ->
+                    top.draw(this, x + (gw - top.w) / 2, y + 12f)
+                    cells.forEachIndexed { i, b -> val cw = (gw - 40f) / cells.size; val f = b.fit(cw - 24f, 80f); f.draw(this, x + 20f + cw * i + (cw - f.w) / 2, y + 78f); if (i > 0) rule(54f, 1.4f, Shade.alpha(c, .32f)).draw(this, x + 20f + cw * i, y + 80f) }
                 }
-                if (cells.isNotEmpty()) put(glass(inner, gw, gh, 38f, on, dark), on.centerX(), on.bottom - 38f, .5f, 1f)
+                if (cells.isNotEmpty()) put(glass(inner, gw, 190f, 42f, on, dark), on.centerX(), on.bottom - 46f, .5f, 1f)
             }
         })
         add(t("glass_palette", "Glass palette", Category.GLASS, Ground.BLUR_DARK, INFO - Control.FIELDS, badge = Badge.NEW) {
             full {
-                val dark = brightness(RectF(.1f, .75f, .9f, .97f)) < .5f; val c = if (dark) Color.WHITE else 0xFF101114.toInt()
-                val d = 74f
-                val cells = palette.take(6).map { s -> Col(listOf(Shape(d, d) { x, y -> drawRoundRect(RectF(x, y, x + d, y + d), 20f, 20f, paint(s.color)); drawRoundRect(RectF(x + 1, y + 1, x + d - 1, y + d - 1), 19f, 19f, paint(0x59FFFFFF) { style = Paint.Style.STROKE; strokeWidth = 2f }) }, txt(Shade.hex(s.color), 15f, c, faces.medium)), 10f) }
-                val inner = Col(listOf(Row(cells, 26f), mark(18f, c)), 20f).fit(pw * .84f)
-                put(glass(inner, inner.w + 72f, inner.h + 58f, 38f, on, dark), on.centerX(), on.bottom - 40f, .5f, 1f)
+                val tall = ph > pw * .95f; val gw = pw - 2 * if (tall) 70f else 60f; val across = if (tall) 3 else 6; val d = if (tall) 128f else 84f
+                val (dark, c) = onGlass(RectF(.06f, if (tall) .7f else .74f, .94f, .97f))
+                val cells = colours(6).map { col -> Col(listOf(disc(d, col, 0x40FFFFFF, 1.6f), txt(Shade.hex(col), if (tall) 21f else 16f, c, faces.medium, .08f)), if (tall) 27f else 20f) }
+                val inner = Col(cells.chunked(across).map { r -> Shape(gw - 60f, r.maxOf { it.h }) { x, y -> val cw = (gw - 60f) / across; r.forEachIndexed { i, b -> b.draw(this, x + cw * i + (cw - b.w) / 2, y) } } }, 48f)
+                put(glass(inner, gw, inner.h + if (tall) 116f else 84f, 44f, on, dark), on.centerX(), on.bottom - if (tall) 70f else 60f, .5f, 1f)
             }
         })
 
         // ---- information bar
         add(t("bar_two_lines", "Classic, two lines", Category.BAR, badge = Badge.HOT) {
-            bar(132f) { mid, l, r ->
-                put(names(32f).fit(pw * .4f, 100f), l, mid, 0f, .5f)
-                val right = Col(listOf(settingsLine(27f, ink, faces.bold), txt(dateTime, 20f, soft)), 9f, Align.START).fit(pw * .36f, 100f)
-                put(Row(listOf(mark(27f).fit(pw * .16f, 70f), rule(62f, 2f, faint), right), 22f), r, mid, 1f, .5f)
-            }
+            bar(142f, pair(head(camera, 33f), quiet(lens ?: dateTime, 24f), 19f), Row(listOf(mark(23f), rule(70f, 1.6f, 0xFFDCDEE2.toInt().let { if (darkGround) faint else it }), pair(settingsLine(29f, ink, faces.semi), quiet(dateTime, 24f), 19f)), 24f))
         })
         add(t("bar_both_sides", "Both sides", Category.BAR) {
-            bar(118f, 24f) { mid, l, r ->
-                put(mark(32f), l, mid - margin(24f) * .3f, 0f, .5f)
-                put(Row(listOf(txt(camera, 26f, ink, faces.bold), rule(34f, 2f, faint), settingsLine(23f, soft)), 20f).fit(pw * .62f), r, mid - margin(24f) * .3f, 1f, .5f)
-            }
+            bar(116f, head(camera, 27f), Col(listOf(mark(17f), Row(listOf(disc(8f, Kit.ORANGE), settingsLine(TINY, soft, faces.regular)), 11f)), 17f, Align.END), edge = 14f, inset = 40f)
         })
         add(t("bar_one_line", "One line", Category.BAR) {
-            bar(96f) { mid, l, r ->
-                put(txt(camera, 27f, ink, faces.bold).fit(pw * .32f), l, mid, 0f, .5f); put(mark(26f).fit(pw * .24f, 70f), on.centerX(), mid, .5f, .5f); put(settingsLine(22f, soft).fit(pw * .34f), r, mid, 1f, .5f)
+            around(0f, 0f, 0f, 94f) {
+                val mid = on.bottom + 47f
+                put(mark(19f).fit(pw * .24f, 60f), on.centerX(), mid, .5f, .5f); put(head(camera, 21f).fit(pw * .32f), 50f, mid, 0f, .5f); put(settingsLine(TINY + 1, soft, faces.regular).fit(pw * .33f), w - 50f, mid, 1f, .5f)
             }
         })
-        add(t("bar_mark", "Logo only", Category.BAR, uses = LOOK + Control.MARK) { bar(130f) { mid, _, _ -> put(mark(40f), on.centerX(), mid, .5f, .5f) } })
+        add(t("bar_mark", "Logo only", Category.BAR, uses = LOOK + Control.MARK) { around(0f, 0f, 0f, 122f) { put(mark(25f), on.centerX(), on.bottom + 61f, .5f, .5f) } })
         add(t("bar_on_photo", "On the photo", Category.BAR, Ground.BLACK, INFO) {
             full {
-                val c = over(0f, .88f, 1f, 1f); val k = if (c == Color.WHITE) .55f else 0f; val s = if (c == Color.WHITE) 0xFFE6E8EC.toInt() else 0xFF33363B.toInt()
-                put(onPhoto(names(30f, c, s), k).fit(pw * .42f), 44f, on.bottom - 40f, 0f, 1f)
-                put(onPhoto(Col(listOf(mark(26f, c), settingsLine(22f, c)), 14f, Align.END), k).fit(pw * .46f), on.right - 44f, on.bottom - 40f, 1f, 1f)
+                written(RectF(0f, .86f, 1f, .98f), .34f, w / 2, on.bottom - 48f, .5f, 1f, 1f) { c ->
+                    val left = Col(listOf(txt(camera, HEAD, c, faces.semi), txt(lens ?: dateTime, 19f, Shade.alpha(c, .9f), faces.regular)), 17f, Align.START); val right = Col(listOf(mark(21f, c), settingsLine(19f, c, faces.medium)), 19f, Align.END)
+                    Ends.of(w - 108f, left, right)
+                }
             }
         })
 
         // ---- beside the photo
-        fun beside(onLeft: Boolean): Sheet.() -> Unit = {
-            val room = if (onLeft) on.left else w - on.right
-            with(kit) { put(Col(listOf(mark(30f), txt(camera, 26f, ink, faces.bold), rule(50f, 2f, faint, false), boxes(26f, gap = 30f, column = true)), 30f).fit(room - 50f, ph * .96f), if (onLeft) room / 2 else on.right + room / 2, on.centerY(), .5f, .5f) }
-        }
-        add(t("side_glass", "Frosted side", Category.SIDE, Ground.BLUR_LIGHT, badge = Badge.HOT) { val m = margin(60f); around(270f, m, m, m, corner = 20f, shadow = .5f, f = beside(true)) })
-        add(t("side_left", "Space on the left", Category.SIDE) { val m = margin(46f); around(260f, m, m, m, f = beside(true)) })
-        add(t("side_classic", "Logo left, settings right", Category.SIDE) {
-            val m = margin(46f); val room = 230f
-            around(room, m, room, m) {
-                put(Col(listOf(mark(30f), txt(camera, 22f, soft)), 16f).fit(room - 40f), room / 2, on.centerY(), .5f, .5f)
-                put(boxes(27f, gap = 34f, column = true).fit(room - 60f, ph * .94f), on.right + room / 2, on.centerY(), .5f, .5f)
-            }
-        })
-        add(t("side_right", "Space on the right", Category.SIDE) { val m = margin(46f); around(m, m, 260f, m, f = beside(false)) })
+        fun Kit.details(s: Side) = Col(listOf(mark(45f * s.k), Gap(1f, 22f * s.k), chipColumn(s.width, 53f * s.k, 58f * s.k)), 32f * s.k, Align.CENTER)
+        fun beside(at: Int): Kit.() -> Comp = { page(at, .17f, corner = 14f, shadow = .5f) { s -> put(details(s).fit(s.width * 1.05f, h * .84f), if (at < 0) s.right else s.left, h / 2, .5f, .5f) } }
+        add(t("side_glass", "Frosted side", Category.SIDE, Ground.BLUR_DARK, badge = Badge.HOT, f = beside(1)))
+        add(t("side_left", "Space on the left", Category.SIDE, f = beside(1)))
+        add(t("side_classic", "Logo left, settings right", Category.SIDE) { page(0, .15f, corner = 14f, shadow = .5f) { s ->
+            put(Col(listOf(mark(38f * s.k), txt(camera, 27f * s.k, soft, faces.regular)), 30f * s.k).fit(s.width), s.left, h / 2, .5f, .5f); put(chipColumn(s.width, 53f * s.k, 58f * s.k).fit(s.width, h * .84f), s.right, h / 2, .5f, .5f)
+        } })
+        add(t("side_right", "Space on the right", Category.SIDE, f = beside(-1)))
         add(t("side_strip", "Three boxes", Category.SIDE) {
-            bar(150f) { mid, l, r ->
-                put(names(34f).fit(pw * .4f, 110f), l, mid, 0f, .5f)
-                put(Row(listOf(mark(28f), rule(70f, 2f, faint), boxes(26f, gap = 32f)), 28f).fit(pw * .54f, 116f), r, mid, 1f, .5f)
-            }
+            under(margin(16f), 40f, Col(listOf(Row(listOf(head(camera, 24f), rule(22f, 1.6f, 0xFFC4C6CB.toInt()), mark(17f)), 17f), chipRow(35f, 66f)), 31f), 40f)
         })
 
         // ---- cards
-        add(t("card_classic", "Classic card", Category.CARD) { val m = margin(40f); around(m, m, m, 190f, corner = 16f) { put(Col(listOf(mark(34f), settingsLine(24f, soft, join = "   ")), 20f).fit(pw), on.centerX(), on.bottom + 96f, .5f, .5f) } })
-        add(t("card_mark", "Card with logo", Category.CARD, uses = LOOK + Control.MARK) { val m = margin(40f); around(m, m, m, 160f, corner = 16f) { put(mark(40f), on.centerX(), on.bottom + 81f, .5f, .5f) } })
-        add(t("card_settings", "Card with settings", Category.CARD) { val m = margin(40f); around(m, m, m, 160f, corner = 16f) { put(settingsLine(31f, ink, faces.bold, "    ").fit(pw), on.centerX(), on.bottom + 81f, .5f, .5f) } })
-        add(t("card_row", "Card with camera name", Category.CARD, badge = Badge.HOT) { val m = margin(40f); around(m, m, m, 160f, corner = 16f) { put(Row(listOf(mark(34f), rule(44f, 2.4f, faint), txt(camera, 42f, ink, faces.bold)), 28f).fit(pw), on.centerX(), on.bottom + 81f, .5f, .5f) } })
+        add(t("card_classic", "Classic card", Category.CARD) { under(margin(14f), 34f, Col(listOf(mark(20f), settingsLine(TINY, soft, faces.regular, "   ")), 19f), 40f) })
+        add(t("card_mark", "Card with logo", Category.CARD, uses = LOOK + Control.MARK) { under(margin(14f), 38f, mark(23f), 46f) })
+        add(t("card_settings", "Card with settings", Category.CARD) { under(margin(14f), 36f, settingsLine(TEXT, ink, faces.medium, "    "), 44f) })
+        add(t("card_row", "Card with camera name", Category.CARD, badge = Badge.HOT) { under(margin(14f), 38f, Row(listOf(mark(21f), txt(camera, 25f, ink, faces.medium)), 24f), 46f) })
 
         // ---- colours of the photo
         val color = LOOK + INFO
-        add(t("color_classic", "Classic colours", Category.COLOR, uses = color, badge = Badge.HOT) { val m = margin(40f); around(m, m, m, 220f) { put(dots(5, 82f, 56f, 19f).fit(pw * .96f), on.centerX(), on.bottom + 112f, .5f, .5f) } })
-        add(t("color_fine", "Fine colours", Category.COLOR, uses = color) {
-            val m = margin(40f)
-            around(m, m, m, 180f) { put(Col(listOf(mark(26f), txt(camera, 22f, soft)), 12f, Align.START).fit(pw * .36f), on.left + 8f, on.bottom + 90f, 0f, .5f); put(dots(5, 58f, 30f, 14f).fit(pw * .56f), on.right - 8f, on.bottom + 90f, 1f, .5f) }
+        add(t("color_classic", "Classic colours", Category.COLOR, uses = color, badge = Badge.HOT) {
+            around(margin(14f), margin(14f), margin(14f), 196f) { val c = colours(5); val step = w / c.size
+                c.forEachIndexed { i, col -> put(disc(76f, col), step * (i + .5f), on.bottom + 80f, .5f, .5f); put(txt(Shade.hex(col), TINY, soft, faces.regular, .03f), step * (i + .5f), on.bottom + 148f, .5f, .5f) } }
+        })
+        add(t("color_fine", "Fine colours", Category.COLOR, uses = color, badge = Badge.NEW) {
+            val m = margin(48f)
+            around(m, m, m, 142f) { put(Ends.of(pw, pair(head(camera, 24f), settingsLine(TINY, soft, faces.regular)), Row(colours(5).map { disc(42f, it) }, 17f)), on.centerX(), on.bottom + 71f, .5f, .5f) }
         })
         add(t("color_base", "Colour strip", Category.COLOR, uses = color) {
-            val s = palette.take(6)
-            around(0f, 0f, 0f, 190f) {
-                put(Shape(w, 110f) { x, y -> val cw = this@around.w / s.size; s.forEachIndexed { i, c -> drawRect(x + cw * i, y, x + cw * (i + 1) + .5f, y + 110f, paint(c.color)) } }, 0f, on.bottom)
-                put(Row(s.map { c -> Boxed(txt(Shade.hex(c.color), 19f, soft, faces.medium), w / s.size, 40f) }, 0f), 0f, on.bottom + 130f)
-            }
+            val m = margin(48f)
+            around(m, m, m, 196f) { val c = colours(6); val gap = 10f; val cw = (pw - gap * (c.size - 1)) / c.size
+                c.forEachIndexed { i, col -> val x = on.left + (cw + gap) * i; put(Shape(cw, 84f) { a, b -> drawRect(a, b, a + cw, b + 84f, paint(col)) }, x, on.bottom + 26f); put(txt(Shade.hex(col), 17f, soft, faces.mono), x, on.bottom + 130f) } }
         })
-        add(t("color_art", "Art colour card", Category.COLOR, Ground.PAPER, color, badge = Badge.NEW, texts = mapOf(Slot.TITLE to "Poetry of light")) {
-            val m = margin(56f)
-            around(m, 210f, m, 190f) {
-                put(title(66f).fit(pw * .74f), on.left, 105f, 0f, .5f); put(txt(date("MMMM yyyy") ?: "", 22f, soft, faces.serif).fit(pw * .24f), on.right, 118f, 1f, .5f)
-                val s = palette.take(5)
-                put(Row(s.map { c -> Shape(76f, 46f) { x, y -> drawRect(x, y, x + 76.5f, y + 46f, paint(c.color)) } }, 0f).fit(pw * .42f), on.left, on.bottom + 95f, 0f, .5f)
-                put(Col(listOf(Row(listOf(mark(20f), txt(camera, 25f, ink, faces.bold)), 14f), settingsLine(20f, soft)), 9f, Align.END).fit(pw * .52f), on.right, on.bottom + 95f, 1f, .5f)
+        add(t("color_art", "Art colour card", Category.COLOR, uses = color, texts = mapOf(Slot.TITLE to "Màu của nắng")) {
+            val m = margin(62f)
+            around(m, 206f, m, 164f, corner = 14f) {
+                put(Col(listOf(txt(slot(Slot.TITLE), 54f, ink, faces.regular), quiet(date("MMMM yyyy"), 18f)), 26f, Align.START).fit(pw), on.left, 106f, 0f, .5f)
+                val c = palette.take(6).sortedByDescending { it.share }; val total = c.sumOf { it.share.toDouble() }.toFloat().coerceAtLeast(.01f); val sw = pw * .33f
+                val strip = Shape(sw, 24f) { x, y -> var at = x; c.forEach { s -> val e = at + sw * s.share / total; drawRect(at, y, e + .6f, y + 24f, paint(s.color)); at = e } }
+                put(Ends.of(pw, strip, pair(txt(camera, 24f, ink, faces.medium), settingsLine(TINY, soft, faces.regular), align = Align.END)), on.centerX(), on.bottom + 80f, .5f, .5f)
             }
         })
 
         // ---- travel tickets
-        add(t("ticket_classic", "Old ticket", Category.TICKET, Ground.COLOR, INFO + setOf(Control.GROUND, Control.SHADOW), badge = Badge.HOT, texts = mapOf(Slot.PLACE to "HÀ NỘI", Slot.LINE to "Việt Nam")) {
-            val m = 70f; val stub = 250f; val notch = 24f; val white = 0xFFFDFCF8.toInt(); val dark = 0xFF1B2430.toInt(); val grey = 0xFF6B7480.toInt()
-            val s = Sheet(this, pw + 2 * m, ph + stub + 2 * m, RectF(m, m, m + pw, m + ph))
-            val form = Path().apply { addRoundRect(RectF(m, m, m + pw, m + ph + stub), 26f, 26f, Path.Direction.CW); op(Path().apply { addCircle(m, m + ph + 2f, notch, Path.Direction.CW); addCircle(m + pw, m + ph + 2f, notch, Path.Direction.CW) }, Path.Op.DIFFERENCE) }
-            s.put(Shadowed(Shape(s.w, s.h) { x, y -> save(); translate(x, y); drawPath(form, paint(white)); restore() }, 26f, 14f, .32f * style.shadow * 2), 0f, 0f)
-            s.put(Shape(s.w, s.h) { x, y -> save(); translate(x, y); clipPath(form); photo(corner = 0f).draw(this, m, m); restore() }, 0f, 0f)
-            s.put(Shape(pw, 3f) { x, y -> var i = x + notch + 14; while (i < x + pw - notch - 20) { drawCircle(i, y + 1.5f, 2.6f, paint(0xFFB9BEC5.toInt())); i += 14f } }, m, m + ph + 1f)
-            val no = "No. " + photo.name.filter { it.isDigit() }.takeLast(6).ifEmpty { "000001" }
-            s.put(Col(listOf(txt(place ?: camera, 68f, dark, faces.narrow, .03f), txt(slot(Slot.LINE), 24f, grey), Row(listOf(txt(date("dd.MM.yyyy"), 22f, dark, faces.mono), txt(no, 22f, dark, faces.mono)), 30f)), 15f, Align.START).fit(pw * .56f, stub - 50f), m + 44f, m + ph + stub / 2 + 4f, 0f, .5f)
-            s.put(Col(listOf(Barcode((camera ?: "SONY").filter { it.code in 32..126 }.ifBlank { "SONY" } + " " + (date("yyyyMMdd") ?: ""), 300f, 84f, dark), Row(listOf(mark(17f, dark), txt(camera, 18f, dark, faces.bold)), 12f), settingsLine(17f, grey, faces.mono)), 14f, Align.END).fit(pw * .36f, stub - 56f), m + pw - 44f, m + ph + stub / 2 + 4f, 1f, .5f)
+        fun Kit.digits() = photo.name.filter { it.isDigit() }.takeLast(5).ifEmpty { "00001" }
+        fun Kit.number() = "NO." + digits()
+        /** A real bar code (Code 128) of the photo's number. */
+        fun Kit.code(w: Float, h: Float, color: Int) = Barcode(digits(), w, h, color)
+        add(t("ticket_classic", "Old ticket", Category.TICKET, Ground.PHOTO, INFO + setOf(Control.GROUND, Control.SHADOW), badge = Badge.HOT, texts = mapOf(Slot.PLACE to "HÀ NỘI"), tone = .86f) {
+            val stub = 520f; val notch = 47f; val pad = 104f; val x0 = pw * .158f; val y0 = x0 * if (ph > pw * .95f) 1.1f else 1.35f; val deep = tone(.55f, .105f)
+            val s = Sheet(this, pw + 2 * x0, ph + stub + 2 * y0, RectF(x0, y0, x0 + pw, y0 + ph)); val cut = y0 + ph; val end = cut + stub
+            val form = Path().apply { addRoundRect(RectF(x0, y0, x0 + pw, end), 46f, 46f, Path.Direction.CW); op(Path().apply { addCircle(x0, cut, notch, Path.Direction.CW); addCircle(x0 + pw, cut, notch, Path.Direction.CW) }, Path.Op.DIFFERENCE) }
+            s.put(Shadowed(Shape(s.w, s.h) { x, y -> save(); translate(x, y); drawPath(form, paint(Color.WHITE)); restore() }, 40f, 18f, .2f * style.shadow * 2), 0f, 0f)
+            s.put(Shape(s.w, s.h) { x, y -> save(); translate(x, y); clipPath(form); photo(corner = 0f).draw(this, x0, y0); restore() }, 0f, 0f)
+            s.put(dashes(pw - 2 * notch - 24f, 15f, 13f, 5f, Color.WHITE), x0 + pw / 2, cut + .5f, .5f, 1f)
+            s.put(Col(listOf(txt((place ?: camera)?.uppercase(), 86f, deep, faces.bold, .05f), txt(date("yyyy-MM"), 52f, deep, faces.medium, .02f)), 58f, Align.START).fit(pw - 2 * pad, 230f), x0 + pad, cut + 92f)
+            val code = code(392f, 80f, deep)
+            s.put(txt(number(), 34f, deep, faces.medium, .05f), x0 + pad, end - 88f, 0f, 1f)
+            s.put(Col(listOf(txt(("SONY " + (camera ?: "")).trim().uppercase(), 34f, deep, faces.medium, .05f).fit(392f), code), 28f, Align.START), x0 + pw - pad, end - 88f, 1f, 1f)
             s.done()
         })
-        add(t("ticket_train", "Train ticket", Category.TICKET, Ground.COLOR, INFO + setOf(Control.GROUND, Control.SHADOW), texts = mapOf(Slot.PLACE to "ĐÀ LẠT", Slot.LINE to "Lâm Đồng")) {
-            val m = 80f; val stub = 330f; val notch = 22f; val cream = 0xFFF7F1E1.toInt(); val dark = 0xFF1F3B32.toInt(); val x0 = m + 26f; val y0 = m + 26f
-            val w = 26f + pw + 26f + stub; val h = ph + 52f; val cut = m + pw + 52f
-            val s = Sheet(this, w + 2 * m, h + 2 * m, RectF(x0, y0, x0 + pw, y0 + ph))
-            val form = Path().apply { addRoundRect(RectF(m, m, m + w, m + h), 24f, 24f, Path.Direction.CW); op(Path().apply { addCircle(cut, m, notch, Path.Direction.CW); addCircle(cut, m + h, notch, Path.Direction.CW) }, Path.Op.DIFFERENCE) }
-            s.put(Shadowed(Shape(s.w, s.h) { x, y -> save(); translate(x, y); drawPath(form, paint(cream)); restore() }, 26f, 14f, .45f * style.shadow * 2), 0f, 0f)
-            s.put(photo(corner = 8f), x0, y0)
-            s.put(Shape(3f, h) { x, y -> var i = y + notch + 12; while (i < y + h - notch - 16) { drawRect(x, i, x + 3f, i + 10f, paint(0x661F3B32)); i += 20f } }, cut - 1.5f, m)
-            val text = Col(listOf(mark(22f, dark), txt(place ?: camera, 62f, dark, faces.narrow, .03f), txt(slot(Slot.LINE), 23f, 0xFF5B7369.toInt()), rule(200f, 2.4f, dark, false), txt(date("dd/MM/yyyy"), 25f, dark, faces.mono), txt(time(), 25f, dark, faces.mono), txt(camera, 23f, dark, faces.bold), settingsLine(17f, 0xFF5B7369.toInt(), faces.mono), Gap(1f, 6f), Barcode("SCAI " + (date("yyyyMMdd") ?: "00000000"), 230f, 70f, dark)), 15f, Align.START)
-            s.put(text.fit(stub - 70f, h - 70f), cut + (stub - 26f) / 2 + 6f, m + h / 2, .5f, .5f)
+        add(t("ticket_train", "Train ticket", Category.TICKET, Ground.PHOTO, INFO + setOf(Control.GROUND, Control.SHADOW), texts = mapOf(Slot.PLACE to "ĐÀ LẠT", Slot.LINE to "Lâm Đồng"), tone = .9f) {
+            val stub = 470f; val notch = 34f; val pad = 68f; val m = 150f; val tall = ph > pw * .95f; val y0 = if (tall) 190f else 330f
+            val paper = tone(.975f, .018f); val deep = tone(.36f, .075f); val mid = tone(.52f, .07f)
+            val s = Sheet(this, pw + stub + 2 * m, ph + 2 * y0, RectF(m, y0, m + pw, y0 + ph)); val cut = m + pw; val end = y0 + ph
+            val form = Path().apply { addRoundRect(RectF(m, y0, cut + stub, end), 38f, 38f, Path.Direction.CW); op(Path().apply { addCircle(cut, y0, notch, Path.Direction.CW); addCircle(cut, end, notch, Path.Direction.CW) }, Path.Op.DIFFERENCE) }
+            s.put(Shadowed(Shape(s.w, s.h) { x, y -> save(); translate(x, y); drawPath(form, paint(paper)); restore() }, 48f, 24f, .3f * style.shadow * 2), 0f, 0f)
+            s.put(Shape(s.w, s.h) { x, y -> save(); translate(x, y); clipPath(form); clipRect(m, y0, cut, end); photo(corner = 0f).draw(this, m, y0); restore() }, 0f, 0f)
+            s.put(dashes(ph - 2 * notch - 24f, 15f, 13f, 5f, paper, vertical = true), cut + .5f, y0 + ph / 2, 1f, .5f)
+            val name = (place ?: camera ?: "SONY").uppercase().split(' ').filter { it.isNotBlank() }.let { if (it.size in 2..3 && place != null) it else listOf(it.joinToString(" ")) }
+            val top = Col(name.map { txt(it, 92f, deep, faces.bold, .02f) }, 32f, Align.START).let { n -> Col(listOf(n, Gap(1f, 3f), txt(slot(Slot.LINE), 27f, mid, faces.regular), Gap(1f, 4f), txt(date("yyyy.MM.dd"), 37f, deep, faces.medium, .02f), txt(time(), 27f, mid, faces.regular, .02f)), 27f, Align.START) }
+            s.put(top.fit(stub - 2 * pad + 10f, ph * .56f), cut + pad, y0 + 78f)
+            s.put(Col(listOf(mark(20f, deep), txt(camera, 22f, deep, faces.medium), settingsLine(17f, mid, faces.regular).fit(stub - 2 * pad), Gap(1f, 6f), code(stub - 2 * pad, 72f, deep), txt(number(), 18f, mid, faces.regular, .08f)), 20f, Align.START).fit(stub - 2 * pad, ph * .4f), cut + pad, end - 74f, 0f, 1f)
             s.done()
         })
 
         // ---- light and colour
         add(t("light_four", "Four colours", Category.LIGHT, Ground.BLACK, setOf(Control.MARK), badge = Badge.NEW) {
             full {
-                val chosen = palette.sortedByDescending { it.share * (.2f + Shade.lab(it.color).let { l -> kotlin.math.hypot(l[1], l[2]) }) }.take(4)
-                // A ring marks the place that each colour comes from; the same colours stand in a column.
-                chosen.forEach { s -> put(Shadowed(Shape(44f, 44f) { x, y -> drawCircle(x + 22f, y + 22f, 22f, paint(Color.WHITE)); drawCircle(x + 22f, y + 22f, 17.5f, paint(s.color)) }, 9f, 3f, .45f), (s.x * pw).coerceIn(50f, pw - 50f), (s.y * ph).coerceIn(50f, ph - 50f), .5f, .5f) }
-                put(Col(chosen.map { s -> Row(listOf(Shape(58f, 58f) { x, y -> drawCircle(x + 29f, y + 29f, 29f, paint(Color.WHITE)); drawCircle(x + 29f, y + 29f, 25f, paint(s.color)) }, onPhoto(txt(Shade.hex(s.color), 19f, Color.WHITE, faces.medium))), 14f) }, 16f, Align.START), 44f, on.bottom - 42f, 0f, 1f)
-                put(onPhoto(mark(26f, Color.WHITE)), on.right - 44f, on.bottom - 42f, 1f, 1f)
+                val chosen = palette.sortedByDescending { it.share * (.2f + Shade.lab(it.color).let { l -> kotlin.math.hypot(l[1], l[2]) }) }.take(4).map { it.color }
+                shade(.3f); put(Shadowed(Col(listOf(Row(chosen.map { disc(46f, it, Color.WHITE, 3.5f) }, 24f), mark(15f, Color.WHITE)), 30f), 14f, 4f, .35f), on.centerX(), on.bottom - 58f, .5f, 1f)
             }
         })
-        add(t("light_walk", "Colour walk", Category.LIGHT, Ground.PHOTO, INFO + Control.GROUND, badge = Badge.HOT, texts = mapOf(Slot.TITLE to "Color Walk", Slot.PLACE to "Hà Nội")) {
-            val top = ph * .62f
-            around(0f, top, 0f, 0f) {
-                put(Col(listOf(title(84f, ink, faces.serif), line(listOf(place, dateTime), 26f, ink, join = "   ·   ")), 20f, Align.START).fit(pw * .86f, top * .6f), 56f, top - 50f, 0f, 1f)
-                put(txt(Shade.hex(base), 23f, ink, faces.mono), 56f, 54f); put(mark(24f), w - 56f, 58f, 1f, 0f)
-            }
+        add(t("light_walk", "Colour walk", Category.LIGHT, Ground.PHOTO, INFO + Control.GROUND, badge = Badge.HOT, texts = mapOf(Slot.PLACE to "Hà Nội"), tone = .43f) {
+            val top = min(ph * .84f, pw * .8f)
+            around(0f, top, 0f, 0f) { put(Col(listOf(txt(place ?: camera, 25f, ink, faces.medium, .12f), txt(info.taken?.takeIf { shows(Field.TIME) }?.let { java.time.format.DateTimeFormatter.ofPattern("hh:mm a", java.util.Locale.US).format(it) } ?: date(), 18f, soft, faces.regular, .14f)), 27f).fit(pw * .8f), w / 2, top / 2, .5f, .5f) }
         })
 
         // ---- in the corner
         fun cornerText(right: Boolean, bottom: Boolean): Kit.() -> Comp = {
             full {
-                val l = if (right) .7f else 0f; val u = if (bottom) .68f else 0f; val c = over(l, u, l + .3f, u + .32f)
-                val lines = listOfNotNull(focal, aperture?.let { "F$it" }, shutter, iso?.let { "ISO $it" })
-                val b = Col(listOf(mark(24f, c), Gap(1f, 4f)) + lines.map { txt(it, 44f, c, faces.technical, line = 1.08f) } + listOf(txt(camera, 25f, c, faces.technical)), 5f, if (right) Align.END else Align.START)
-                put(onPhoto(b, if (c == Color.WHITE) .5f else 0f).fit(pw * .4f, ph * .5f), if (right) on.right - 52f else 52f, if (bottom) on.bottom - 48f else 48f, if (right) 1f else 0f, if (bottom) 1f else 0f)
+                val u = if (bottom) .68f else 0f; val l = if (right) .7f else 0f; val at = RectF(l, u, l + .3f, u + .32f); val c = inkOn(at); val light = if (c == Color.WHITE) ((brightness(at) - .2f) * 1.1f).coerceIn(0f, .5f) else 0f
+                // A soft shade in this corner only.
+                if (light > .02f) put(Shape(pw, ph) { x, y -> val cx = if (right) x + pw else x; val cy = if (bottom) y + ph else y; val r = pw * .5f
+                    drawRect(x, y, x + pw, y + ph, paint(Color.BLACK) { shader = android.graphics.RadialGradient(cx, cy, r, intArrayOf(Shade.alpha(Color.BLACK, light), Shade.alpha(Color.BLACK, light * .55f), 0), floatArrayOf(0f, .5f, 1f), Shader.TileMode.CLAMP) }) }, 0f, 0f)
+                val lines = listOfNotNull(focal, opening("F"), shutter, iso?.let { "ISO $it" }).map { txt(it, 33f, c, faces.technical, .02f) }
+                val b = Col(lines + listOf(if (mark(1f).w > 0) Gap(1f, 1f) else Nothing, mark(19f, c)), 40f, if (right) Align.END else Align.START)
+                put((if (c == Color.WHITE) onPhoto(b, .35f) else b).fit(pw * .4f, ph * .6f), if (right) on.right - 60f else 60f, if (bottom) on.bottom - 58f else 58f, if (right) 1f else 0f, if (bottom) 1f else 0f)
             }
         }
         add(t("corner_top_left", "Top left", Category.CORNER, Ground.BLACK, INFO, f = cornerText(false, false)))
@@ -416,72 +425,73 @@ object FrameTemplates {
 
         // ---- film subtitles
         val movie = setOf(Control.MARK, Control.TEXT_SIZE, Control.FIELDS)
+        fun Kit.subtitles() = onPhoto(Shadowed(Col(listOf(txt(slot(Slot.TITLE), 33f, Color.WHITE, faces.medium, .01f), txt(slot(Slot.LINE), 22f, Color.WHITE, faces.medium, .01f)), 23f), 2.5f, 1f, .7f), .6f)
+        fun Kit.credits(w: Float) = Ends.of(w, Row(listOf(mark(12f, 0xFF9A9DA4.toInt()), txt(camera, 15f, 0xFF83868D.toInt(), faces.regular)), 14f), settingsLine(15f, 0xFF83868D.toInt(), faces.regular))
         add(t("movie_subtitles", "Film subtitles", Category.MOVIE, Ground.BLACK, movie, badge = Badge.HOT, texts = mapOf(Slot.TITLE to "Có những ngày chỉ cần đi thật chậm", Slot.LINE to "Some days are made for walking slowly")) {
-            val b = ph * .11f
-            around(0f, b, 0f, b) {
-                put(onPhoto(Col(listOf(txt(slot(Slot.TITLE), 40f, Color.WHITE, faces.medium), txt(slot(Slot.LINE), 26f, 0xFFF1E7B8.toInt(), faces.medium)), 10f)).fit(pw * .88f), on.centerX(), on.bottom - 34f, .5f, 1f)
-                put(Row(listOf(mark(17f, 0xFFB9BDC5.toInt()), txt(camera, 18f, 0xFF8B9099.toInt())), 14f), w - 40f, h - b / 2, 1f, .5f)
-            }
+            val b = ph * .115f
+            around(0f, b, 0f, b) { shade(.3f); put(subtitles().fit(pw * .88f), on.centerX(), on.bottom - 40f, .5f, 1f); put(credits(w - 80f), w / 2, h - b / 2, .5f, .5f) }
         })
         add(t("movie_wide", "Wide screen", Category.MOVIE, Ground.BLACK, movie, texts = mapOf(Slot.TITLE to "Ánh sáng cuối ngày", Slot.LINE to "The last light of the day")) {
             // 2.39:1 as in the cinema; a photo that is higher than that loses its upper and lower edge in this frame only.
-            val crop = middle(2.39f); val vh = ph * crop.height(); val vw = pw * crop.width(); val b = vh * .17f
+            val crop = middle(2.39f); val vh = ph * crop.height(); val vw = pw * crop.width(); val b = vh * .2f
             val s = Sheet(this, vw, vh + 2 * b, RectF(0f, b, vw, b + vh))
-            s.put(photo(vw, vh, 0f, crop = crop), 0f, b)
-            s.put(onPhoto(Col(listOf(txt(slot(Slot.TITLE), 40f, Color.WHITE, faces.medium), txt(slot(Slot.LINE), 24f, 0xFFE9EAED.toInt(), faces.medium)), 9f)).fit(vw * .88f), vw / 2, b + vh - 28f, .5f, 1f)
-            s.put(Row(listOf(mark(15f, 0xFFB9BDC5.toInt()), txt(camera, 16f, 0xFF8B9099.toInt())), 12f), 36f, b + vh + b / 2, 0f, .5f)
-            s.put(settingsLine(16f, 0xFF8B9099.toInt()), vw - 36f, b + vh + b / 2, 1f, .5f)
+            s.put(photo(vw, vh, 0f, crop = crop), 0f, b); s.shade(.4f)
+            s.put(subtitles().fit(vw * .88f), vw / 2, b + vh - 34f, .5f, 1f)
+            s.put(credits(vw - 80f), vw / 2, s.h - b / 2, .5f, .5f)
             s.done()
         })
 
         // ---- with your name
         val person = ALL + Control.AVATAR
         val me = mapOf(Slot.AUTHOR to "Đắc Nhân")
+        fun Kit.who(d: Float, size: Float, color: Int = ink) = Row(listOf(avatar(d), txt(author ?: camera, size, color, faces.medium)), d * .3f)
         add(t("author_card", "Name card", Category.AUTHOR, uses = person, badge = Badge.HOT, texts = me) {
-            bar(150f) { mid, l, r ->
-                put(Row(listOf(avatar(90f), Col(listOf(txt(author ?: camera, 32f, ink, faces.bold), txt(dateTime, 20f, soft)), 9f, Align.START)), 24f).fit(pw * .42f, 110f), l, mid, 0f, .5f)
-                put(Row(listOf(Col(listOf(txt(camera.takeIf { author != null }, 27f, ink, faces.bold), settingsLine(21f, soft)), 9f, Align.END), rule(62f, 2f, faint), mark(26f)), 22f).fit(pw * .5f, 110f), r, mid, 1f, .5f)
-            }
+            bar(112f, who(56f, 22f), Row(listOf(txt(camera.takeIf { author != null }, 19f, ink, faces.regular), mark(15f), rule(34f, 1.6f, 0xFFDCDEE2.toInt().let { if (darkGround) faint else it }), settingsLine(TINY, ink, faces.medium)), 20f), edge = 14f, inset = 42f)
         })
         add(t("author_top", "Name above", Category.AUTHOR, uses = person, texts = me) {
-            val m = margin(44f)
-            around(m, 170f, m, 130f, corner = 14f) {
-                put(Row(listOf(avatar(86f), Col(listOf(txt(author ?: camera, 32f, ink, faces.bold), line(listOf(place, dateTime), 20f, soft, join = "  ·  ")), 9f, Align.START)), 24f).fit(pw * .8f), on.left, 88f, 0f, .5f)
-                put(Row(listOf(mark(26f), settingsLine(22f, soft)), 24f).fit(pw), on.centerX(), on.bottom + 66f, .5f, .5f)
+            val m = margin(30f)
+            around(m, 110f, m, 92f, corner = 14f, shadow = .4f) {
+                put(who(50f, TEXT).fit(pw * .8f), on.centerX(), 56f, .5f, .5f); put(mark(17f), on.centerX(), on.bottom + 49f, .5f, .5f)
+                written(BELOW, .24f, on.centerX(), on.bottom - 32f, .5f, 1f, .8f) { settingsLine(TINY + 1, it, spacing = .02f) }
             }
         })
         add(t("author_simple", "Simple name", Category.AUTHOR, uses = person, texts = me) {
-            val m = margin(44f)
-            around(m, m, m, 230f, corner = 14f) { put(Col(listOf(avatar(92f), txt(author ?: camera, 30f, ink, faces.bold), settingsLine(20f, soft)), 14f).fit(pw, 210f), on.centerX(), on.bottom + 118f, .5f, .5f) }
+            val m = margin(48f); val d = 124f
+            around(m, m, m, 226f, corner = 14f) {
+                put(disc(d + 16f, base), on.centerX(), on.bottom, .5f, .5f); put(avatar(d), on.centerX(), on.bottom, .5f, .5f)
+                put(Col(listOf(head(author ?: camera, 26f), Row(listOf(mark(13f, soft), settingsLine(TINY, soft, faces.regular)), 18f)), 22f).fit(pw), on.centerX(), on.bottom + 98f, .5f, 0f)
+            }
         })
-        add(t("author_inside", "Name in the photo", Category.AUTHOR, Ground.BLACK, INFO + Control.AVATAR, texts = me) {
-            full {
-                val c = over(0f, .85f, .5f, 1f); val k = if (c == Color.WHITE) .55f else 0f
-                put(Row(listOf(avatar(78f), onPhoto(Col(listOf(txt(author ?: camera, 28f, c, faces.bold), settingsLine(20f, c)), 8f, Align.START), k)), 20f).fit(pw * .7f), 44f, on.bottom - 42f, 0f, 1f)
-                put(onPhoto(mark(26f, over(.7f, .85f, 1f, 1f)), k), on.right - 44f, on.bottom - 66f, 1f, 1f)
+        add(t("author_inside", "Name in the photo", Category.AUTHOR, uses = INFO + LOOK + Control.AVATAR, texts = me) {
+            val m = margin(22f)
+            around(m, m, m, m, corner = 14f) {
+                written(RectF(.35f, .02f, .65f, .14f), 0f, on.centerX(), on.top + 36f, .5f, 0f, .8f, .5f) { who(46f, 21f, it) }
+                written(BELOW, .3f, on.centerX(), on.bottom - 34f, .5f, 1f, .8f, .5f) { c -> Col(listOf(mark(19f, c), settingsLine(18f, c, spacing = .02f)), 18f) }
             }
         })
         add(t("author_immersive", "Blurred with name", Category.AUTHOR, Ground.BLUR_DARK, person, badge = Badge.NEW, texts = me) {
-            val m = margin(80f)
-            around(m, m + 110f, m, m + 90f, corner = 24f, shadow = .6f) {
-                put(Row(listOf(avatar(80f), Col(listOf(txt(author ?: camera, 30f, ink, faces.bold), txt(dateTime, 20f, soft)), 8f, Align.START)), 22f).fit(pw), on.left, on.top - 72f, 0f, .5f)
-                put(Row(listOf(mark(26f), rule(30f, 2f, faint), txt(camera.takeIf { author != null }, 24f, ink, faces.bold), settingsLine(22f, ink)), 20f).fit(pw), on.centerX(), on.bottom + (h - on.bottom) / 2, .5f, .5f)
+            val m = margin(84f)
+            around(m, 176f, m, 128f, corner = 20f, shadow = .8f) {
+                put(Ends.of(pw, Row(listOf(avatar(72f), pair(txt(author ?: camera, 25f, ink, faces.semi), quiet(dateTime, TINY), 15f)), 22f), mark(20f)), on.centerX(), 98f, .5f, .5f)
+                put(Ends.of(pw, line(listOf(camera.takeIf { author != null }, lens), 19f, ink, faces.regular, "   "), settingsLine(19f, ink, faces.regular)), on.centerX(), on.bottom + 62f, .5f, .5f)
             }
         })
 
         // ---- graduation
         add(t("graduation_script", "Graduation, handwritten", Category.GRADUATION, uses = ALL, badge = Badge.NEW, texts = mapOf(Slot.TITLE to "Tốt nghiệp", Slot.LINE to "Thanh xuân của chúng mình")) {
-            val m = margin(44f)
-            around(m, m, m, 230f, corner = 10f) {
-                put(Col(listOf(txt(slot(Slot.LINE), 25f, ink, faces.medium), line(listOf(place, date("dd.MM.yyyy")), 21f, soft, join = "  ·  "), Row(listOf(mark(18f), txt(camera, 19f, soft)), 12f)), 12f, Align.START).fit(pw * .46f, 190f), on.left + 6f, on.bottom + 116f, 0f, .5f)
-                put(Tilted(txt(slot(Slot.TITLE), 104f, Shade.mix(deep, Color.BLACK, .1f).let { if (Shade.contrast(it, base) < 2.6f) ink else it }, faces.script), -5f).fit(pw * .48f, 170f), on.right - 6f, on.bottom + 112f, 1f, .5f)
+            val m = margin(38f); val bh = 222f
+            around(m, m, m, bh) {
+                // The lettering lies on a breath of its own colour.
+                if (ground == Ground.WHITE) put(Shape(w, bh) { x, y -> val r = RectF(x, y, x + this@around.w, y + bh); drawRect(r, paint(Color.BLACK) { shader = LinearGradient(r.left, 0f, r.right, 0f, intArrayOf(Color.WHITE, Color.WHITE, tone(.95f, .03f)), floatArrayOf(0f, .35f, 1f), Shader.TileMode.CLAMP) }) }, 0f, on.bottom)
+                val left = Col(listOf(head(slot(Slot.LINE), 25f), line(listOf(place, date("dd.MM.yyyy")), TINY + 1, soft, faces.regular, "   "), Row(listOf(mark(13f), quiet(camera, TINY)), 14f)), 20f, Align.START)
+                put(Ends.of(pw - 24f, left, Tilted(txt(slot(Slot.TITLE), 118f, if (darkGround) ink else tone(.5f, .12f), faces.script), -4f), maxH = 170f), on.centerX(), on.bottom + (bh - m * .3f) / 2, .5f, .5f)
             }
         })
         add(t("graduation_year", "Graduation year", Category.GRADUATION, Ground.PAPER, ALL, texts = mapOf(Slot.TITLE to "Lễ tốt nghiệp", Slot.LINE to "Hẹn gặp lại nhé")) {
-            val m = margin(56f); val year = info.taken?.year?.toString().orEmpty()
-            around(m, m, m, 250f, shadow = .3f) {
-                put(txt(year, 168f, Shade.mix(base, deep, .3f), faces.serif, .02f).fit(pw * .5f, 220f), on.right, on.bottom + 128f, 1f, .5f)
-                put(Col(listOf(title(54f), txt(slot(Slot.LINE), 24f, soft), Row(listOf(mark(18f), settingsLine(18f, soft)), 14f)), 16f, Align.START).fit(pw * .6f, 210f), on.left, on.bottom + 128f, 0f, .5f)
+            val m = margin(62f)
+            around(m, m, m, 236f, shadow = .3f) {
+                val left = Col(listOf(txt(slot(Slot.TITLE), 54f, ink, faces.serif), txt(slot(Slot.LINE), 24f, soft, faces.serifItalic), Row(listOf(mark(12f, soft), settingsLine(15f, soft, faces.regular)), 16f)), 25f, Align.START)
+                put(Ends.of(pw, left, txt(info.taken?.year?.toString().takeIf { shows(Field.DATE) }, 190f, if (darkGround) 0x4DFFFFFF else tone(.8f, .06f), faces.serif), maxH = 176f), on.centerX(), on.bottom + 114f, .5f, .5f)
             }
         })
     }

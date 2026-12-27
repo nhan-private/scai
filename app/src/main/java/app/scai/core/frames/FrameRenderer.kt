@@ -20,12 +20,14 @@ import kotlin.math.roundToInt
 class FrameRenderer(context: Context, private val pictures: Pictures, private val locale: () -> Locale) {
     private val res = context.applicationContext.resources
     private val faces by lazy {
-        fun inter(weight: Int): Typeface = runCatching {
-            val font = Font.Builder(res, R.font.inter).setFontVariationSettings("'wght' $weight").setWeight(weight).build()
+        // Inter is drawn differently for small and for large letters ("opsz"): open and wide, or fine and close.
+        fun inter(weight: Int, large: Boolean): Typeface = runCatching {
+            val font = Font.Builder(res, R.font.inter).setFontVariationSettings("'opsz' ${if (large) 32 else 14}, 'wght' $weight").setWeight(weight).build()
             Typeface.CustomFallbackBuilder(FontFamily.Builder(font).build()).setStyle(FontStyle(weight, FontStyle.FONT_SLANT_UPRIGHT)).setSystemFallback("sans-serif").build()
         }.getOrNull() ?: Typeface.create(Typeface.DEFAULT, weight, false)
         fun font(id: Int): Typeface = runCatching { res.getFont(id) }.getOrNull() ?: Typeface.DEFAULT
-        Faces(inter(400), inter(500), inter(700), font(R.font.frame_serif), font(R.font.frame_serif_italic), font(R.font.frame_technical), font(R.font.frame_script), font(R.font.frame_mono), font(R.font.frame_narrow))
+        Faces(font(R.font.frame_light), inter(400, false), inter(500, false), inter(600, true), inter(700, true),
+            font(R.font.frame_serif), font(R.font.frame_serif_italic), font(R.font.frame_technical), font(R.font.frame_script), font(R.font.frame_mono), font(R.font.frame_narrow))
     }
 
     internal fun compose(photo: FramePhoto, style: FrameStyle, painter: PhotoPainter = small(photo)): Comp {
@@ -60,10 +62,9 @@ class FrameRenderer(context: Context, private val pictures: Pictures, private va
     /** Width : height of the finished picture, to keep its place free before it is drawn. */
     fun shape(photo: FramePhoto, style: FrameStyle): Float = compose(photo, style).let { it.w / it.h }
 
-    /** One camera or lens as it would stand in a frame, [h] pixels high; [drawn] = SCAI's drawing even if there is a picture. */
-    fun gearPicture(gear: Gear, h: Int, drawn: Boolean = false): Bitmap {
-        if (!drawn) pictures.of(gear)?.let { b -> return if (b.height <= h) b else Raster.scaled(b, max(1, b.width * h / b.height), h) }
-        return bitmap(when (gear) { is Body -> DrawnGear.body(gear, h.toFloat(), faces); is Lens -> DrawnGear.lens(gear, h.toFloat(), faces) })
+    /** The maker's picture of a camera or lens, at most [side] pixels wide and high; null while there is none on the phone. */
+    fun gearPicture(gear: Gear, side: Int): Bitmap? = pictures.of(gear)?.let { b ->
+        val f = min(1f, side.toFloat() / max(b.width, b.height)); if (f >= 1f) b else Raster.sized(b, max(1, (b.width * f).roundToInt()), max(1, (b.height * f).roundToInt()))
     }
 
     /** One logo in dark colours, at most [side] pixels wide. */

@@ -163,7 +163,7 @@ private fun AvatarRow(vm: AppViewModel, draft: FrameDraft) {
     val picture by produceState<Bitmap?>(null, name) { value = withContext(Dispatchers.IO) { frames.pictures.own(name) } }
     val pick = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri -> if (uri != null) frames.addPicture(uri, cut = false) { frames.avatar(it) } }
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-        ChoiceTile(t("Your portrait or sign"), false, { pick.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }, ground = Color.White.copy(alpha = .14f), caption = false) {
+        ChoiceTile(t("Your portrait or sign"), false, { pick.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }, ground = Color.White.copy(alpha = .14f)) {
             picture?.let { Image(it.asImageBitmap(), null, Modifier.fillMaxSize().clip(RoundedCornerShape(50)), contentScale = ContentScale.Crop) } ?: ScaiIcon(Glyph.ImageAdd, null, Modifier.size(24.dp), tint = Color.White)
         }
         Column(Modifier.weight(1f)) {

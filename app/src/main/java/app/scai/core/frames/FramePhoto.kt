@@ -7,14 +7,14 @@ import kotlin.math.min
 
 /**
  * A photo opened for framing. [small] is an upright copy for previews and for everything that is worked out from the photo (colours,
- * blurred grounds); [width] and [height] are the upright size of the file itself.
+ * blurred grounds); [width] and [height] are the upright size of the file itself. [portrait] stands for the person in the gallery's examples.
  */
-class FramePhoto(val key: String, val name: String, val small: Bitmap, val width: Int, val height: Int, val info: PhotoInfo) {
+class FramePhoto(val key: String, val name: String, val small: Bitmap, val width: Int, val height: Int, val info: PhotoInfo, internal val portrait: Bitmap? = null) {
     /** One of SCAI's own example pictures in the gallery. */
     val example: Boolean get() = key.startsWith(SamplePhoto.KEY)
     val palette: List<Swatch> by lazy { Palette.of(small) }
     /** Strongly blurred, for the ground behind the photo. */
-    internal val ground: Bitmap by lazy { Blur.copy(small, 220, .055f) }
+    internal val ground: Bitmap by lazy { Blur.copy(small, 260, .042f) }
     /** What thick glass shows of the photo behind it. */
     internal val haze: Bitmap by lazy { Blur.copy(small, 420, .016f) }
     /** The same at the rim of the glass, where the picture is bent but hardly blurred. */
@@ -33,7 +33,7 @@ class FramePhoto(val key: String, val name: String, val small: Bitmap, val width
     }
 
     /** The same photo with details that the person changed. */
-    fun with(info: PhotoInfo) = FramePhoto(key, name, small, width, height, info)
+    fun with(info: PhotoInfo) = FramePhoto(key, name, small, width, height, info, portrait)
 
     companion object {
         private const val GRID = 40

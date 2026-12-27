@@ -1,22 +1,28 @@
 Typefaces of the photo frames
 
 SCAI uses small versions of these typefaces: only the letters it needs (Latin and Vietnamese), at one weight each. The small versions carry
-names of their own ("SCAI Frame …"), as the licence asks for changed versions of typefaces with a reserved name.
+names of their own ("SCAI Frame …"). The two words MASTER and CineAlta beside Sony's signs are drawn with outlines of Open Sans.
 
-SCAI Frame Serif and SCAI Frame Serif Italic, made from Playfair Display:
-Copyright 2017 The Playfair Display Project Authors (https://github.com/clauseggers/Playfair-Display), with Reserved Font Name "Playfair Display"
+SCAI Frame Serif and SCAI Frame Serif Italic, made from Cormorant Garamond:
+Copyright 2015 The Cormorant Project Authors (github.com/CatharsisFonts/Cormorant)
 
-SCAI Frame Script, made from Dancing Script:
-Copyright 2016 The Dancing Script Project Authors (https://github.com/googlefonts/DancingScript), with Reserved Font Name 'Dancing Script'.
+SCAI Frame Script, made from Corinthia:
+Copyright 2010 The Corinthia Project Authors (https://github.com/googlefonts/corinthia)
 
 SCAI Frame Technical, made from Chakra Petch:
 Copyright 2018 The Chakra Petch Project Authors (https://github.com/m4rc1e/Chakra-Petch.git)
 
-SCAI Frame Mono, made from Space Mono:
-Copyright 2016 The Space Mono Project Authors (https://github.com/googlefonts/spacemono)
+SCAI Frame Mono, made from JetBrains Mono:
+Copyright 2020 The JetBrains Mono Project Authors (https://github.com/JetBrains/JetBrainsMono)
+
+SCAI Frame Light, made from Inter:
+Copyright 2016 The Inter Project Authors (https://github.com/rsms/inter)
 
 SCAI Frame Narrow, made from Oswald:
 Copyright 2016 The Oswald Project Authors (https://github.com/googlefonts/OswaldFont)
+
+Open Sans (outlines of two words):
+Copyright 2020 The Open Sans Project Authors (https://github.com/googlefonts/opensans)
 
 This Font Software is licensed under the SIL Open Font License, Version 1.1.
 This license is copied below, and is also available with a FAQ at:

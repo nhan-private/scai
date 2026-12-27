@@ -16,6 +16,7 @@ import app.scai.core.frames.Gear
 import app.scai.core.frames.GearPictures
 import app.scai.core.frames.PhotoInfo
 import app.scai.core.frames.PhotoLoader
+import app.scai.core.frames.SamplePhoto
 import app.scai.core.frames.Slot
 import app.scai.core.log.ScaiLog
 import app.scai.core.transfer.MediaWriter
@@ -86,7 +87,7 @@ sealed interface FrameSaving {
 }
 
 /** Photo frames: what is being edited, the saved styles, and the way from a photo to a finished file. */
-class FramesController(context: Context, settings: SettingsRepository, writer: MediaWriter, private val errors: ErrorReporter, private val scope: CoroutineScope, private val store: FrameStore = FrameStore(File(context.filesDir, "frames/frames.json")), val pictures: GearPictures = GearPictures(context), locale: () -> Locale = { Locale.US }) {
+class FramesController(context: Context, private val settings: SettingsRepository, writer: MediaWriter, private val errors: ErrorReporter, private val scope: CoroutineScope, private val store: FrameStore = FrameStore(File(context.filesDir, "frames/frames.json")), val pictures: GearPictures = GearPictures(context), locale: () -> Locale = { Locale.US }) {
     val renderer = FrameRenderer(context, pictures, locale)
     val loader = PhotoLoader(context)
     private val exporter = FrameExporter(context, loader, renderer, writer) { settings.current.transfer }
@@ -178,7 +179,10 @@ class FramesController(context: Context, settings: SettingsRepository, writer: M
         if (_memory.value.avatar == name) remember { it.copy(avatar = null) }
     }
 
-    fun fetch(gear: Gear, again: Boolean = false) { scope.launch { pictures.fetch(gear, again) } }
+    /** Loads Sony's picture of [gear] unless it is on the phone already or the person has turned this off. */
+    fun fetch(gear: Gear, again: Boolean = false, back: Boolean = false) { if (settings.current.gearPictures) scope.launch { pictures.fetch(gear, again, back) } }
+    /** The cameras and lenses in the gallery's examples. */
+    fun fetchExamples(again: Boolean = false) = SamplePhoto.gear.forEach { (g, back) -> fetch(g, again, back) }
 
     // ---- saving
 
@@ -212,7 +216,7 @@ class FramesController(context: Context, settings: SettingsRepository, writer: M
 
     /** The framed photo in a small size, for the gallery and for the row of frames in the editor. */
     suspend fun thumbnail(photo: FramePhoto, style: FrameStyle, w: Int, h: Int): Bitmap {
-        val key = "${style.hashCode()}|${photo.key}|${photo.info.hashCode()}|${pictures.version.value}|$w|$h"
+        val key = "${style.hashCode()}|${photo.key}|${photo.info.hashCode()}|${pictures.stamp(photo.info.body, photo.info.glass)}|$w|$h"
         return thumbs.get(key) ?: drawing.withPermit { thumbs.get(key) ?: withContext(Dispatchers.Default) { renderer.preview(photo, style, w, h) }.also { thumbs.put(key, it) } }
     }
 

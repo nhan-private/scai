@@ -4,7 +4,7 @@ import org.json.JSONArray
 import org.json.JSONObject
 
 /** The mark beside the details. AUTO is Sony's word mark, or the mark of the lens where a frame is about the lens. */
-enum class Mark(val label: String) { AUTO("Automatic"), NONE("No logo"), SONY("SONY"), ALPHA("α"), G_MASTER("G Master"), G("G lens"), ZEISS("ZEISS"), CINEMA_LINE("Cinema Line"), OWN("Your logo") }
+enum class Mark(val label: String) { AUTO("Automatic"), NONE("No logo"), SONY("SONY"), ALPHA("α"), G_MASTER("G Master"), G("G lens"), ZEISS("ZEISS"), CINEMA_LINE("Cinema Line"), CINE_ALTA("CineAlta"), OWN("Your logo") }
 
 enum class Device(val label: String) { BODY("Camera"), LENS("Lens"), BOTH("Camera and lens"), OWN("Your picture"), NONE("No picture") }
 
@@ -76,7 +76,7 @@ data class FrameStyle(
 }
 
 enum class Category(val label: String) {
-    GEAR("Camera and lens"), WHITE("White border"), BLUR("Blurred background"), DEVICE("With the camera"), IMAGE("Picture frames"), GLASS("Liquid glass"), BAR("Information bar"),
+    GEAR("Cameras and lenses"), WHITE("White border"), BLUR("Blurred background"), DEVICE("With the camera"), IMAGE("Picture frames"), GLASS("Liquid glass"), BAR("Information bar"),
     SIDE("Beside the photo"), CARD("Cards"), COLOR("Colours of the photo"), TICKET("Travel tickets"), LIGHT("Light and colour"), CORNER("In the corner"), MOVIE("Film subtitles"), AUTHOR("With your name"), GRADUATION("Graduation"),
 }
 

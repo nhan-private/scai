@@ -8,18 +8,37 @@ import kotlin.math.abs
 /** The maker's line that a lens belongs to; it decides which mark a frame shows beside the lens. */
 enum class LensLine { G_MASTER, G, ZEISS, SONY, OTHER }
 
-/** How the drawn stand-in for a camera looks when there is no picture of it. */
-enum class BodyShape { VIEWFINDER, FLAT, CINEMA, COMPACT, BRIDGE, LENS_STYLE, ACTION, CAMCORDER }
+/** The parts of a long row of cameras or lenses, in the order of the row. */
+enum class GearGroup(val label: String) {
+    ALPHA("Alpha"), FX("FX, FS"), CINE_ALTA("CineAlta"), ZV("ZV"), RX("RX"), CAMERAS("Others"),
+    G_MASTER("G Master"), G("G"), ZEISS("ZEISS"), E_MOUNT("E, FE"), A_MOUNT("A-mount"),
+}
 
 /** Something that a frame can show a picture of: a camera or a lens. [code] is the maker's model code. */
-sealed interface Gear { val code: String; val label: String }
+sealed interface Gear { val code: String; val label: String; val group: GearGroup }
 
-data class Body(override val code: String, override val label: String, val shape: BodyShape, val family: Family, val zeissLens: Boolean) : Gear {
+/** [mark]: the line that a cinema camera belongs to; Sony's name for all others. */
+data class Body(override val code: String, override val label: String, val family: Family, val zeissLens: Boolean, val mark: Mark = Mark.SONY) : Gear {
+    override val group: GearGroup get() = when {
+        mark == Mark.CINE_ALTA -> GearGroup.CINE_ALTA
+        family == Family.CINEMA -> GearGroup.FX
+        family == Family.ALPHA_FF || family == Family.ALPHA_APSC -> GearGroup.ALPHA
+        family == Family.ZV -> GearGroup.ZV
+        family == Family.RX -> GearGroup.RX
+        else -> GearGroup.CAMERAS
+    }
     /** "ILME-FX30" is written "FX30" on the camera, "ILCE-7M4" is "α7 IV". */
     val alpha: Boolean get() = label.startsWith("α")
 }
 
 data class Lens(override val code: String, override val label: String, val line: LensLine) : Gear {
+    override val group: GearGroup get() = when {
+        code.startsWith("SAL") -> GearGroup.A_MOUNT
+        line == LensLine.G_MASTER -> GearGroup.G_MASTER
+        line == LensLine.G -> GearGroup.G
+        line == LensLine.ZEISS -> GearGroup.ZEISS
+        else -> GearGroup.E_MOUNT
+    }
     private val numbers = LensName.numbers(label)
     val wide: Double get() = numbers.focal.start
     val tele: Double get() = numbers.focal.endInclusive
@@ -27,6 +46,9 @@ data class Lens(override val code: String, override val label: String, val line:
     val zoom: Boolean get() = tele > wide
     /** ZEISS's own families and the lenses that Sony and ZEISS made together. */
     val zeiss: Boolean get() = line == LensLine.ZEISS
+    /** Cinema lenses are marked with T-stops. */
+    val stop: String get() = if (T_STOP.containsMatchIn(label)) "T" else "f/"
+    private companion object { val T_STOP = Regex("""\bT\d""") }
 }
 
 /** Focal length and f-number out of a lens name, however the maker writes it. */
@@ -50,29 +72,33 @@ internal object LensName {
 
 /**
  * Sony's cameras and lenses, and the lenses of ZEISS for Sony cameras, as far as frames need them: the name to print, the mark
- * that goes with it, and how to draw it. Names of lenses on sale are those of Sony's own product list (sony.jp, read 2026-12-26);
+ * that goes with it. Names of lenses on sale are those of Sony's own product list (sony.jp, read 2026-12-26);
  * docs/PHOTO_FRAMES.md lists the sources.
  */
 object GearDatabase {
-    private fun body(m: CameraModel) = Body(m.code, m.name.substringBefore(" ("), when {
-        m.code == "ILME-FR7" || m.code == "ILME-FX6V" -> BodyShape.CINEMA
-        m.family == Family.CINEMA -> BodyShape.CINEMA
-        m.code in setOf("ILCE-7C", "ILCE-7CM2", "ILCE-7CR", "ILX-LR1") -> BodyShape.FLAT
-        m.family == Family.ALPHA_FF || m.family == Family.ALPHA_A_MOUNT -> BodyShape.VIEWFINDER
-        m.family == Family.ALPHA_APSC || m.family == Family.NEX -> BodyShape.FLAT
-        m.family == Family.ZV -> if (m.code.startsWith("ZV-1")) BodyShape.COMPACT else BodyShape.FLAT
-        m.code.startsWith("DSC-RX10") && !m.code.startsWith("DSC-RX100") || m.code == "DSC-HX400V" -> BodyShape.BRIDGE
-        m.code.startsWith("DSC-RX0") || m.family == Family.ACTION -> BodyShape.ACTION
-        m.family == Family.LENS_STYLE -> BodyShape.LENS_STYLE
-        m.family == Family.HANDYCAM -> BodyShape.CAMCORDER
-        else -> BodyShape.COMPACT
-    }, m.family, m.code in ZEISS_CAMERAS)
+    private fun body(m: CameraModel) = Body(m.code, m.name.substringBefore(" ("), m.family, m.code in ZEISS_CAMERAS, if (m.family == Family.CINEMA) Mark.CINEMA_LINE else Mark.SONY)
 
     /** Cameras with a built-in lens that carries the ZEISS name, on the camera itself in Sony's product picture or in Sony's data sheet. */
     private val ZEISS_CAMERAS = setOf("DSC-RX100M7", "DSC-RX100M6", "DSC-RX100M5A", "DSC-RX100M5", "DSC-RX100M4", "DSC-RX100M3", "DSC-RX10M4", "DSC-RX10M3", "DSC-RX10M2",
         "DSC-RX1RM2", "DSC-RX1RM3", "DSC-RX0", "DSC-RX0M2", "DSC-HX99", "DSC-HX90V", "DSC-HX400V", "DSC-WX500", "DSC-WX800", "DSC-QX100", "ZV-1", "ZV-1F")
 
-    val bodies: List<Body> = CameraDatabase.models.map(::body)
+    /**
+     * Cinema cameras that SCAI cannot connect to. They stand here for the frames only, under the codes and names of Sony's own pages
+     * (sony.jp/ls-camera, read 2026-12-27). CineAlta is written on the last five.
+     */
+    private val cinema = listOf(
+        c("PXW-FX9", "FX9", Mark.CINEMA_LINE), c("PXW-FS7M2", "FS7 II"), c("PXW-FS7", "FS7"), c("PXW-FS5M2", "FS5 II"), c("PXW-FS5", "FS5"), c("NEX-FS700R", "FS700R"), c("NEX-FS100J", "FS100"), c("PMW-F3L", "F3"),
+        c("MPC-3628", "VENICE 2", Mark.CINE_ALTA), c("MPC-3610", "VENICE", Mark.CINE_ALTA), c("MPC-2610", "BURANO", Mark.CINE_ALTA), c("PMW-F55", "F55", Mark.CINE_ALTA), c("PMW-F5", "F5", Mark.CINE_ALTA),
+    )
+    private fun c(code: String, name: String, mark: Mark = Mark.SONY) = Body(code, name, Family.CINEMA, false, mark)
+    /** The same camera under another code: the VENICE 2 with the 6K sensor, sets with a lens, other markets. */
+    private val sameCinema = mapOf("MPC-3626" to "MPC-3628", "ILME-FX9" to "PXW-FX9", "PXW-FX9K" to "PXW-FX9", "PXW-FX9V" to "PXW-FX9", "PXW-FX9VK" to "PXW-FX9", "PXW-FS7K" to "PXW-FS7", "PXW-FS7M2K" to "PXW-FS7M2",
+        "PXW-FS5K" to "PXW-FS5", "PXW-FS5M2K" to "PXW-FS5M2", "NEX-FS700" to "NEX-FS700R", "NEX-FS700RH" to "NEX-FS700R", "NEX-FS100" to "NEX-FS100J", "PMW-F3" to "PMW-F3L", "PMW-F3K" to "PMW-F3L")
+
+    /** The FX cameras stand in the order of their numbers, before the older ones. */
+    private val FX = listOf("ILME-FX2", "ILME-FX3A", "ILME-FX3", "ILME-FX30", "ILME-FX5", "ILME-FX6V", "PXW-FX9", "ILME-FR7")
+
+    val bodies: List<Body> = (CameraDatabase.models.map(::body) + cinema).sortedWith(compareBy({ it.group }, { b -> FX.indexOf(b.code).let { if (it < 0) FX.size else it } }))
 
     private fun l(code: String, name: String) = Lens(code, name, when {
         Regex("""\bGM\b""").containsMatchIn(name) -> LensLine.G_MASTER
@@ -126,10 +152,13 @@ object GearDatabase {
         l("TOUIT-12", "ZEISS Touit 12mm F2.8"), l("TOUIT-32", "ZEISS Touit 32mm F1.8"), l("TOUIT-50", "ZEISS Touit 50mm F2.8 Macro"),
     )
 
-    val lenses: List<Lens> = e + zeiss + a
+    val lenses: List<Lens> = (e + zeiss + a).sortedBy { it.group }
 
-    /** The camera that wrote a photo, by the model in the file ("ILME-FX30"); null for anything that is not a Sony camera SCAI knows. */
-    fun body(exifModel: String?): Body? = exifModel?.let(CameraDatabase::find)?.let { m -> bodies.firstOrNull { it.code == m.code } }
+    /** The camera that wrote a photo, by the model in the file ("ILME-FX30") or by its name ("VENICE 2"); null for anything that is not a Sony camera SCAI knows. */
+    fun body(exifModel: String?): Body? {
+        val said = exifModel?.trim()?.uppercase() ?: return null; val code = sameCinema[said] ?: said
+        return cinema.firstOrNull { it.code == code || it.label.uppercase() == code } ?: CameraDatabase.find(exifModel)?.let { m -> bodies.firstOrNull { it.code == m.code } }
+    }
 
     fun lens(code: String?): Lens? = lenses.firstOrNull { it.code == code }
 

@@ -155,10 +155,6 @@ class FrameFilesTest {
 
     // ------------------------------------------------------------------ pictures of cameras and lenses
 
-    private class Reply(u: URL, private val code: Int, private val type: String, private val bytes: ByteArray) : HttpURLConnection(u) {
-        override fun connect() {}; override fun disconnect() {}; override fun usingProxy() = false
-        override fun getResponseCode() = code; override fun getContentType() = type; override fun getInputStream() = ByteArrayInputStream(bytes)
-    }
     private fun shopPicture() = jpeg(Bitmap.createBitmap(600, 400, Bitmap.Config.ARGB_8888).also { b -> val c = Canvas(b); c.drawColor(Color.WHITE); c.drawRect(40f, 60f, 330f, 340f, Paint().apply { color = 0xFF222222.toInt() }); c.drawRect(400f, 120f, 560f, 300f, Paint().apply { color = 0xFF7A1F2B.toInt() }) })
 
     @Test fun picturesComeOnceAndStayOnThePhone() = runBlocking {
@@ -174,21 +170,51 @@ class FrameFilesTest {
         // The next start finds the picture and the choice.
         val next = GearPictures(ctx, { _, _ -> throw IOException("offline") })
         assertEquals(GearPicture.Ready(2), next.state(fx30)); assertTrue(next.of(fx30)!!.width in 155..170)
-        next.choose(fx30, GearPictures.DRAWN); assertNull(next.of(fx30))
         next.forgetFetched(); assertEquals(GearPicture.Unknown, next.state(fx30)); assertNull(next.part(fx30, 0))
     }
 
     @Test fun withoutInternetSonyIsAskedAgainOnlyOnRequest() = runBlocking {
-        var calls = 0; var works = false; val fx3 = GearDatabase.body("ILME-FX3")!!
-        val g = GearPictures(ctx, { u, _ -> calls++; if (works) Reply(u, 200, "image/jpeg", shopPicture()) else if (calls == 1) throw IOException("offline") else Reply(u, 200, "text/html", "sign in".toByteArray()) })
-        g.fetch(fx3); assertTrue(g.state(fx3) is GearPicture.Failed); g.fetch(fx3); assertEquals("no new try by itself", 1, calls)
-        g.fetch(fx3, again = true); assertTrue("the sign-in page of a public network is no picture", g.state(fx3) is GearPicture.Failed)
+        var calls = 0; var page = false; var works = false; val fx3 = GearDatabase.body("ILME-FX3")!!
+        val g = GearPictures(ctx, { u, _ -> calls++; if (works) Reply(u, 200, "image/jpeg", shopPicture()) else if (page) Reply(u, 200, "text/html", "sign in".toByteArray()) else throw IOException("offline") })
+        g.fetch(fx3); assertTrue(g.state(fx3) is GearPicture.Failed); val first = calls; assertTrue("both servers were tried", first >= 2)
+        g.fetch(fx3); assertEquals("no new try right away", first, calls)
+        page = true; g.fetch(fx3, again = true); assertTrue("the sign-in page of a public network is no picture", g.state(fx3) is GearPicture.Failed)
         works = true; g.fetch(fx3, again = true); assertTrue(g.state(fx3) is GearPicture.Ready)
     }
 
+    @Test fun theSecondServerStepsInForTheFirst() = runBlocking {
+        val asked = ArrayList<String>(); val fx30 = GearDatabase.body("ILME-FX30")!!; val a7 = GearDatabase.body("ILCE-7M4")!!
+        val g = GearPictures(ctx, { u, _ -> asked += u.host; when { asked.size == 1 -> Reply(u, 404, "text/html", ByteArray(0)); asked.size == 3 -> throw IOException("reset"); else -> Reply(u, 200, "image/jpeg", shopPicture()) } })
+        g.fetch(fx30); assertTrue(g.state(fx30) is GearPicture.Ready); assertEquals(listOf("www.sony.jp", "sony.scene7.com"), asked)
+        asked += "x"; asked.removeAt(2); g.fetch(a7); assertTrue(g.state(a7) is GearPicture.Ready); assertEquals("the large picture first", listOf("sony.scene7.com", "www.sony.jp"), asked.drop(2))
+    }
+
+    @Test fun theBackOfACameraComesWithItsDisplay() = runBlocking {
+        val asked = ArrayList<String>(); val fx30 = GearDatabase.body("ILME-FX30")!!; val old = GearDatabase.body("ILCE-7M4")!!
+        val g = GearPictures(ctx, { u, _ -> asked += u.path; Reply(u, 200, "image/jpeg", shopPicture()) })
+        g.fetch(fx30); assertNull(g.back(fx30)); val before = g.stamp(fx30, null); val other = g.stamp(old, null)
+        g.fetch(fx30, back = true); assertEquals("the picture from the front is not loaded twice", 2, asked.size)
+        val b = g.back(fx30)!!; assertTrue(b.screen.width() > 0f && b.screen.height() > 0f)
+        assertTrue("frames with this camera are drawn again", g.stamp(fx30, null) != before); assertEquals("and no others", other, g.stamp(old, null))
+        // The next start finds it, too.
+        assertEquals(b.screen, GearPictures(ctx, { _, _ -> throw IOException("offline") }).back(fx30)!!.screen)
+    }
+
     @Test fun lensesOfOtherMakersHaveNoAddress() {
-        GearDatabase.lenses.filter { !it.code.startsWith("SEL") && !it.code.startsWith("SAL") }.also { assertTrue(it.isNotEmpty()) }.forEach { assertNull(it.code, GearSource.address(it)) }
-        assertNull(GearSource.address(GearDatabase.body("ZV-1A")!!)); assertTrue((GearDatabase.bodies + GearDatabase.lenses).mapNotNull { GearSource.address(it) }.all { it.startsWith("https://www.sony.jp/") || it.startsWith("https://sony.scene7.com/") })
+        GearDatabase.lenses.filter { !it.code.startsWith("SEL") && !it.code.startsWith("SAL") }.also { assertTrue(it.isNotEmpty()) }.forEach { assertFalse(it.code, GearSource.exists(it)) }
+        assertFalse(GearSource.exists(GearDatabase.body("ZV-1A")!!))
+        (GearDatabase.bodies + GearDatabase.lenses).filter(GearSource::exists).also { assertTrue(it.size > 200) }.forEach { g ->
+            val names = GearSource.looks(g) + listOfNotNull(GearSource.back(g)?.name); assertTrue(g.code, names.isNotEmpty())
+            names.flatMap(GearSource::addresses).forEach { assertTrue(it, it.startsWith("https://www.sony.jp/products/picture/") || it.startsWith("https://sony.scene7.com/is/image/sonyglobalsolutions/")) }
+        }
+    }
+
+    @Test fun nothingIsLoadedWhenThePersonTurnedItOff() {
+        val asked = java.util.concurrent.atomic.AtomicInteger(); val c = controller(GearPictures(ctx, { u, _ -> asked.incrementAndGet(); Reply(u, 200, "image/jpeg", shopPicture()) })); val fx30 = GearDatabase.body("ILME-FX30")!!
+        settings.setGearPictures(false); c.fetch(fx30, back = true); c.fetchExamples(); Thread.sleep(300); assertEquals(0, asked.get())
+        settings.setGearPictures(true); c.fetch(fx30); waitFor("the picture") { c.pictures.state(fx30) is GearPicture.Ready }
+        c.fetchExamples(); waitFor("the examples") { SamplePhoto.gear.all { (g, _) -> c.pictures.state(g) is GearPicture.Ready } }
+        assertTrue("only what the examples show: ${SamplePhoto.gear.map { it.first.code }}", SamplePhoto.gear.size in 5..14)
     }
 
     @Test fun ownPicturesLoseTheirWhiteGroundAndCanBeRemoved() {
@@ -196,7 +222,7 @@ class FrameFilesTest {
         val name = g.add(Uri.fromFile(f), cut = true); assertEquals(listOf(name), g.own.value); assertTrue(g.own(name)!!.width in 285..300)
         val portrait = g.add(Uri.fromFile(f), cut = false); assertEquals(600, g.own(portrait)!!.width)
         g.choose(fx30, GearPictures.OWN + name); assertNotNull(g.of(fx30))
-        g.remove(name); assertNull(g.own(name)); assertNull("back to the drawing", g.of(fx30)); assertEquals(listOf(portrait), GearPictures(ctx).own.value)
+        g.remove(name); assertNull(g.own(name)); assertNull("nothing is drawn in its place", g.of(fx30)); assertEquals(listOf(portrait), GearPictures(ctx).own.value)
         assertNull("no way out of the folder", g.own("../frames"))
     }
 
