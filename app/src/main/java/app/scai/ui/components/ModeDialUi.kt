@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -155,7 +156,9 @@ fun ModeButton(dial: ModeDial, busy: Boolean, open: Boolean, onClick: () -> Unit
                 Text(t("Mode"), style = ScaiType.label, fontSize = 10.sp, lineHeight = 12.sp, color = p.ink2, maxLines = 1)
                 if (busy) Spinner(size = 9.dp)
             }
-            Text(value, style = ScaiType.headline, fontSize = 12.5.sp, lineHeight = 15.sp, color = if (open) p.accent else p.ink, maxLines = 1, softWrap = false)
+            Text(value, style = ScaiType.headline, fontSize = 12.5.sp, lineHeight = 15.sp, color = if (open) p.accent else p.ink, maxLines = 1, softWrap = false,
+                // Beside the picture the button has a fixed width: larger letters or a longer name get smaller instead of losing their end.
+                autoSize = TextAutoSize.StepBased(7.sp, 12.5.sp, .5.sp))
         }
     }
 }

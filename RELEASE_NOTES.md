@@ -13,7 +13,7 @@ back to 2.00 when the camera does not know it. *Settings → Connection → Newe
 * Values whose meaning is unknown are folded away under *Unexplained values* and never changed.
 
 **Live View, new arrangement.** The button for the current mode is large and in the middle: white for photos, red for video; the other one is
-smaller beside it, the last photo on the left.
+smaller beside it, the last photo on the left. With the phone held sideways all buttons stand in one column beside the picture, on one axis.
 
 **Mode switch.** Photo, video, S&Q, automatic, scenes, HFR … on Sony cameras without a mode dial, each with the modes of that model in Sony's
 Help Guide: FX30, FX3, FX3A, FX2, ZV-E1, ZV-E10, ZV-E10 II, ZV-1, ZV-1A, ZV-1F, ZV-1 II, RX0, RX0 II, ILX-LR1, α5000, α5100, NEX-5R, NEX-5T, QX and
@@ -42,6 +42,8 @@ behind bars and panels through as far as letters on them stay readable.
 **Fixed.**
 * A screen reader read every dialog as one large button called “Close”. Now it reads the lines one by one.
 * Rows that scroll sideways could be shown empty (seen in tests with the row of exposure modes in Capture).
+* On low screens held sideways the full-screen button and the mode button lay over each other, and a note under the info bar or large text pressed
+  the row of tools flat. Buttons now keep their size and the graphs get smaller instead.
 * Cameras on Wi-Fi were called "SonyImagingDevice" instead of their name.
 * Action Cams in loop or interval recording were switched to an ordinary movie.
 * ZV-1F, α5000 and α5100 were described wrongly in SCAI's list of cameras.

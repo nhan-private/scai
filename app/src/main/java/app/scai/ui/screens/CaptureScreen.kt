@@ -15,6 +15,7 @@ import androidx.compose.animation.scaleOut
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
@@ -362,13 +363,13 @@ internal fun ShutterButton(video: Boolean, recording: Boolean, busy: Boolean, en
 }
 
 @Composable
-internal fun LastCaptureThumb(vm: AppViewModel, uri: String?, kind: MediaKind?, onOpen: () -> Unit, size: Dp = 56.dp) {
+internal fun LastCaptureThumb(vm: AppViewModel, uri: String?, kind: MediaKind?, onOpen: () -> Unit, size: Dp = 56.dp, ground: Color = Color.Transparent) {
     var bmp by remember(uri) { mutableStateOf<Bitmap?>(null) }
     // Same thumbnails as the library: a RAW file shows its embedded preview.
     LaunchedEffect(uri) { bmp = uri?.let { u -> vm.thumbnail(Uri.parse(u), kind) } }
     val name = if (uri != null) t("Last photo. Open the library.") else t("Open the library")
     PressableBox(onOpen, Modifier.size(size).semantics { contentDescription = name }, radius = 16.dp) {
-        AnimatedContent(bmp, Modifier.fillMaxSize().well(16.dp), transitionSpec = { (scaleIn(Motion.plain(), .7f) + fadeIn(Motion.fade())) togetherWith fadeOut(Motion.fade()) }, contentAlignment = Alignment.Center, label = "thumb") { b ->
+        AnimatedContent(bmp, Modifier.fillMaxSize().background(ground, RoundedCornerShape(16.dp)).well(16.dp), transitionSpec = { (scaleIn(Motion.plain(), .7f) + fadeIn(Motion.fade())) togetherWith fadeOut(Motion.fade()) }, contentAlignment = Alignment.Center, label = "thumb") { b ->
             Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                 if (b != null) Image(b.asImageBitmap(), null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop) else ScaiIcon(Glyph.Library, null, tint = ScaiColors.TextSecondary)
             }

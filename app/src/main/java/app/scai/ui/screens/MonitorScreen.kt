@@ -28,11 +28,11 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.calculateEndPadding
 import androidx.compose.foundation.layout.calculateStartPadding
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
@@ -46,6 +46,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
@@ -79,7 +80,9 @@ import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -93,6 +96,8 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
@@ -168,6 +173,22 @@ import kotlin.math.roundToInt
 
 /** Room for the shutter column beside the picture in landscape. */
 private val CAPTURE_COLUMN = 84.dp
+private val FULLSCREEN_KEY = 44.dp
+
+/**
+ * The buttons beside the picture in landscape: one below the other in the middle of the height, but never higher than [above], where
+ * the full-screen button ends, nor lower than [below]. In a low window the gaps between them shrink.
+ */
+@Composable
+private fun SideKeys(above: Dp, below: Dp, modifier: Modifier, keys: @Composable () -> Unit) = Layout(keys, modifier.fillMaxHeight()) { list, c ->
+    val parts = list.map { it.measure(Constraints(maxWidth = c.maxWidth)) }
+    val top = above.roundToPx(); val room = c.maxHeight - top - below.roundToPx(); val keysHeight = parts.sumOf { it.height }; val gaps = (parts.size - 1).coerceAtLeast(1)
+    val gap = ((room - keysHeight) / gaps).coerceIn(5.dp.roundToPx(), 16.dp.roundToPx()); val all = keysHeight + gap * (parts.size - 1)
+    layout(c.maxWidth, c.maxHeight) {
+        var y = ((c.maxHeight - all) / 2).coerceAtMost(top + room - all).coerceAtLeast(top)
+        parts.forEach { it.placeRelative((c.maxWidth - it.width) / 2, y); y += it.height + gap }
+    }
+}
 
 /**
  * The live picture and everything that floats over it. The layout follows the room it is given. The window size that Compose
@@ -311,7 +332,9 @@ private fun Monitor(vm: AppViewModel, window: IntSize, immersive: Boolean, onImm
                 Box(Modifier.weight(1f)) {
                     if (m.showInfoBar) InfoBar(vm, frameState, live, status, session?.identity?.displayName?.let { t(it) }, session?.kind, source, videoState.fps, overPicture = !portrait, wide = with(density) { window.width.toDp() } >= 600.dp, if (portrait) Modifier.fillMaxWidth() else Modifier)
                 }
-                GlassIconButton(if (immersive) Glyph.FullscreenExit else Glyph.Fullscreen, t(if (immersive) "Leave full screen" else "Full screen"), { onImmersive(!immersive) }, size = 44.dp, onPicture = true)
+                GlassIconButton(if (immersive) Glyph.FullscreenExit else Glyph.Fullscreen, t(if (immersive) "Leave full screen" else "Full screen"), { onImmersive(!immersive) },
+                    // Sideways it stands on the axis of the shutter column.
+                    if (!portrait && hasCapture) Modifier.padding(end = (CAPTURE_COLUMN - FULLSCREEN_KEY) / 2 - 12.dp) else Modifier, size = FULLSCREEN_KEY, onPicture = true)
             }
             if (stale && hasImage) LiveViewBanner(live, Modifier.padding(top = 8.dp), onRetry = { vm.retryLiveView() })
             // Phase 07 P7-K4: the quick setting chips show the last values read when a read fails.
@@ -324,12 +347,17 @@ private fun Monitor(vm: AppViewModel, window: IntSize, immersive: Boolean, onImm
             }
             val adjust = adjusting?.let { a -> controls.firstOrNull { it.setting == a } }
             val scopesFit = !low || !(toolsOpen || adjust != null || modesOpen)
-            if (scopesFit && (m.scopePosition == ScopePosition.TopStart || m.scopePosition == ScopePosition.TopEnd)) Box(Modifier.padding(top = 8.dp)) { ScopesDock(frameState, m, vm) }
-            Spacer(Modifier.weight(1f))
+            // The room between the bar and the controls. Scopes up here take a part of it, never of the controls.
+            Box(Modifier.weight(1f).padding(top = 8.dp)) {
+                if (scopesFit && (m.scopePosition == ScopePosition.TopStart || m.scopePosition == ScopePosition.TopEnd)) Box(Modifier.inTheRoomLeft()) { ScopesDock(frameState, m, vm) }
+            }
+            val scopesBelow = (m.scopePosition == ScopePosition.BottomStart || m.scopePosition == ScopePosition.BottomEnd) &&
+                (scopesFit || (!portrait && !toolsOpen && adjust?.setting?.kind == ControlKind.SCALE && density.fontScale < 1.2f))
             Column(Modifier.padding(end = if (!portrait && hasCapture) CAPTURE_COLUMN - 12.dp else 0.dp)) {
                 // ---- panels (float over the picture; they never resize the live view). The controls below are
                 // measured first, so a tall panel gets shorter instead of pushing them off the screen.
                 Box(Modifier.weight(1f, fill = false), contentAlignment = Alignment.BottomStart) {
+                    if (scopesBelow && squat) Box(Modifier.padding(bottom = 14.dp).inTheRoomLeft()) { ScopesDock(frameState, m, vm, scale = .62f) }
                     Panel(adjust != null, TransformOrigin(0.5f, 1f)) {
                         // Keeps the last setting while the panel folds away.
                         val shown = remember { mutableStateOf(adjust) }.also { s -> adjust?.let { s.value = it } }.value
@@ -352,11 +380,8 @@ private fun Monitor(vm: AppViewModel, window: IntSize, immersive: Boolean, onImm
                         }
                     }
                 }
-                val scopesBelow = (m.scopePosition == ScopePosition.BottomStart || m.scopePosition == ScopePosition.BottomEnd) &&
-                    (scopesFit || (!portrait && !toolsOpen && adjust?.setting?.kind == ControlKind.SCALE && density.fontScale < 1.2f))
-                if (scopesBelow && squat) Box(Modifier.padding(bottom = 14.dp)) { ScopesDock(frameState, m, vm, scale = .62f) }
                 Column(Modifier.onGloballyPositioned { controlsTop = it.boundsInRoot().top }, verticalArrangement = Arrangement.spacedBy(9.dp)) {
-                    if (scopesBelow && !squat) ScopesDock(frameState, m, vm)
+                    if (scopesBelow && !squat) Box(Modifier.weight(1f, fill = false).inTheRoomLeft()) { ScopesDock(frameState, m, vm) }
                     // ---- camera exposure / colour / focus strip
                     if (cameraControls && !(low && toolsOpen)) ExposureStrip(controls, pending, adjusting, status.focus, onOpen = { st ->
                         val open = adjusting == st
@@ -368,7 +393,7 @@ private fun Monitor(vm: AppViewModel, window: IntSize, immersive: Boolean, onImm
                         val scroll = rememberScrollState()
                         if (portrait && dial != null && !stripRoom) ModeButton(dial, modePending != null, modesOpen, { val open = modesOpen; closePanels(); modesOpen = !open })
                         // Sideways the row ends with its last button: beside it a tap reaches the picture and sets the focus.
-                        Row(Modifier.weight(1f, fill = portrait).fadeEnds(scroll).horizontalScroll(scroll), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Row(Modifier.weight(1f, fill = portrait).wholeShadows().fadeEnds(scroll).horizontalScroll(scroll).padding(horizontal = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             val size = if (portrait) 42.dp else 40.dp
                             @Composable fun Tool(icon: Glyph, name: String, on: Boolean? = null, tone: Tone = Tone.Blue, act: () -> Unit) = GlassIconButton(icon, t(name), act, size = size, active = on, tone = tone, onPicture = true)
                             Tool(Glyph.Sliders, "Monitoring tools", toolsOpen) { val open = toolsOpen; closePanels(); toolsOpen = !open }
@@ -405,11 +430,21 @@ private fun Monitor(vm: AppViewModel, window: IntSize, immersive: Boolean, onImm
                 }
             }
         }
-        if (!portrait && hasCapture) Column(Modifier.align(Alignment.CenterEnd).padding(end = end).width(CAPTURE_COLUMN - 12.dp), verticalArrangement = Arrangement.spacedBy(16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-            if (dial != null && !stripRoom) ModeButton(dial, modePending != null, modesOpen, { val open = modesOpen; closePanels(); modesOpen = !open })
-            capture.Second(50.dp)
-            capture.Main(68.dp)
-            if (windowHeight >= 340.dp) capture.Last(46.dp)
+        if (!portrait && hasCapture) {
+            val above = top + FULLSCREEN_KEY + 8.dp; val below = safe.calculateBottomPadding() + 8.dp
+            val modes = dial != null && !stripRoom
+            // The last photo makes way where the others need the height.
+            val needed = 50.dp + 68.dp + 46.dp + 18.dp + if (modes) 44.dp + 6.dp else 0.dp
+            // In the middle of the strip beside the picture, which is as wide as the column and the margin.
+            SideKeys(above, below, Modifier.align(Alignment.CenterEnd).padding(end = end - 6.dp).width(CAPTURE_COLUMN - 12.dp)) {
+                // The strip has a fixed width: the name of the mode grows only a little here, and in full in the panel it opens.
+                if (dial != null && modes) CompositionLocalProvider(LocalDensity provides Density(density.density, density.fontScale.coerceAtMost(1.2f))) {
+                    ModeButton(dial, modePending != null, modesOpen, { val open = modesOpen; closePanels(); modesOpen = !open })
+                }
+                capture.Second(50.dp)
+                capture.Main(68.dp)
+                if (windowHeight - above - below >= needed) capture.Last(46.dp)
+            }
         }
         if (locked) {
             // Topmost layer: takes every touch (taps, pinch, capture buttons) until a long press.
@@ -423,6 +458,27 @@ private fun Monitor(vm: AppViewModel, window: IntSize, immersive: Boolean, onImm
     }
     if (sourceOpen) SourcePicker(vm, onDismiss = { sourceOpen = false })
     LaunchedEffect(afTarget) { if (afTarget != null) { delay(2500); afTarget = null } }
+}
+
+/**
+ * For the scopes: they get the height the controls leave, less a gap. Where that is less than they like to have the whole row gets
+ * smaller, and below half its size it makes way. The buttons under it keep their size: in a low window they were pressed flat before.
+ */
+private fun Modifier.inTheRoomLeft() = layout { row, c ->
+    val like = row.maxIntrinsicHeight(c.maxWidth); val room = c.maxHeight - 8.dp.roundToPx()
+    val k = if (like == 0 || !c.hasBoundedHeight) 1f else (room / like.toFloat()).coerceAtMost(1f)
+    if (k < .5f) layout(c.minWidth, c.minHeight) {} else {
+        val p = row.measure(Constraints(maxWidth = (c.maxWidth / k).roundToInt()))
+        layout((p.width * k).roundToInt(), (p.height * k).roundToInt()) {
+            if (k == 1f) p.place(0, 0) else p.placeWithLayer(0, 0) { scaleX = k; scaleY = k; transformOrigin = TransformOrigin(0f, 0f) }
+        }
+    }
+}
+
+/** Draws a little further out on both sides than it stands: a row that scrolls cuts off the shadows of its first and last button at its ends. */
+private fun Modifier.wholeShadows(by: Dp = 8.dp) = layout { row, c ->
+    val e = by.roundToPx(); val p = row.measure(c.copy(minWidth = if (c.minWidth > 0) c.minWidth + 2 * e else 0, maxWidth = c.maxWidth + 2 * e))
+    layout((p.width - 2 * e).coerceAtLeast(0), p.height) { p.place(-e, 0) }
 }
 
 /** Panel above the controls: grows out of the button that opened it. */
@@ -684,7 +740,7 @@ private class CaptureKeys(private val vm: AppViewModel, private val caps: Set<Ca
     @Composable fun Last(size: Dp) {
         val items by vm.transfers.collectAsState()
         val last = items.firstOrNull { it.state == TransferState.SAVED }
-        LastCaptureThumb(vm, last?.destUri, last?.kind, onOpenLibrary, size)
+        LastCaptureThumb(vm, last?.destUri, last?.kind, onOpenLibrary, size, ground = Color(0xB3060A14)) // it can stand on a bright picture
     }
 
     @Composable private fun Key(record: Boolean, size: Dp) {
