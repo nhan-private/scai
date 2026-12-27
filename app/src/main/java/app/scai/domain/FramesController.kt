@@ -7,6 +7,7 @@ import android.util.LruCache
 import app.scai.core.error.ErrorMapper
 import app.scai.core.error.ErrorReporter
 import app.scai.core.error.UserFacingException
+import app.scai.core.frames.Body
 import app.scai.core.frames.FrameExporter
 import app.scai.core.frames.FramePhoto
 import app.scai.core.frames.FrameRenderer
@@ -55,6 +56,8 @@ data class FrameMemory(
     /** Written into every frame that shows the photographer. */
     val author: String = "", val avatar: String? = null,
     val last: FrameStyle? = null,
+    /** The camera of the last file that named one, or that the person chose; offered for files that name none. */
+    val body: String? = null,
 )
 
 /** One JSON file; written beside the old one and then put in its place. */
@@ -63,7 +66,7 @@ class FrameStore(private val file: File) {
         val o = JSONObject(file.readText())
         val recipes = o.optJSONArray("recipes")?.let { a -> (0 until a.length()).mapNotNull { i -> a.optJSONObject(i)?.let { r -> r.optJSONObject("style")?.let(FrameStyle::of)?.let { FrameRecipe(r.getString("id"), r.getString("name"), it) } } } }.orEmpty()
         val favorites = o.optJSONArray("favorites")?.let { a -> (0 until a.length()).map { a.optString(it) }.toSet() }.orEmpty()
-        FrameMemory(recipes, favorites, o.optString("author"), o.optString("avatar").ifEmpty { null }, o.optJSONObject("last")?.let(FrameStyle::of))
+        FrameMemory(recipes, favorites, o.optString("author"), o.optString("avatar").ifEmpty { null }, o.optJSONObject("last")?.let(FrameStyle::of), o.optString("body").ifEmpty { null })
     }.getOrElse {
         runCatching { file.copyTo(File(file.parentFile, file.name + ".unreadable"), overwrite = true) }
         ScaiLog.w("Frames", "frames.json unreadable: ${it.message}"); FrameMemory()
@@ -73,7 +76,7 @@ class FrameStore(private val file: File) {
         file.parentFile?.mkdirs()
         val o = JSONObject().put("recipes", JSONArray(m.recipes.map { JSONObject().put("id", it.id).put("name", it.name).put("style", it.style.toJson()) }))
             .put("favorites", JSONArray(m.favorites.toList())).put("author", m.author)
-        m.avatar?.let { o.put("avatar", it) }; m.last?.let { o.put("last", it.toJson()) }
+        m.avatar?.let { o.put("avatar", it) }; m.last?.let { o.put("last", it.toJson()) }; m.body?.let { o.put("body", it) }
         val tmp = File(file.parentFile, file.name + ".tmp").apply { writeText(o.toString()) }
         if (!tmp.renameTo(file)) { file.delete(); if (!tmp.renameTo(file)) throw UserFacingException("The style could not be saved. Free some space on this phone, then try again.") }
     }
@@ -197,6 +200,9 @@ class FramesController(private val context: Context, private val settings: Setti
             then(d.photos.size)
         }
     }
+
+    /** Remembers the camera of the photo on the screen. */
+    fun seen(body: Body?) { if (body != null && body.code != _memory.value.body) remember { it.copy(body = body.code) } }
 
     // ---- gallery
 

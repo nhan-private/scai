@@ -4,6 +4,7 @@ import android.graphics.Bitmap
 import android.graphics.RectF
 import kotlin.math.max
 import kotlin.math.min
+import kotlin.math.roundToInt
 
 /**
  * A photo opened for framing. [small] is an upright copy for previews and for everything that is worked out from the photo (colours,
@@ -32,8 +33,17 @@ class FramePhoto(val key: String, val name: String, val small: Bitmap, val width
         return (y0..y1).flatMap { y -> (x0..x1).map { x -> light[y * GRID + x] } }
     }
     internal fun brightness(area: RectF): Float = lights(area).average().toFloat()
-    /** How bright the darkest and the brightest third of an area are: letters have to be readable on both. */
-    internal fun extremes(area: RectF): Pair<Float, Float> { val l = lights(area).sorted(); val n = (l.size / 3).coerceAtLeast(1); return l.take(n).average().toFloat() to l.takeLast(n).average().toFloat() }
+    /** How bright the darkest and the brightest third of an area are, seen about as finely as the letters that stand there: they have to be readable on both. */
+    internal fun extremes(area: RectF): Pair<Float, Float> {
+        val x0 = (area.left * small.width).toInt().coerceIn(0, small.width - 1); val w = (area.right * small.width).roundToInt().coerceIn(x0 + 1, small.width) - x0
+        val y0 = (area.top * small.height).toInt().coerceIn(0, small.height - 1); val h = (area.bottom * small.height).roundToInt().coerceIn(y0 + 1, small.height) - y0
+        val px = IntArray(w * h).also { small.getPixels(it, 0, w, x0, y0, w, h) }; val cell = max(1, w / 48); val l = ArrayList<Float>()
+        for (y in 0 until h step cell) for (x in 0 until w step cell) {
+            var sum = 0f; var n = 0; for (v in y until min(h, y + cell)) for (u in x until min(w, x + cell)) { sum += Shade.luminance(px[v * w + u]); n++ }
+            l += sum / n
+        }
+        l.sort(); val n = max(1, l.size / 3); return l.take(n).average().toFloat() to l.takeLast(n).average().toFloat()
+    }
 
     /** The same photo with details that the person changed. */
     fun with(info: PhotoInfo) = FramePhoto(key, name, small, width, height, info, portrait, file, movie)

@@ -1,16 +1,21 @@
 # Photo frames
 
-Library → **Frames** (Khung ảnh). A frame surrounds a photo with a border, the camera, the lens and the shooting details, and SCAI writes
-the result as a new JPEG. SCAI is made for Sony cameras, so the frames know Sony's bodies and lenses and the ZEISS lenses for Sony mounts;
-photos of other cameras get the text details without a picture.
+Library → **Frames** (Khung ảnh). A frame surrounds a photo or a video with a border, the camera, the lens and the shooting details, and
+SCAI writes the result as a new file. SCAI is made for Sony cameras, so the frames know Sony's bodies and lenses, the E-mount lenses of
+SIGMA, TAMRON, VILTROX and ZEISS, and the cine lenses of ZEISS and ARRI for the cinema cameras with a PL mount; photos of other cameras get
+the text details without a picture.
+
+What is special about videos (formats, the two ways of saving, quality) stands in [VIDEO_FRAMES.md](VIDEO_FRAMES.md).
 
 ## What it does
 
 | Part | What |
 |---|---|
 | Gallery | All frames as cards with an example photograph or, after *Your photos*, with the person's own photos; favourites; groups; Popular and New |
-| Editor | The photo itself, blurred, lies behind the page; a large preview; a strip of photos (up to 30); tabs Frame, Logo, Settings shown, Background, Drop shadow, Margins, Styles. A tab is missing when the frame has nothing to set there |
-| Logo | SONY, α, G Master, G, ZEISS, Cinema Line, CineAlta, none, or a picture of one's own; camera, lens, both or none. The rows of cameras and lenses are grouped (Alpha · FX, FS · CineAlta · ZV · RX · others; G Master · G · ZEISS · E, FE · A-mount) and open at the camera or lens of the photo |
+| Editor | The photo itself, blurred, lies behind the page; a large preview; a strip of photos (up to 30); tabs Frame, Position, Device, Logo, Settings shown, Background, Drop shadow, Margins, Styles. A tab is missing when the frame has nothing to set there |
+| Position | For the frames “Shot on”: nine places for the mark, and white or black letters or the choice of SCAI |
+| Device | Another camera or another lens than the file names: name, picture and values change together ([below](#another-camera-or-lens)) |
+| Logo | SONY, α, G Master, G, ZEISS, Cinema Line, CineAlta, none, or a picture of one's own; camera, lens, both or none. The rows of cameras and lenses are grouped (Alpha · FX, FS · CineAlta · ZV · RX · others; G Master · G · ZEISS · E, FE · SIGMA · TAMRON · VILTROX · ZEISS cine · ARRI · A-mount) and open at the camera or lens of the photo |
 | Settings shown | Read from the file (EXIF); every one can be hidden or corrected by hand, per photo. **All words of a frame can be changed there too**: place, title (“Tốt nghiệp”, “Màu của nắng”, film subtitles), photographer. An empty word is not shown |
 | Styles | The whole set-up under a name; fits every photo |
 | Saving | This photo or all of them; full size as far as the phone's memory allows, otherwise smaller **with a note**; JPEG quality 95 |
@@ -28,7 +33,7 @@ RAW files: SCAI uses the finished JPEG that the camera stores inside the ARW fil
 
 ## The frames
 
-62 frames in 16 groups. The groups, the arrangement of the gallery and the editor follow the app that the owner of SCAI showed as an
+71 frames in 17 groups. The groups, the arrangement of the gallery and the editor follow the app that the owner of SCAI showed as an
 example, 光影边框 ([official site](https://www.dzbqb.com/index.html), [App Store](https://apps.apple.com/cn/app/id6446897199),
 [web version](https://web.dzbqb.com/), [post of its developer](https://meta.appinn.net/t/topic/98048); its screenshots and a screen
 recording by the owner). Compared with it were also
@@ -41,6 +46,7 @@ Sony and ZEISS ones.
 | Group | Number | Frames |
 |---|---|---|
 | Cameras and lenses | 6 | Camera with its lens, Lens portrait, G Master stripe, ZEISS blue, Cinema camera, Alpha |
+| Shot on | 9 | Two lines, One line, With lens and settings, With the camera, With your portrait, Time and date, Film credits, Recording data, Glass label |
 | White border | 4 | Border and details, Border only, Border and logo, Border and settings |
 | Blurred background | 3 | Simple date, Blurred background, Blurred border |
 | With the camera | 6 | Viewfinder, Camera below, Camera stand, Camera on the right, Camera on the left, Camera and settings |
@@ -57,19 +63,50 @@ Sony and ZEISS ones.
 | With your name | 5 | Name card, Name above, Simple name, Name in the photo, Blurred with name |
 | Graduation | 2 | Graduation, handwritten, Graduation year |
 
+### “Shot on”
+
+Nine frames that leave the picture as it is and only write the camera into it, in the way DJI Mimo and the cameras of phones do. What the
+makers say about theirs:
+
+- DJI, [version history of Mimo](https://apps.apple.com/us/app/dji-mimo/id1431720653): a “device watermark” for exported footage, Live
+  frames and stickers, in 2026 also with a portrait of one's own and for several files at once; [mimo page](https://www.dji.com/mimo).
+- [note.com](https://note.com/kawases/n/nc62d003c0485?hl=en), [ZOL](https://dcdv.zol.com.cn/1105/11059193.html),
+  [smzdm](https://post.smzdm.com/zz/p/agw36o26/), [smzdm 2026](https://post.smzdm.com/p/a262r8dp/): the styles combine the camera's name, the
+  time and DJI's logo; the mark stands at the lower left or in the middle, as a sticker anywhere, and is part of the picture after saving.
+- [Insta360](https://onlinemanual.insta360.com/app/en-us/operation-tutorial/file-export/watermarks): style and place are chosen once and stay.
+- Apps with the same purpose: [Shot On Video Stamp Camera](https://play.google.com/store/apps/details?id=com.shotonvideostamp.shotonstampcameragallery),
+  [ShotOn Video Watermark & Stamp](https://play.google.com/store/apps/details?id=com.akwebdesigner.shotonvideo) (nine places),
+  [Shot On Camera Watermark Pro](https://play.google.com/store/apps/details?id=in.shotby.shoton),
+  [ShotStamp](https://play.google.com/store/apps/details?id=com.ketchstudio.exifImage).
+
+These sources were read as search results, store pages and store pictures; no source gives DJI's exact typeface and sizes. DJI's artwork
+is not used: the nine layouts, their proportions and texts are SCAI's own.
+
+- The letters are white with a soft shade behind them, strong enough for a contrast of 4 : 1 against the brightest third of the ground
+  below; on a photo that is bright everywhere they become black. In a video the ground moves, so the letters stay white.
+- “Shot on” stands there only when a camera is known. For a file without a camera name the editor offers the camera that SCAI saw last.
+- The sizes follow the shorter side of the picture, so an upright video for a phone gets a mark that can be read.
+
 Not taken over:
 
-- **Video frames.** The contents of that app's video page were not visible in the material. A video would have to be decoded, framed and
-  encoded again, which needs a new library (Media3 Transformer) and costs quality; not decided.
 - **Live Photos.** Sony cameras do not take them.
 - **Place names from coordinates.** That would send the location of a photo to a map service.
 
+## Another camera or lens
+
+Tab **Device**: another camera or lens can be chosen than the one in the file, for example an α1 II with the FE 50–150 mm F2 GM instead of an
+α7 III with the FE 50 mm F1.8. The name, the picture, the marks and the values change together: focal length and f-number move to what the
+new lens can do, the editor says so, and one tap brings the values of the photo back. A name of one's own can be written, and the choice can
+be used for all chosen photos.
+
+Only the frame changes. The EXIF data of the new file still name the real camera and lens, and the original is not touched.
+
 ## Pictures of cameras and lenses
 
-SCAI has no drawings of cameras or lenses. A frame shows **Sony's own product picture** or a picture of one's own; without one it is laid
-out without a camera.
+SCAI has no drawings of cameras or lenses. A frame shows **the maker's own product picture** or a picture of one's own; without one it is
+laid out without a camera.
 
-The phone fetches a product picture from the address that Sony's product pages use, when a frame or the gallery needs it, and keeps it in
+The phone fetches a Sony picture from the address that Sony's product pages use, when a frame or the gallery needs it, and keeps it in
 SCAI's own folder:
 
 - `https://www.sony.jp/products/picture/<name>.jpg`, white ground, mostly 626 × 470 pixels;
@@ -79,6 +116,16 @@ SCAI's own folder:
 `CutOut` (`Effects.kt`) takes the white ground away on the phone: from the edge inwards, so white barrels stay white; the openings of cinema
 cameras and the rings of the strap become clear; the shadow on the floor below VENICE, VENICE 2 and FR7 becomes a real shadow. Pictures that
 show two colours are taken apart and offered one by one. The product itself is not changed.
+
+### Seen on every ground
+
+A black camera on a black ground, or a white lens on white, would disappear. `Lift.kt` compares the outline of each product with the ground
+behind it, part by part: on a dark ground it lays a wide, soft light behind the product, on a light ground a soft shadow, and nothing where
+the product stands out by itself. The product, the photo and the letters are not touched; the preview and the saved file are the same.
+
+Checked with all 438 products that have a picture on 16 grounds (7,008 cases; black, white, paper, greys, colours, colour gradients, blurred
+photos light and dark, the photo itself). Measured was the share of the outline that can be told from the ground. Before, 141 products showed
+less than half of it on black; now the least is 57 % (ARRI Ensō 32–58 mm on black).
 
 ### Private use only
 
@@ -92,16 +139,31 @@ and what the law allows; copying, changing, uploading or passing the contents on
 **Publishing** a framed photo that shows Sony's product picture may go beyond private use. Frames without a camera, or with a picture of
 one's own, avoid the question.
 
+### Other makers: only after a question
+
+No picture of SIGMA, TAMRON, VILTROX, ZEISS or ARRI is loaded before the person has agreed once; Settings → Photo frames has a switch of its
+own for them. What the makers say about their pictures (read 2026-12-27):
+
+| Maker | Terms |
+|---|---|
+| [TAMRON](https://www.tamron.com/global/terms_of_use/) | “Reproduction, alteration, redistribution, republication, downloading, display, notification or transmission is forbidden in total or in part … without the express prior permission of Tamron Co., Ltd. or the copyright holder.” |
+| [ZEISS](https://www.zeiss.com/legal-notice) | “Reproduction, rendition or playback of the whole or parts thereof is prohibited unless our written permission has been obtained in advance.” |
+| [ARRI](https://www.arri.com/en/legal) | “Any duplication or use of such graphics … in any other electronic or printed publications shall not be permissible without the express consent of the owner.” |
+| SIGMA | no terms for pictures found on its site |
+| VILTROX | the page with the terms refuses automatic readers, so it was not read |
+
+The permission for a published picture has to come from the maker; SCAI cannot give it.
+
 ### Which products have a picture
 
-96 cameras, 80 E-mount and 43 A-mount lenses of Sony, and 13 ZEISS lenses (Batis, Loxia, Touit) stand in the lists. Checked one by one on
-2026-12-26 and 27:
+96 cameras and 450 lenses stand in the lists: 80 E-mount and 43 A-mount lenses of Sony, 16 ZEISS lenses with E-mount, 75 of SIGMA, 27 of
+TAMRON, 40 of VILTROX, 74 cine lenses of ZEISS and 95 of ARRI. Checked one by one on 2026-12-26 and 27:
 
 | | |
 |---|---|
 | No picture found | ZV-1A, DSC-HX95, DSC-HX80, FDR-AX43A, ILCA-68, DSLR-A850, SAL1855 |
 | Only with a lens on it | ZV-E1, ZV-E10 II, FX6, α5000 and the cinema cameras |
-| ZEISS Batis, Loxia, Touit | not Sony products, no address known: a picture of one's own can be used |
+| No picture of other makers | SIGMA 19 mm, 30 mm and 60 mm F2.8 DN Art; VILTROX AF 23 mm F1.4, 24 mm F1.8, 35 mm F1.8 and 50 mm F1.8 |
 | Back of the camera (frame *Viewfinder*) | 27 cameras. Sony shows **no back of the FX30**. SCAI uses the one of the FX3: Sony's drawings give the same housing for both (129.7 × 77.8 × 84.5 mm), and no model name stands on it. Cameras without a back are shown from the front |
 
 ### Cinema cameras
@@ -112,14 +174,43 @@ control. Their names and codes were read on Sony's pages: VENICE 2 is `MPC-3628`
 `MPC-2610` ([sony.jp/ls-camera](https://www.sony.jp/ls-camera/), 2026-12-27). The picture of the VENICE 2 is the complete camera, not the one
 with the sensor block taken out (`CBK-3610XS`).
 
+Every lens can be chosen for every camera; those that fit come first: the cine lenses of ZEISS and ARRI for the cameras with a PL mount
+(CineAlta and F3), the A-mount lenses for the α cameras with that mount. Some of the newer cine lenses have the **LPL** mount, not PL (ARRI Signature and Ensō,
+ZEISS Horizon and Panoptes); the app says that the camera needs an LPL mount for them. Cine lenses are written with their T-stop.
+
 While SCAI is connected to a camera over Wi-Fi, a picture is fetched over another network such as mobile data.
+
+### Which mount the pictures of other makers show
+
+SCAI takes the picture of the E-mount version wherever the maker shows one. Where it does not, the picture shows the same lens with another
+mount; the difference is a few millimetres at the rear end of the barrel.
+
+| Maker | Picture |
+|---|---|
+| SIGMA | E-mount version: 12 mm and 15 mm F1.4 DC, 50–120 mm cine. All others: L-mount or DSLR version, because SIGMA's sites show no other |
+| TAMRON | E-mount version for all lenses; for the A057 the view hides the mount |
+| VILTROX | E-mount version; EPIC 35/50/75 mm T2 1.33× show the PL version |
+| ZEISS Batis, Loxia, Touit, Otus ML | E-mount version (for Otus ML concluded from the shape of the mount) |
+| ZEISS and ARRI cine lenses | PL or LPL as sold |
+
+For some focal lengths a maker shows only one picture of the line, or none. SCAI then uses the picture of the lens next to it in the same line
+(for example ZEISS Supreme Prime 135 mm and 150 mm: the one of the 200 mm); the name in the frame is always the right one.
+
+Names and data come from the makers' pages: [SIGMA E-mount](https://www.sigma-global.com/en/special/sigma_emount_lenses/),
+[SIGMA cine](https://www.sigma-global.com/en/cine-lenses/), [TAMRON](https://www.tamron.com/global/consumer/lenses/),
+[VILTROX E-mount](https://viltrox.com/collections/e-mount), [ARRI](https://www.arri.com/en/cine-lenses),
+[ZEISS cine](https://www.zeiss.com/photonics-and-optics/en/cinematography/lenses.html) and
+[ZEISS for mirrorless cameras](https://www.zeiss.com/photonics-and-optics/en/photography/products/lenses-for-mirrorless-system-cameras.html).
+How cameras write these names into a file was compared with [ExifTool](https://github.com/exiftool/exiftool) and
+[lensfun](https://github.com/lensfun/lensfun).
 
 ## Names and marks
 
-“SONY”, “α”, “G Master”, “Cinema Line”, “CineAlta” and the names of cameras and lenses are trademarks of Sony; “ZEISS” and the names of its
-lenses are trademarks of Carl Zeiss AG. The frames show them only to say what took the photo. They are vector shapes (`Marks.kt`): the word
+“SONY”, “α”, “G Master”, “Cinema Line”, “CineAlta” and the names of cameras and lenses are trademarks of Sony; ZEISS, SIGMA, TAMRON,
+VILTROX and ARRI are trademarks of the makers of these lenses. The frames show them only to say what took the photo. They are vector shapes (`Marks.kt`): the word
 SONY from [simple-icons](https://github.com/simple-icons/simple-icons) (CC0-1.0); α, G, G Master, the ZEISS shield and CineAlta drawn after
-the logos on Sony's own pages, the words MASTER and CineAlta with letters of Open Sans. They are not official artwork.
+the logos on Sony's own pages, the words MASTER and CineAlta with letters of Open Sans; SIGMA, TAMRON and ARRI after the logo files on their sites, VILTROX after its logo
+picture. They are not official artwork.
 
 α is black on light and white on dark grounds. ZEISS stands beside a camera when Sony names a ZEISS lens in its specification or the badge
 is visible on the product picture (`ZEISS_CAMERAS` in `Gear.kt`). *Cinema camera* writes CineAlta for the CineAlta cameras, Cinema Line for

@@ -19,12 +19,19 @@ smaller beside it, the last photo on the left.
 Help Guide: FX30, FX3, FX3A, FX2, ZV-E1, ZV-E10, ZV-E10 II, ZV-1, ZV-1A, ZV-1F, ZV-1 II, RX0, RX0 II, ILX-LR1, α5000, α5100, NEX-5R, NEX-5T, QX and
 Action Cam. Cameras with a dial do not get it. [Table](docs/SHOOTING_MODES.md).
 
-**Photo frames.** Library → Frames: 62 frames with camera, lens, logo and shooting details, made for Sony and ZEISS.
-[Details](docs/PHOTO_FRAMES.md).
+**Frames for photos and videos.** Library → Frames: 71 frames with camera, lens, logo and shooting details. [Details](docs/PHOTO_FRAMES.md).
+* The cameras and lenses are the makers' own product pictures, loaded by the phone: 96 Sony cameras from α, FX and ZV to VENICE 2 and BURANO, and 450
+  lenses of Sony, ZEISS, SIGMA, TAMRON, VILTROX and ARRI. A light or a shadow behind them keeps black cameras visible on black, and white
+  lenses on white.
+* Tab *Device*: another camera or lens than in the file, with its name, picture and values.
+* Group *Shot on*: the camera's name on the picture itself, in nine styles and at nine places.
+* The same frames for videos. *Straight* keeps size, frame rate, bitrate, sound and camera data; *Smaller* lets one choose bitrate, resolution and
+  frame rate from 1 fps on. 4:2:2 10 bit, All-Intra and ProRes can be read too. [Formats and quality](docs/VIDEO_FRAMES.md).
 
 **Owner.** Settings → About names Trần Đắc Nhân as author and owner.
 
 **Fixed.**
+* A screen reader read every dialog as one large button called “Close”. Now it reads the lines one by one.
 * Rows that scroll sideways could be shown empty (seen in tests with the row of exposure modes in Capture).
 * Cameras on Wi-Fi were called "SonyImagingDevice" instead of their name.
 * Action Cams in loop or interval recording were switched to an ordinary movie.

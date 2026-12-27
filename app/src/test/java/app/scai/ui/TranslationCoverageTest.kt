@@ -22,7 +22,7 @@ class TranslationCoverageTest {
     private val source = listOf(File("src/main/java/app/scai"), File("app/src/main/java/app/scai")).first { it.isDirectory }
 
     /** Same in both languages: names, and words printed on the camera. */
-    private val same = Regex("Wi-Fi|Remote Shooting|Remote API|PC Remote|Wi-Fi Remote API|Wi-Fi PC Remote|Bluetooth LE|IP 7|SCAI 7|REC 7+|ISO AUTO|ProRes|All-Intra|" +
+    private val same = Regex("Wi-Fi|AndroidX, Jetpack Compose, Media3, Kotlin, Guava|Apache License 2\\.0|SIL Open Font License 1\\.1|Remote Shooting|Remote API|PC Remote|Wi-Fi Remote API|Wi-Fi PC Remote|Bluetooth LE|IP 7|SCAI 7|REC 7+|ISO AUTO|ProRes|All-Intra|" +
         "Interval REC|Rec\\.?709|Hlg|HLG → Rec\\.709|Tiếng Việt|English|Bracket C|Sony|Lv7|Movie 7|Logo|" +
         "Việt Nam|Hà Nội|Lâm Đồng|.*[À-ỹ].*|Poetry of light|Color Walk|Some days are made for walking slowly|The last light of the day|MMMM yyyy|(Vario-)?(Sonnar|Tessar|Planar|Distagon) T\\* .*")
 

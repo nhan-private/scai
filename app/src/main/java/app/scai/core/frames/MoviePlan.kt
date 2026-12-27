@@ -20,6 +20,8 @@ internal class MoviePlan(
     val intra: Boolean,
     val sound: Sound,
     val hdr: Boolean,
+    /** Ten bits for every colour of a video that is not HDR. */
+    val deep: Boolean,
     /** Bytes of the finished file, more or less. */
     val bytes: Long,
     val notes: Set<Note>,
@@ -28,7 +30,7 @@ internal class MoviePlan(
     enum class Note { SIZE, CODEC, BITRATE, INTRA, CHROMA, BITS, HDR, SOFT, SILENT }
 
     /** The same with another encoder, after the planned one refused. */
-    fun with(e: Encoder) = MoviePlan(e, fit, scale, min(bitrate, e.most), fps, false, sound, false, bytes, notes + buildSet { if (e.mime != encoder.mime) add(Note.CODEC); if (e.most < bitrate) add(Note.BITRATE); if (intra) add(Note.INTRA); if (hdr) add(Note.HDR) })
+    fun with(e: Encoder) = MoviePlan(e, fit, scale, min(bitrate, e.most), fps, false, sound, false, false, bytes, notes + buildSet { if (deep) add(Note.BITS); if (e.mime != encoder.mime) add(Note.CODEC); if (e.most < bitrate) add(Note.BITRATE); if (intra) add(Note.INTRA); if (hdr) add(Note.HDR) })
 
     enum class Sound { NONE, /** Bit by bit as recorded, by Media3. */ SAME, /** Bit by bit as recorded, by [app.scai.core.video.CameraData]: Media3 cannot write it. */ COPIED, AAC }
 
@@ -47,18 +49,19 @@ internal class MoviePlan(
             // The video chip rather than the processor, which is slow and weak at this, unless the chip takes only a much smaller picture.
             val ways = all.filter { it.first.hardware }.takeIf { h -> h.isNotEmpty() && h.maxOf { it.second.f } > .9f * all.maxOf { it.second.f } } ?: all
             fun hdr(e: Encoder) = m.hdr && !m.soft && (if (m.pq) e.pq else e.hlg)
+            fun deep(e: Encoder) = m.tenBit && !m.hdr && e.deep
             fun largest(w: List<Pair<Encoder, Fit>>) = w.maxOf { it.second.f }.let { most -> w.filter { it.second.f > most * .999f } }
             val (e, fit) = if (straight) {
-                // Every pixel of the recording first, then its light, its format and its bitrate. HEVC needs a third less for the same look.
-                val same = largest(ways).let { w -> w.filter { hdr(it.first) }.ifEmpty { w } }
+                // Every pixel of the recording first, then its light and all of its bits, then its format and its bitrate. HEVC needs a third less for the same look.
+                val same = largest(ways).let { w -> w.filter { hdr(it.first) }.ifEmpty { w.filter { deep(it.first) } }.ifEmpty { w } }
                 same.firstOrNull { it.first.most >= m.bitrate * .95 } ?: same.maxBy { it.first.most * if (it.first.mime == HEVC) 1.5 else 1.0 }
-            } else largest(ways.filter { it.first.mime == s.codec.mime }.ifEmpty { ways }).let { w -> w.firstOrNull { hdr(it.first) } ?: w.first() }
+            } else largest(ways.filter { it.first.mime == s.codec.mime }.ifEmpty { ways }).let { w -> w.firstOrNull { hdr(it.first) } ?: w.firstOrNull { deep(it.first) } ?: w.first() }
             val target = if (straight) max(m.bitrate, LEAST) else (s.mbps?.let { (it * 1e6).toLong() } ?: suggested(m, fit.w, fit.h, fps, e.mime))
             val bitrate = min(target, e.most.toLong()).toInt()
             val enough = bitrate >= target * .95
             // Pictures that all stand for themselves need the bits of the recording; with fewer bits they would look worse than a chain of pictures.
             val intra = straight && m.intra && enough
-            val hdr = hdr(e)
+            val hdr = hdr(e); val deep = deep(e)
             val plain = m.sound == "audio/raw" && m.soundBits == 16
             val sound = when { m.sound == null -> Sound.NONE; m.soundTracks > 1 && m.indexed -> Sound.COPIED; !straight && plain && m.channels in 1..2 -> Sound.AAC; plain || m.sound in WRITABLE -> Sound.SAME; m.indexed -> Sound.COPIED; encoders.hears(m.sound) -> Sound.AAC; else -> Sound.NONE }
             val notes = buildSet {
@@ -68,11 +71,11 @@ internal class MoviePlan(
                 if (straight && !enough) add(Note.BITRATE)
                 if (straight && m.intra && !intra) add(Note.INTRA)
                 if (m.chroma > 1) add(Note.CHROMA)
-                if (m.hdr && !hdr) add(Note.HDR) else if (m.tenBit && !hdr) add(Note.BITS)
+                if (m.hdr && !hdr) add(Note.HDR) else if (m.tenBit && !hdr && !deep) add(Note.BITS)
                 if (m.sound != null && sound == Sound.NONE) add(Note.SILENT)
             }
             val heard = when (sound) { Sound.NONE -> 0L; Sound.AAC -> SOUND.toLong(); else -> m.soundBitrate }
-            return MoviePlan(e, fit, fit.f / full, bitrate, fps, intra, sound, hdr, (bitrate + heard) * m.millis / 8000, notes)
+            return MoviePlan(e, fit, fit.f / full, bitrate, fps, intra, sound, hdr, deep, (bitrate + heard) * m.millis / 8000, notes)
         }
 
         /** The frame with [f] pixels per unit, or with fewer if the encoder does not take so many. */

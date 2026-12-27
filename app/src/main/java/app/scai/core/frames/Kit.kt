@@ -7,6 +7,7 @@ import android.graphics.Color
 import android.graphics.ColorMatrix
 import android.graphics.ColorMatrixColorFilter
 import android.graphics.LinearGradient
+import android.graphics.Matrix
 import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.PointF
@@ -50,6 +51,8 @@ internal class Comp(val w: Float, val h: Float, val back: (Canvas.(RectF) -> Uni
     var products: List<Lifted> = emptyList()
     /** What there is to do once before this is drawn. */
     var before: () -> Unit = {}
+    /** From the units of the design to the pixels of the canvas that it is being drawn on. */
+    var space = Matrix()
 }
 internal class Placed(val block: Block, val x: Float, val y: Float)
 
@@ -63,6 +66,8 @@ internal class Kit(val photo: FramePhoto, val info: PhotoInfo, val style: FrameS
     val upright: Boolean get() = ph > pw * 1.05f
     /** How far the whole design was moved to the middle of a sheet with another shape. */
     var moved = PointF()
+    /** See [Comp.space]. */
+    val space = Matrix()
 
     // ---- what the person set
     private fun factor(v: Float, low: Float, high: Float) = if (v < .5f) low + (1 - low) * v * 2 else 1 + (high - 1) * (v - .5f) * 2
@@ -281,12 +286,25 @@ internal class Kit(val photo: FramePhoto, val info: PhotoInfo, val style: FrameS
     /** A crop with the shape [ratio] out of the middle. */
     fun middle(ratio: Float): RectF { val a = pw / ph; return if (a > ratio) RectF(.5f - ratio / a / 2, 0f, .5f + ratio / a / 2, 1f) else RectF(0f, .5f - a / ratio / 2, 1f, .5f + a / ratio / 2) }
 
+    /** Glass that is dark behind white letters or light behind dark ones, and how strongly it is tinted. */
+    class Pane(val dark: Boolean, val tint: Float) { val ink: Int get() = if (dark) Color.WHITE else 0xFF16181C.toInt() }
+
+    /** The glass for an area of the photo: as clear as the letters on it allow. The picture of a video changes, so there it is tinted enough for any. */
+    fun pane(area: RectF): Pane {
+        val (low, high) = photo.extremes(area); val g = low.pow(1 / 2.2f)
+        val dark = when (style.letters) { Letters.WHITE -> true; Letters.BLACK -> false; Letters.AUTO -> brightness(area) < .42f }
+        return Pane(dark, if (moves) .46f else if (dark) needed(high).coerceIn(.16f, .5f) else ((.48f - g) / (1 - g).coerceAtLeast(.01f)).coerceIn(.3f, .48f))
+    }
+
     /**
      * A pane of thick glass over the photo, which lies at [photo]: the picture behind is blurred and slightly enlarged, the rim bends it
      * inwards and catches light at the upper left and the lower right.
      */
-    fun glass(inner: Block, w: Float, h: Float, corner: Float, photo: RectF, dark: Boolean = false, tint: Float = if (dark) .16f else .3f): Block = Shape(w, h) { x, y ->
-        val r = RectF(x, y, x + w, y + h); val on = RectF(photo).apply { offset(moved.x, moved.y) }; val photo = this@Kit.photo
+    fun glass(inner: Block, w: Float, h: Float, corner: Float, photo: RectF, pane: Pane): Block = Shape(w, h) { x, y ->
+        val dark = pane.dark
+        // A pane that is drawn larger or smaller has units of its own; the photo behind it stays where it lies.
+        val own = Matrix().also { here -> matrix(here); if (!here.invert(here)) here.reset() else here.preConcat(space) }
+        val r = RectF(x, y, x + w, y + h); val on = RectF(photo).apply { offset(moved.x, moved.y); own.mapRect(this) }; val photo = this@Kit.photo
         Shadowed(Shape(w, h) { sx, sy -> drawRoundRect(RectF(sx, sy, sx + w, sy + h), corner, corner, paint(Color.BLACK)) }, 30f, 12f, .26f, only = true).let { s ->
             save(); clipOutPath(Path().apply { addRoundRect(RectF(r.left + 1, r.top + 1, r.right - 1, r.bottom - 1), corner, corner, Path.Direction.CW) }); s.draw(this, x, y); restore()
         }
@@ -300,7 +318,7 @@ internal class Kit(val photo: FramePhoto, val info: PhotoInfo, val style: FrameS
             val rings = 5
             for (i in 0 until rings) { save(); clipPath(shape(rim * i / rings)); clipOutPath(shape(rim * (i + 1) / rings)); behind(photo.mist, RIM + i * RIM_STEP); restore() }
         }
-        drawRoundRect(r, corner, corner, paint(if (dark) Shade.alpha(Color.BLACK, tint) else Shade.alpha(Color.WHITE, tint)))
+        drawRoundRect(r, corner, corner, paint(Shade.alpha(if (dark) Color.BLACK else Color.WHITE, pane.tint)))
         drawRoundRect(r, corner, corner, paint(Color.WHITE) { shader = android.graphics.LinearGradient(0f, r.top, 0f, r.bottom, intArrayOf(if (dark) 0x24FFFFFF else 0x47FFFFFF, 0x00FFFFFF, if (dark) 0x0FFFFFFF else 0x1FFFFFFF), floatArrayOf(0f, .5f, 1f), Shader.TileMode.CLAMP) })
         drawRoundRect(RectF(r.left + .8f, r.top + .8f, r.right - .8f, r.bottom - .8f), corner, corner,
             paint(Color.WHITE) { style = Paint.Style.STROKE; strokeWidth = 1.6f; shader = gradient(r, 0xD9FFFFFF.toInt(), 0x2EFFFFFF, 0x1FFFFFFF, 0x8CFFFFFF.toInt(), angle = 32f) })
@@ -309,9 +327,9 @@ internal class Kit(val photo: FramePhoto, val info: PhotoInfo, val style: FrameS
 
     /** Light letters on a photo keep a soft dark edge, so that they can be read on water and sky: a wide one and a narrow one. */
     fun onPhoto(b: Block, strength: Float = .42f): Block = if (b.w <= 0) b else Shadowed(Shadowed(b, 4f, 1f, strength * .75f), 18f, 2f, strength)
-    /** The person's choice; otherwise white, or dark where the photo itself is nearly white: on snow a shade behind white letters would look like dirt. */
-    fun inkOn(area: RectF): Int = when (style.letters) { Letters.WHITE -> Color.WHITE; Letters.BLACK -> INK; Letters.AUTO -> if (brightness(area) > .42f) INK else Color.WHITE }
 
+    /** A video: what stands behind the letters changes. */
+    val moves: Boolean get() = photo.movie != null
     /** How bright the photo is behind an area, 0..1. */
     fun brightness(area: RectF): Float = photo.brightness(area)
 
@@ -320,12 +338,16 @@ internal class Kit(val photo: FramePhoto, val info: PhotoInfo, val style: FrameS
      * least 4:1 even from the brightest part. A video gets white letters and always a little shade, because its picture changes.
      */
     fun lettersOn(area: RectF): Pair<Int, Float> {
-        val (dark, bright) = photo.extremes(area); val moves = photo.movie != null
+        val (dark, bright) = photo.extremes(area)
         val ink = when (style.letters) { Letters.WHITE -> Color.WHITE; Letters.BLACK -> INK; Letters.AUTO -> if (!moves && dark > .4f) INK else Color.WHITE }
         if (ink != Color.WHITE) return ink to 0f
-        val needed = if (bright <= READABLE) 0f else 1 - (READABLE / bright).pow(1 / 2.2f)
-        return ink to needed.coerceIn(if (moves) .22f else 0f, .56f)
+        return ink to darkFor(bright)
     }
+    /** How dark the shade behind white letters in this area has to be. */
+    fun darkFor(area: RectF): Float = darkFor(photo.extremes(area).second)
+    private fun darkFor(bright: Float) = needed(bright).coerceIn(if (moves) .22f else 0f, .52f)
+    /** How dark a shade has to be so that white letters stand out 4:1 from a ground of this brightness. */
+    private fun needed(bright: Float) = if (bright <= READABLE) 0f else 1 - (READABLE / bright).pow(1 / 2.2f)
 
     companion object {
         const val INK = 0xFF1D1D1F.toInt()

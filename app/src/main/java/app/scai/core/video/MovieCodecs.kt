@@ -21,9 +21,9 @@ import app.scai.core.log.ScaiLog
 import kotlin.math.max
 import kotlin.math.roundToInt
 
-/** The decoder for a video: the phone's own one, or with [soft] SCAI's. With [pace] some pictures are left out. */
+/** The decoder for a video: the phone's own one, or with [soft] SCAI's, which keeps ten bits if [deep]. With [pace] some pictures are left out. */
 @OptIn(UnstableApi::class)
-internal class MovieDecoders(context: Context, private val source: MovieSource, private val soft: Boolean, private val pace: () -> Pace?) : Codec.DecoderFactory {
+internal class MovieDecoders(context: Context, private val source: MovieSource, private val soft: Boolean, private val deep: Boolean, private val pace: () -> Pace?) : Codec.DecoderFactory {
     private val phone = DefaultDecoderFactory.Builder(context).setEnableDecoderFallback(true).setListener { name, errors -> errors.forEach { ScaiLog.w("Video", "Decoder before $name: ${it.message}") } }.build()
 
     override fun createForAudioDecoding(format: Format, id: LogSessionId?): Codec = phone.createForAudioDecoding(format, id)
@@ -37,7 +37,7 @@ internal class MovieDecoders(context: Context, private val source: MovieSource, 
         val v = source.index?.video; val prores = v?.coding?.kind == SoftDecoder.Kind.PRORES
         val kind = if (prores) SoftDecoder.Kind.PRORES else kind(f.sampleMimeType) ?: throw IllegalArgumentException("no software decoder for ${f.sampleMimeType}")
         val setup = f.initializationData.takeIf { it.isNotEmpty() && !prores }?.reduce(ByteArray::plus)
-        return SoftCodec(f, kind, setup, if (prores) MovieStill.tag(v.entry) else 0, v?.largest ?: 0, surface)
+        return SoftCodec(f, kind, setup, if (prores) MovieStill.tag(v.entry) else 0, v?.largest ?: 0, deep, surface)
     }
 
     companion object {
@@ -47,7 +47,7 @@ internal class MovieDecoders(context: Context, private val source: MovieSource, 
 
 /** What a video encoder is asked for. */
 internal class Order(
-    val encoder: Encoder, val bitrate: Int, val fps: Double, val intra: Boolean, val hdr: Boolean,
+    val encoder: Encoder, val bitrate: Int, val fps: Double, val intra: Boolean, val hdr: Boolean, /** Ordinary colours with ten bits. */ val deep: Boolean,
     /** Only what every encoder understands; for a second try. */
     val plain: Boolean,
 )
@@ -66,15 +66,17 @@ internal class MovieEncoders(private val context: Context, private val order: Or
         val m = MediaFormatUtil.createMediaFormatFromFormat(f); val can = capabilities(o.encoder)
         m.setInteger(MediaFormat.KEY_BIT_RATE, o.bitrate); m.setInteger(MediaFormat.KEY_FRAME_RATE, max(1, o.fps.roundToInt()))
         m.setFloat(MediaFormat.KEY_I_FRAME_INTERVAL, if (o.intra) 0f else 1f)
-        m.setInteger(MediaFormat.KEY_COLOR_FORMAT, if (o.hdr) MediaCodecInfo.CodecCapabilities.COLOR_Format32bitABGR2101010 else MediaCodecInfo.CodecCapabilities.COLOR_FormatSurface)
-        if (can?.encoderCapabilities?.isBitrateModeSupported(MediaCodecInfo.EncoderCapabilities.BITRATE_MODE_VBR) == true) m.setInteger(MediaFormat.KEY_BITRATE_MODE, MediaCodecInfo.EncoderCapabilities.BITRATE_MODE_VBR)
+        m.setInteger(MediaFormat.KEY_COLOR_FORMAT, if (o.hdr || o.deep) MediaCodecInfo.CodecCapabilities.COLOR_Format32bitABGR2101010 else MediaCodecInfo.CodecCapabilities.COLOR_FormatSurface)
+        // All-Intra gets the same number of bits for every picture, as in the camera. Otherwise difficult pictures may take more than easy ones.
+        val mode = if (o.intra) MediaCodecInfo.EncoderCapabilities.BITRATE_MODE_CBR else MediaCodecInfo.EncoderCapabilities.BITRATE_MODE_VBR
+        if (can?.encoderCapabilities?.isBitrateModeSupported(mode) == true) m.setInteger(MediaFormat.KEY_BITRATE_MODE, mode)
         val hevc = o.encoder.mime == MediaFormat.MIMETYPE_VIDEO_HEVC
         // The best kind of the format that the encoder has, with its highest level: a low level would forbid a high bitrate.
-        val wish = if (o.hdr) (if (f.colorInfo?.colorTransfer == C.COLOR_TRANSFER_ST2084) CodecProfileLevel.HEVCProfileMain10HDR10 else CodecProfileLevel.HEVCProfileMain10) else if (hevc) CodecProfileLevel.HEVCProfileMain else CodecProfileLevel.AVCProfileHigh
-        if (!o.plain) can?.profileLevels?.filter { it.profile == wish }?.maxOfOrNull { it.level }?.let { m.setInteger(MediaFormat.KEY_PROFILE, wish); m.setInteger(MediaFormat.KEY_LEVEL, it) } else if (o.hdr) m.setInteger(MediaFormat.KEY_PROFILE, wish)
+        val wish = if (o.hdr) (if (f.colorInfo?.colorTransfer == C.COLOR_TRANSFER_ST2084) CodecProfileLevel.HEVCProfileMain10HDR10 else CodecProfileLevel.HEVCProfileMain10) else if (o.deep) CodecProfileLevel.HEVCProfileMain10 else if (hevc) CodecProfileLevel.HEVCProfileMain else CodecProfileLevel.AVCProfileHigh
+        if (!o.plain) can?.profileLevels?.filter { it.profile == wish }?.maxOfOrNull { it.level }?.let { m.setInteger(MediaFormat.KEY_PROFILE, wish); m.setInteger(MediaFormat.KEY_LEVEL, it) } else if (o.hdr || o.deep) m.setInteger(MediaFormat.KEY_PROFILE, wish)
         // Not in real time: as well as the encoder can, however long it takes.
         if (!o.plain) m.setInteger(MediaFormat.KEY_PRIORITY, 1)
-        ScaiLog.i("Video", "Encoder ${o.encoder.name}: ${f.width}x${f.height} ${o.bitrate / 1000} kbps ${"%.3f".format(o.fps)} fps${if (o.intra) " all-intra" else ""}${if (o.hdr) " HDR" else ""}${if (o.plain) " (plain)" else ""}")
+        ScaiLog.i("Video", "Encoder ${o.encoder.name}: ${f.width}x${f.height} ${o.bitrate / 1000} kbps ${"%.3f".format(o.fps)} fps${if (o.intra) " all-intra" else ""}${if (o.hdr) " HDR" else if (o.deep) " 10-bit" else ""}${if (o.plain) " (plain)" else ""}")
         return DefaultCodec(context, f, m, o.encoder.name, false, null)
     }
 

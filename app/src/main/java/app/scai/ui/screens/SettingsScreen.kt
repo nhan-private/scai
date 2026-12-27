@@ -23,7 +23,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.documentfile.provider.DocumentFile
@@ -42,7 +41,6 @@ import app.scai.ui.AppViewModel
 import app.scai.ui.ToastKind
 import app.scai.ui.components.ConfirmDialog
 import app.scai.ui.components.GlassCard
-import app.scai.ui.components.GlassDialog
 import app.scai.ui.components.GlassSegmented
 import app.scai.ui.components.GlassTextField
 import app.scai.ui.components.Hairline
@@ -52,7 +50,6 @@ import app.scai.ui.components.ScreenTitle
 import app.scai.ui.components.SectionHeader
 import app.scai.ui.components.SettingBlock
 import app.scai.ui.components.SettingRow
-import app.scai.ui.components.SheetHeader
 import app.scai.ui.components.SliderRow
 import app.scai.ui.components.ToggleRow
 import app.scai.ui.components.UnavailableNote
@@ -254,22 +251,4 @@ private fun AboutHead() = Row(Modifier.fillMaxWidth().padding(16.dp).semantics(m
         Text(t("Version %s", "${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})"), style = ScaiType.caption, color = ScaiColors.TextTertiary)
         Text(stringResource(R.string.copyright), style = ScaiType.headline, color = ScaiColors.TextPrimary)
     }
-}
-
-/** SCAI belongs to its owner; the names of the cameras and the open-source parts do not, so each is said on its own. */
-@Composable
-private fun Licences(onDismiss: () -> Unit) = GlassDialog(onDismiss, maxWidth = 520.dp) {
-    val context = LocalContext.current
-    val texts = remember { listOf(R.raw.inter_license, R.raw.frame_fonts_license).map { id -> context.resources.openRawResource(id).bufferedReader().use { it.readText() } } }
-    @Composable fun Part(title: String, vararg lines: String) = Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        Text(title, Modifier.semantics { heading() }, style = ScaiType.headline, color = ScaiColors.TextPrimary)
-        lines.forEach { Text(it, style = ScaiType.body, color = ScaiColors.TextSecondary) }
-    }
-    SheetHeader(t("Copyright and licences"), onDismiss)
-    Part("SCAI", stringResource(R.string.copyright) + ". " + t("All rights reserved."), t("Trần Đắc Nhân is the author and owner of the app, its interface and its icons."))
-    Part(t("Trademarks"), t("Sony and the names of its cameras and lenses are trademarks of Sony. SCAI is an independent app, not made or endorsed by Sony."),
-        t("ZEISS and the names of its lenses are trademarks of Carl Zeiss AG. The marks in the photo frames only say which camera and lens took the photo."))
-    Part(t("Open-source parts"), t("AndroidX and Jetpack Compose, Kotlin and kotlinx.coroutines: Apache License 2.0."), t("Inter typeface: SIL Open Font License 1.1."),
-        t("Typefaces of the photo frames: SIL Open Font License 1.1."))
-    texts.forEach { Text(it, style = ScaiType.caption, color = ScaiColors.TextTertiary) }
 }

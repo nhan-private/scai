@@ -74,7 +74,7 @@ internal class Mp4Index(val video: Video?, val sounds: List<Sound>, /** Holds So
                     val each = if (same > 0) LongArray(count) { same } else f.bytes(sizes.from + 12, count * 4).let { b -> LongArray(count) { b.u32(it * 4) } }
                     val times = s["stts"]?.let { f.bytes(it.from, min(MOST_TIMES, it.size - it.head).toInt()) }; val one = times != null && times.u32(4) in 1..2 && times.u32(12) > 0 && (times.u32(4) == 1L || times.u32(16) <= 1)
                     val fps = if (one && scale > 0) scale.toDouble() / times!!.u32(12) else if (seconds > 0) count / seconds else 0.0
-                    video = Video(name, entry.u16(32), entry.u16(34), Coding.of(name, entry, 86), count, each.sum(), if (one && scale > 0) count / fps else seconds, fps, peak(each, fps), each.max().toInt(), s["stss"] == null, at + 4)
+                    video = Video(name, entry.u16(32), entry.u16(34), Coding.of(name, entry, 86), count, each.sum(), if (one && scale > 0) count / fps else seconds, fps, peak(each, fps), each.max().toInt(), s["stss"]?.let { f.bytes(it.from, 8).u32(4) >= count } ?: true, at + 4)
                 }
             }
             return Mp4Index(video, sounds, camera)

@@ -44,7 +44,8 @@ checked; the tables of [phase 17.5](phase17_5/PHASE_17_5_KNOWN_LIMITATIONS.md) g
 * Another app that holds the camera (a file manager, a photo import) keeps SCAI from using it.
 * Transfers go on in the background with a notification. Phones with strict battery rules may still stop them: allow SCAI to run in the
   background there.
-* Played and shown only if the phone can: HEIF 4:2:2, XAVC HS (HEVC 10 bit 4:2:2), AVCHD. MXF, ProRes, R3D and BRAW are listed, not played.
+* Played and shown in the library only if the phone can: HEIF 4:2:2, XAVC HS (HEVC 10 bit 4:2:2), AVCHD. MXF, ProRes, R3D and BRAW are listed, not
+  played. (A ProRes MOV can be put into a frame, see below.)
 * The glass blurs what is behind it from Android 12 on. On Android 10 and 11 it is almost opaque instead.
 
 ## Not built
@@ -56,12 +57,22 @@ checked; the tables of [phase 17.5](phase17_5/PHASE_17_5_KNOWN_LIMITATIONS.md) g
 * No pages of its own for interval shooting, focus stacking and focus transition. What the camera offers appears under *All settings*.
 * No reading of the QR code with the camera's network name: type the name and the password, or join the network in Android's settings.
 
-## Photo frames
+## Frames for photos and videos
 
-* Photos only: no videos, no Live Photos (Sony cameras do not take them). RAW files use the JPEG inside the file.
-* Sony's product pictures are loaded from sony.jp on the phone, after a question, for private use. Without them SCAI shows its own drawings.
-  ZV-1A, DSC-HX95, DSC-HX80, FDR-AX43A, ILCA-68, DSLR-A850 and SAL1855 have no such picture, nor have ZEISS Batis, Loxia and Touit.
-* Very large photos are saved smaller when the phone's memory does not allow full size; SCAI says so. The place where a photo was taken is
+* A framed video is always **encoded once more**, because the frame becomes part of the picture. *Straight* keeps the size, the frame rate, the
+  bitrate (up to what the phone's encoder can do), the sound and the camera data; the dialog names whatever could not be kept.
+  [How and why](VIDEO_FRAMES.md).
+* Phones write 4:2:0, and ten bits only in H.265 from Android 13 on where the encoder offers it. For grading S-Log3 use the original.
+* H.264 and H.265 with 4:2:2 or 10 bits, All-Intra and ProRes are read by SCAI's own decoder on the processor: slow at 4K, and such a video does
+  not play inside the frame before it is saved. RAW and MXF recordings cannot be read.
+* Nothing of this has run on a real phone or with a recording of a real camera yet.
+* No Live Photos: Sony cameras do not take them. RAW photos use the JPEG inside the file.
+* The makers' product pictures are not part of SCAI. The phone loads them from the makers' sites: Sony's by itself, for private use (can be
+  turned off), those of SIGMA, TAMRON, VILTROX, ZEISS and ARRI only after a question, because their terms ask for permission. ZV-1A, DSC-HX95,
+  DSC-HX80, FDR-AX43A, ILCA-68, DSLR-A850, SAL1855 and seven older lenses of other makers have no picture.
+* SIGMA shows most of its lenses only with the L-mount or a DSLR mount, so their pictures differ from the E-mount version at the rear end.
+* FX9, FS7, FS5, FS700R, FS100, F3 and the CineAlta cameras are there for the frames only. SCAI cannot connect to them.
+* Very large photos are saved smaller when the phone's memory does not allow full size; SCAI says so. The place where a photo or video was taken is
   not written into the new file.
 
 ## Updates

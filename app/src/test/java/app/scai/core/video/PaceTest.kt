@@ -23,6 +23,9 @@ class PaceTest {
         assertEquals(30000 / 1001.0, Pace.of(60000 / 1001.0, 30), 1e-9); assertEquals(listOf(0L, 33367L, 66733L, 100100L), run(60000 / 1001.0, 30, 1.0).take(4).map { it.first })
         assertEquals(60, Pace.most(60000 / 1001.0)); assertEquals(120, Pace.most(120000 / 1001.0)); assertEquals(25, Pace.most(25.0)); assertEquals(24, Pace.most(24000 / 1001.0))
         assertEquals(25.0, Pace.of(25.0, 60), 0.0); assertEquals(24000 / 1001.0, Pace.of(24000 / 1001.0, 24), 0.0); assertEquals(24.0, Pace.of(50.0, 24), 0.0)
+        // The numbers that people know: 25 stays 25, and every fourth picture of 59.94 is 14.985.
+        for (from in listOf(30000 / 1001.0, 60000 / 1001.0, 120000 / 1001.0)) { assertEquals(25.0, Pace.of(from, 25), 0.0); assertEquals(24000 / 1001.0, Pace.of(from, 24), 1e-9); assertEquals(15 / 1.001, Pace.of(from, 15), 1e-9) }
+        assertEquals(12.0, Pace.of(30000 / 1001.0, 25 - 13), 0.0); assertEquals(12 / 1.001, Pace.of(60000 / 1001.0, 12), 1e-9); assertEquals(50.0, Pace.of(60000 / 1001.0, 50), 0.0)
     }
 
     @Test fun `a gap in the recording stays a gap`() {

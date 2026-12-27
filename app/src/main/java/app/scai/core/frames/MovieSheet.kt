@@ -52,11 +52,13 @@ internal class Openings(private val still: PhotoPainter) : Moving {
     private companion object { val CLEAR = Paint(Paint.ANTI_ALIAS_FLAG).apply { xfermode = PorterDuffXfermode(PorterDuff.Mode.CLEAR) } }
 }
 
+/** From the units of this canvas to its pixels. Android calls it unreliable, but that is only so on the canvas of a view. */
+@Suppress("DEPRECATION") internal fun Canvas.matrix(to: Matrix) = getMatrix(to)
+
 /** The canvas for everything that stands still. */
 internal class SheetCanvas(b: Bitmap) : Canvas(b) {
     val parts = ArrayList<MovieSheet.Part>()
-    @Suppress("DEPRECATION") // it is unreliable only on the canvas of a view
-    fun pixels(r: RectF): RectF = RectF().also { Matrix().apply { getMatrix(this) }.mapRect(it, r) }
+    fun pixels(r: RectF): RectF = RectF().also { Matrix().apply { matrix(this) }.mapRect(it, r) }
 }
 
 /** Keeps only the places of the video, with every clip and every turn of the drawing; all other parts are left out. */

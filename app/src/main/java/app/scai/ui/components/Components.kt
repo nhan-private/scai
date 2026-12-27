@@ -92,6 +92,7 @@ import androidx.compose.ui.input.key.onKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.platform.LocalView
@@ -672,24 +673,37 @@ fun DialogFrame(onDismiss: () -> Unit, content: @Composable () -> Unit) =
         val window = (LocalView.current.parent as? DialogWindowProvider)?.window
         LaunchedEffect(window, scrim) { window?.setDimAmount(scrim.alpha) }
         FrozenWindowGuard.InstallInDialog()
-        val shown = remember { MutableTransitionState(false).apply { targetState = true } }
+        val shown = remember { MutableTransitionState(false).apply { targetState = true } }; val close by rememberUpdatedState(onDismiss)
         Box(
-            // Not a stop for the keyboard: Back and the close button do the same there.
-            Modifier.fillMaxSize().focusProperties { canFocus = false }.clickable(remember { MutableInteractionSource() }, null, onClickLabel = t("Close"), onClick = onDismiss).safeDrawingPadding().imePadding().padding(18.dp),
+            // Only for a finger beside the sheet. As a button around the sheet it would take in all its text, and a screen reader would read the whole dialog as "Close".
+            Modifier.fillMaxSize().pointerInput(Unit) { detectTapGestures { close() } }.safeDrawingPadding().imePadding().padding(18.dp),
             contentAlignment = Alignment.Center,
         ) { AnimatedVisibility(shown, enter = fadeIn(Motion.fade()) + scaleIn(Motion.plain(), initialScale = .94f)) { content() } }
     }
 
-/** The glass sheet inside a dialog. It scrolls when it is taller than the screen, unless [scroll] is off because it holds a list. */
+/**
+ * The glass sheet inside a dialog. It scrolls when it is taller than the screen, unless [scroll] is off because it holds a list. The [footer] with the buttons stays
+ * in view while the rest scrolls; in a low window or with very large text it scrolls too, because it would cover too much.
+ */
 @Composable
-fun GlassSheet(modifier: Modifier = Modifier, maxWidth: Dp = 460.dp, padding: Dp = 22.dp, gap: Dp = 14.dp, scroll: Boolean = true, content: @Composable ColumnScope.() -> Unit) =
-    GlassSurface(modifier.widthIn(max = maxWidth).fillMaxWidth(), radius = Tokens.radiusHero.dp, kind = GlassKind.Sheet) {
-        Column(Modifier.fillMaxWidth().then(if (scroll) Modifier.verticalScroll(rememberScrollState()) else Modifier).padding(padding), verticalArrangement = Arrangement.spacedBy(gap), content = content)
+fun GlassSheet(
+    modifier: Modifier = Modifier, maxWidth: Dp = 460.dp, padding: Dp = 22.dp, gap: Dp = 14.dp, scroll: Boolean = true, footer: (@Composable ColumnScope.() -> Unit)? = null, content: @Composable ColumnScope.() -> Unit,
+) = GlassSurface(modifier.widthIn(max = maxWidth).fillMaxWidth(), radius = Tokens.radiusHero.dp, kind = GlassKind.Sheet) {
+    val rolling = if (scroll) Modifier.verticalScroll(rememberScrollState()) else Modifier; val rows = Arrangement.spacedBy(gap); val buttons = Arrangement.spacedBy(4.dp)
+    if (footer == null) Column(Modifier.fillMaxWidth().then(rolling).padding(padding), verticalArrangement = rows, content = content)
+    else if (LocalConfiguration.current.let { it.screenHeightDp < 540 * it.fontScale }) Column(Modifier.fillMaxWidth().then(rolling).padding(padding), verticalArrangement = rows) {
+        content(); Column(Modifier.fillMaxWidth(), verticalArrangement = buttons, content = footer)
     }
+    else Column(Modifier.fillMaxWidth()) {
+        Column(Modifier.weight(1f, fill = false).fillMaxWidth().then(rolling).padding(padding, padding, padding, gap), verticalArrangement = rows, content = content)
+        Hairline(Modifier.padding(horizontal = padding))
+        Column(Modifier.fillMaxWidth().padding(start = padding, end = padding, top = gap, bottom = padding), verticalArrangement = buttons, content = footer)
+    }
+}
 
 @Composable
-fun GlassDialog(onDismiss: () -> Unit, maxWidth: Dp = 460.dp, padding: Dp = 22.dp, gap: Dp = 14.dp, scroll: Boolean = true, content: @Composable ColumnScope.() -> Unit) =
-    DialogFrame(onDismiss) { GlassSheet(Modifier, maxWidth, padding, gap, scroll, content) }
+fun GlassDialog(onDismiss: () -> Unit, maxWidth: Dp = 460.dp, padding: Dp = 22.dp, gap: Dp = 14.dp, scroll: Boolean = true, footer: (@Composable ColumnScope.() -> Unit)? = null, content: @Composable ColumnScope.() -> Unit) =
+    DialogFrame(onDismiss) { GlassSheet(Modifier, maxWidth, padding, gap, scroll, footer, content) }
 
 /** First row of a sheet: back (inside a second level), title, further buttons, close. */
 @Composable

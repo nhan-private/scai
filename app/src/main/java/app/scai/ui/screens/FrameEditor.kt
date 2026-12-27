@@ -274,12 +274,13 @@ private fun Panel(vm: AppViewModel, draft: FrameDraft, photo: FramePhoto?, templ
     var part by rememberSaveable { mutableStateOf(LogoPart.SUGGESTED) }
     var device by rememberSaveable { mutableStateOf(if (designedDevice(template) == Device.LENS) DevicePart.LENS else DevicePart.CAMERA) }
     if (!device.fits(template)) device = DevicePart.CAMERA
+    val body = photo?.let { it.file.body ?: it.info.body }; LaunchedEffect(body) { frames.seen(body) }
     var naming by remember { mutableStateOf(false) }
     Column(modifier) {
         PhotoStrip(vm, draft)
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(7.dp, if (tab == EditorTab.DEVICE) Alignment.Top else Alignment.CenterVertically)) {
             when (tab) {
-                EditorTab.FRAME -> { NamelessNote(photo, template) { device = DevicePart.CAMERA; onTab(EditorTab.DEVICE) }; FrameTab(vm, draft, photo, group) }
+                EditorTab.FRAME -> { NamelessNote(vm, photo, template) { device = DevicePart.CAMERA; onTab(EditorTab.DEVICE) }; FrameTab(vm, draft, photo, group) }
                 EditorTab.PLACE -> PlaceTab(vm, style, template)
                 EditorTab.DEVICE -> DeviceTab(vm, draft, photo, template, device)
                 EditorTab.LOGO -> when (part) {

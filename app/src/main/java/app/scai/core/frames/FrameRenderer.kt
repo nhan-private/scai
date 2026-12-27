@@ -37,7 +37,7 @@ class FrameRenderer(context: Context, private val pictures: Pictures, private va
         val t = FrameTemplates[style.template]
         var now = small(photo)
         val kit = Kit(photo, photo.info, style, t, faces, pictures, { c, to, crop -> now.draw(c, to, crop) }, locale(), { now as? Moving })
-        return t.compose(kit).shaped(style.ratio.value, kit).also { c -> c.products = kit.lifted; c.before = { settle(c); now = painter; c.before = {} } }
+        return t.compose(kit).shaped(style.ratio.value, kit).also { c -> c.products = kit.lifted; c.space = kit.space; c.before = { settle(c); now = painter; c.before = {} } }
     }
 
     /** Shows every product the ground that it stands on, in a small drawing of the frame without products. */
@@ -116,7 +116,7 @@ class FrameRenderer(context: Context, private val pictures: Pictures, private va
 
     private fun draw(canvas: Canvas, c: Comp, fx: Float, fy: Float, dx: Float, dy: Float, over: Float) {
         canvas.drawColor(Color.WHITE)
-        canvas.save(); canvas.translate(dx, dy); canvas.scale(fx, fy)
+        canvas.save(); canvas.translate(dx, dy); canvas.scale(fx, fy); canvas.matrix(c.space)
         // A little more than the sheet: otherwise rounding can leave a thin light line at the edge.
         c.back?.invoke(canvas, RectF(-over, -over, c.w + over, c.h + over))
         c.products.forEach { it.shine(canvas) }

@@ -23,12 +23,12 @@ import kotlin.math.sqrt
  * An HDR video comes in linear light with the colours of BT.2020 and leaves in the same way. In between it is put together in values like
  * those of an ordinary picture, so that a veil or a shade looks the same as in one.
  */
-internal class MovieGl(private val sheet: MovieSheet, private val hdr: Boolean) {
+internal class MovieGl(private val sheet: MovieSheet, private val hdr: Boolean, /** Works with sixteen bits per colour instead of eight. */ private val fine: Boolean = hdr) {
     /** A picture on the graphics chip that something can be drawn into. */
     private inner class Target(val w: Int, val h: Int) {
         val tex = texture(); val buffer = IntArray(1).also { GLES20.glGenFramebuffers(1, it, 0) }[0]
         init {
-            if (hdr) GLES20.glTexImage2D(GLES20.GL_TEXTURE_2D, 0, GLES30.GL_RGBA16F, w, h, 0, GLES20.GL_RGBA, GLES30.GL_HALF_FLOAT, null)
+            if (fine) GLES20.glTexImage2D(GLES20.GL_TEXTURE_2D, 0, GLES30.GL_RGBA16F, w, h, 0, GLES20.GL_RGBA, GLES30.GL_HALF_FLOAT, null)
             else GLES20.glTexImage2D(GLES20.GL_TEXTURE_2D, 0, GLES20.GL_RGBA, w, h, 0, GLES20.GL_RGBA, GLES20.GL_UNSIGNED_BYTE, null)
             GLES20.glBindFramebuffer(GLES20.GL_FRAMEBUFFER, buffer)
             GLES20.glFramebufferTexture2D(GLES20.GL_FRAMEBUFFER, GLES20.GL_COLOR_ATTACHMENT0, GLES20.GL_TEXTURE_2D, tex, 0)
@@ -101,7 +101,7 @@ internal class MovieGl(private val sheet: MovieSheet, private val hdr: Boolean) 
     /** [raw]: reads the video itself, which in HDR still has to be brought into the values that everything is put together in. */
     private fun program(name: String, text: String, raw: Boolean, vararg numbers: Pair<String, Int>): Program = programs.getOrPut(name + numbers.joinToString { it.second.toString() }) {
         Program(buildString {
-            append("precision highp float;\n"); if (hdr) append("#define HDR\n"); if (hdr && raw) append("#define RAW\n")
+            append("precision highp float;\n"); if (fine) append("#define FINE\n"); if (hdr) append("#define HDR\n"); if (hdr && raw) append("#define RAW\n")
             numbers.forEach { (n, v) -> append("#define $n $v\n") }; append(COMMON); append(text)
         })
     }.use()
@@ -243,7 +243,7 @@ void main() {
   vec2 at = (vPx - uTo.xy) / (uTo.zw - uTo.xy);
   // A trace of noise that stands still: without it a large soft ground shows steps.
   float n = fract(sin(dot(floor(vPx), vec2(12.9898, 78.233))) * 43758.5453) - 0.5;
-#ifdef HDR
+#ifdef FINE
   n /= 4.0;
 #endif
   gl_FragColor = vec4(vivid(values(texture2D(uTex, vec2(at.x, 1.0 - at.y)).rgb)) + n / 255.0, 1.0);

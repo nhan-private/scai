@@ -25,8 +25,15 @@ internal class Pace(from: Double, private val to: Double) {
         /** 23.976, 29.97, 59.94 and 119.88 are 24, 30, 60 and 120 times 1000/1001. */
         fun drops(fps: Double) = abs(fps - fps.roundToInt()) > .005 && abs(fps * 1.001 - (fps * 1.001).roundToInt()) < .005
 
-        /** [wanted] pictures per second out of [from]: never more than there are, and of the same kind, so that every second picture of 59.94 gives 29.97. */
-        fun of(from: Double, wanted: Int?): Double = if (wanted == null || from <= 0 || wanted >= from - .01) from else if (drops(from)) wanted / 1.001 else wanted.toDouble()
+        /**
+         * [wanted] pictures per second out of [from]: never more than there are. 59.94 gives 29.97 with every second picture and 14.99 with every fourth, so that they
+         * follow each other evenly, and 23.98 as the rate of the cinema that belongs to it. 25 is always 25.
+         */
+        fun of(from: Double, wanted: Int?): Double = when {
+            wanted == null || from <= 0 || wanted >= from - .01 -> from
+            drops(from) && (most(from) % wanted == 0 || wanted % 24 == 0) -> wanted / 1.001
+            else -> wanted.toDouble()
+        }
         /** The largest number that can be chosen. */
         fun most(from: Double): Int = (if (drops(from)) from * 1.001 else from).roundToInt().coerceAtLeast(1)
     }

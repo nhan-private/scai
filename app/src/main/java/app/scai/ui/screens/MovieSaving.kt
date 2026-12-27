@@ -65,6 +65,7 @@ import java.util.Locale
 import kotlin.math.abs
 import kotlin.math.exp
 import kotlin.math.ln
+import kotlin.math.min
 import kotlin.math.roundToInt
 
 /** Numbers of a video in words, the same ones everywhere and in the way of the language of the page. */
@@ -72,9 +73,13 @@ internal class MovieWords(private val locale: Locale) {
     private fun number(v: Double, digits: Int): String = "%.${digits}f".format(locale, v).let { if (digits > 0) it.trimEnd('0').trimEnd(',', '.') else it }
     fun fps(v: Double): String = number(v, if (abs(v - v.roundToInt()) < .005) 0 else 2)
     fun mbps(bits: Long): String = (bits / 1e6).let { number(it, if (it < 20) 1 else 0) }
+    fun decimal(v: Double): String = number(v, 1)
     fun size(bytes: Long): String = LocalMediaRepository.formatBytes(bytes, locale)
+    /** Facts side by side, each on one line with its unit. */
+    fun facts(vararg parts: String): String = parts.joinToString(" · ") { if (it.length > 14) it else it.replace(' ', '\u00A0') }
     fun time(millis: Long): String = LocalMediaRepository.formatDuration(millis)
     fun codec(mime: String): String = when (mime) { "video/avc" -> "H.264"; "video/hevc" -> "H.265"; MovieLoader.PRORES -> "ProRes"; "video/x-vnd.on2.vp9" -> "VP9"; "video/av01" -> "AV1"; else -> mime.substringAfter('/').uppercase() }
+    fun codec(mime: String, tenBit: Boolean, intra: Boolean): String = codec(mime) + (if (tenBit) " 10-bit" else "") + if (intra) " All-Intra" else ""
     /** For example "H.264 4:2:2 10-bit All-Intra". */
     fun kind(m: Movie): String = listOfNotNull(codec(m.mime), when (m.chroma) { 2 -> "4:2:2"; 3 -> "4:4:4"; else -> null }, if (m.tenBit) "10-bit" else null, if (m.pq) "HDR (PQ)" else if (m.hdr) "HDR (HLG)" else null, if (m.intra && m.mime != MovieLoader.PRORES) "All-Intra" else null).joinToString(" ")
 }
@@ -87,19 +92,29 @@ internal val words: MovieWords @Composable @ReadOnlyComposable get() = MovieWord
 internal fun MovieSaveDialog(vm: AppViewModel, draft: FrameDraft, photo: FramePhoto, onDismiss: () -> Unit) {
     val frames = vm.graph.frames; val m = photo.movie ?: return
     var s by remember { mutableStateOf(vm.graph.settings.current.movie) }
-    var typing by remember { mutableStateOf(false) }
+    var typing by remember { mutableStateOf<Typing?>(null) }
     val plan by produceState<Result<MoviePlan?>?>(null, photo, draft.style, s) { value = runCatching { frames.plan(photo, draft.style, s) } }
     val p = plan?.getOrNull(); val small = s.mode == MovieSettings.Mode.SMALLER; val many = draft.photos.size > 1
     fun save(all: Boolean) { onDismiss(); vm.graph.settings.setMovie(s); frames.save(all, s) }
-    GlassDialog(onDismiss, maxWidth = 440.dp, gap = 12.dp) {
+    GlassDialog(onDismiss, maxWidth = 440.dp, gap = 12.dp, footer = {
+        if (p != null) Row(Modifier.padding(bottom = 6.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            val less = if (small && m.bytes > 0) ((1 - p.bytes.toDouble() / m.bytes) * 100).roundToInt() else 0
+            Text(t("File size"), style = ScaiType.headline, color = ScaiColors.TextPrimary)
+            Text(if (less >= 5) t("about %1\$s · %2\$d%% smaller", words.size(p.bytes), less) else t("about %s", words.size(p.bytes)), style = ScaiType.headline, color = ScaiColors.TextPrimary, textAlign = TextAlign.End, modifier = Modifier.weight(1f))
+        }
+        if (many) GlassButton(t("Save all %d files", draft.photos.size), { save(true) }, Modifier.fillMaxWidth(), icon = Glyph.SelectAll, enabled = p != null)
+        GlassButton(if (many) t("Only this video") else t("Save"), { save(false) }, Modifier.fillMaxWidth(), icon = Glyph.Download, kind = ButtonKind.Primary, enabled = p != null)
+        GlassButton(t("Cancel"), onDismiss, Modifier.fillMaxWidth(), kind = ButtonKind.Plain)
+    }) {
         DialogTitle(t("Save the video"))
         Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
             Text(photo.name, style = ScaiType.headline, color = ScaiColors.TextPrimary)
-            Text(listOf("${photo.width} × ${photo.height}", words.kind(m), t("%s fps", words.fps(m.fps)), t("%s Mbps", words.mbps(m.bitrate)), words.time(m.millis), words.size(m.bytes)).joinToString(" · "), style = ScaiType.caption, color = ScaiColors.TextSecondary)
+            Text(words.facts("${photo.width} × ${photo.height}", words.kind(m), t("%s fps", words.fps(m.fps)), t("%s Mbps", words.mbps(m.bitrate)), words.time(m.millis), words.size(m.bytes)), style = ScaiType.caption, color = ScaiColors.TextSecondary)
         }
         GlassSegmented(listOf(t("Straight"), t("Compress")), if (small) 1 else 0, { s = s.copy(mode = if (it == 1) MovieSettings.Mode.SMALLER else MovieSettings.Mode.STRAIGHT) })
-        if (small) Smaller(m, s, p, { s = it }) { typing = true }
-        if (p != null) Outcome(photo, m, p, small)
+        Text(if (small) t("A smaller file with the bitrate and the frame rate that you choose.") else t("Follows the resolution, the bitrate and the frame rate of the original."), style = ScaiType.caption, color = ScaiColors.TextSecondary)
+        if (small) Smaller(m, s, p, { s = it }) { typing = it }
+        if (p != null) Outcome(photo, m, p)
         else if (plan != null) Text(t(MovieExporter.NO_ENCODER), style = ScaiType.body, color = ScaiColors.Warn)
         if (m.camera) Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
@@ -109,14 +124,19 @@ internal fun MovieSaveDialog(vm: AppViewModel, draft: FrameDraft, photo: FramePh
             LiquidSwitch(s.cameraData, { on -> s = s.copy(cameraData = on) })
         }
         if (p != null) Notes(photo, m, p, small)
-        Column(Modifier.padding(top = 2.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            if (many) GlassButton(t("Save all %d files", draft.photos.size), { save(true) }, Modifier.fillMaxWidth(), icon = Glyph.SelectAll, enabled = p != null)
-            GlassButton(if (many) t("Only this video") else t("Save"), { save(false) }, Modifier.fillMaxWidth(), icon = Glyph.Download, kind = ButtonKind.Primary, enabled = p != null)
-            GlassButton(t("Cancel"), onDismiss, Modifier.fillMaxWidth(), kind = ButtonKind.Plain)
-        }
     }
-    if (typing) BitrateDialog(p, m, { typing = false }) { typing = false; s = s.copy(mbps = it) }
+    when (typing) {
+        Typing.BITRATE -> NumberDialog(t("Bitrate in Mbps"), words.mbps((p?.bitrate ?: 0).toLong()), "20", .1, 2000.0, "2000", t("The original has %s Mbps.", words.mbps(m.bitrate)), { typing = null }) { typing = null; s = s.copy(mbps = it) }
+        Typing.FPS -> Pace.most(m.fps).let { top ->
+            NumberDialog(t("Frame rate (fps)"), words.fps(p?.fps ?: m.fps), "24", 1.0, top.toDouble(), words.fps(m.fps), t("The original has %s fps. More would only show pictures twice.", words.fps(m.fps)), { typing = null }) { v ->
+                typing = null; s = s.copy(fps = v.roundToInt().takeIf { it < top })
+            }
+        }
+        null -> {}
+    }
 }
+
+private enum class Typing { BITRATE, FPS }
 
 /** Slider position for a bitrate and back: every step of the hand changes the number by the same share. */
 private const val LEAST = .5
@@ -125,52 +145,57 @@ private fun fromSlider(x: Float, most: Double): Double = (LEAST * exp(x * ln(mos
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun Smaller(m: Movie, s: MovieSettings, p: MoviePlan?, onChange: (MovieSettings) -> Unit, onType: () -> Unit) {
+private fun Smaller(m: Movie, s: MovieSettings, p: MoviePlan?, onChange: (MovieSettings) -> Unit, onType: (Typing) -> Unit) {
     val now = s.mbps ?: ((p?.bitrate ?: 0) / 1e6); val most = maxOf(m.bitrate / 1e6, now, 2.0)
     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Text(t("Bitrate"), style = ScaiType.headline, color = ScaiColors.TextPrimary, modifier = Modifier.weight(1f))
             GlassChip(t("Suggested"), s.mbps == null, { onChange(s.copy(mbps = null)) })
-            GlassChip(t("%s Mbps", words.mbps((now * 1e6).toLong())), s.mbps != null, onType, icon = Glyph.Edit)
+            GlassChip(t("%s Mbps", words.mbps((now * 1e6).toLong())), s.mbps != null, { onType(Typing.BITRATE) }, icon = Glyph.Edit)
         }
         GlassSlider(toSlider(now, most), { onChange(s.copy(mbps = fromSlider(it, most))) }, range = 0f..1f, label = t("Bitrate"), valueText = t("%s Mbps", words.mbps((now * 1e6).toLong())))
     }
     val top = Pace.most(m.fps)
     if (top > 1) Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
         val fps = s.fps?.coerceAtMost(top) ?: top; val shown = words.fps(Pace.of(m.fps, if (fps == top) null else fps))
-        Row(verticalAlignment = Alignment.CenterVertically) { Text(t("Frame rate"), style = ScaiType.headline, color = ScaiColors.TextPrimary, modifier = Modifier.weight(1f)); Text(t("%s fps", shown), style = ScaiType.mono, color = ScaiColors.TextSecondary) }
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text(t("Frame rate"), style = ScaiType.headline, color = ScaiColors.TextPrimary, modifier = Modifier.weight(1f))
+            GlassChip(t("%s fps", shown), s.fps != null, { onType(Typing.FPS) }, icon = Glyph.Edit)
+        }
         GlassSlider(fps.toFloat(), { v -> onChange(s.copy(fps = v.roundToInt().takeIf { it < top })) }, range = 1f..top.toFloat(), steps = (top - 2).coerceAtLeast(0), label = t("Frame rate"), valueText = t("%s fps", shown))
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             GlassChip(t("As recorded"), s.fps == null, { onChange(s.copy(fps = null)) })
-            listOf(60, 50, 30, 25, 24, 15).filter { it < top }.forEach { n -> GlassChip(words.fps(Pace.of(m.fps, n)), s.fps == n, { onChange(s.copy(fps = n)) }) }
+            listOf(100, 60, 50, 30, 25, 24, 15, 10).filter { it < top }.take(6).forEach { n -> GlassChip(words.fps(Pace.of(m.fps, n)), s.fps == n, { onChange(s.copy(fps = n)) }) }
         }
     }
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    // Only sizes below that of the video with its frame: a larger one would add pixels, not detail.
+    val side = p?.let { (min(it.fit.w, it.fit.h) / it.scale).roundToInt() }; val offered = MovieSettings.Size.entries.filter { z -> val n = z.side; n == null || side == null || n < side }
+    if (offered.size > 1) Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        val on = s.size.takeIf { it in offered } ?: MovieSettings.Size.SAME
         Text(t("Resolution"), style = ScaiType.headline, color = ScaiColors.TextPrimary)
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            MovieSettings.Size.entries.forEach { z -> GlassChip(when (z) { MovieSettings.Size.SAME -> t("As recorded"); MovieSettings.Size.UHD -> "4K"; else -> "${z.side}p" }, s.size == z, { onChange(s.copy(size = z)) }) }
+            offered.forEach { z -> GlassChip(when (z) { MovieSettings.Size.SAME -> t("As recorded"); MovieSettings.Size.UHD -> "4K"; else -> "${z.side}p" }, on == z, { onChange(s.copy(size = z)) }) }
         }
     }
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Text(t("Format"), style = ScaiType.headline, color = ScaiColors.TextPrimary)
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) { GlassChip(t("H.265 · smaller"), s.codec == MovieSettings.Codec.HEVC, { onChange(s.copy(codec = MovieSettings.Codec.HEVC)) }); GlassChip(t("H.264 · most compatible"), s.codec == MovieSettings.Codec.AVC, { onChange(s.copy(codec = MovieSettings.Codec.AVC)) }) }
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) { MovieSettings.Codec.entries.forEach { c -> GlassChip(words.codec(c.mime), s.codec == c, { onChange(s.copy(codec = c)) }) } }
+        Text(if (s.codec == MovieSettings.Codec.HEVC) t("About a third smaller at the same quality.") else t("Opens on nearly every device and in every app."), style = ScaiType.caption, color = ScaiColors.TextSecondary)
     }
 }
 
 /** What the new file will be. */
 @Composable
-private fun Outcome(photo: FramePhoto, m: Movie, p: MoviePlan, small: Boolean) = Column(verticalArrangement = Arrangement.spacedBy(7.dp)) {
+private fun Outcome(photo: FramePhoto, m: Movie, p: MoviePlan) = Column(verticalArrangement = Arrangement.spacedBy(7.dp)) {
     Hairline(Modifier.padding(bottom = 3.dp))
     @Composable fun line(name: String, value: String) = Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
         Text(name, style = ScaiType.caption, color = ScaiColors.TextTertiary); Text(value, style = ScaiType.caption, fontWeight = FontWeight.SemiBold, color = ScaiColors.TextPrimary, textAlign = TextAlign.End, modifier = Modifier.weight(1f))
     }
     line(t("With the frame"), "${p.fit.w} × ${p.fit.h}")
     if (p.scale < .999f) line(t("The video inside it"), "${(photo.width * p.scale).roundToInt()} × ${(photo.height * p.scale).roundToInt()}")
-    line(t("Format"), words.codec(p.encoder.mime) + if (p.intra) " All-Intra" else "")
+    line(t("Format"), words.codec(p.encoder.mime, p.deep || p.hdr, p.intra))
     line(t("Bitrate"), t("%s Mbps", words.mbps(p.bitrate.toLong()))); line(t("Frame rate"), t("%s fps", words.fps(p.fps)))
     if (m.sound != null) line(t("Sound"), when (p.sound) { MoviePlan.Sound.NONE -> t("None"); MoviePlan.Sound.AAC -> "AAC 256 kbps"; else -> t("Copied without a change") })
-    val less = if (m.bytes > 0) ((1 - p.bytes.toDouble() / m.bytes) * 100).roundToInt() else 0
-    line(t("File size"), if (small && less >= 5) t("about %1\$s · %2\$d%% smaller", words.size(p.bytes), less) else t("about %s", words.size(p.bytes)))
 }
 
 /** What cannot stay as it was recorded, and why. */
@@ -188,7 +213,8 @@ private fun Notes(photo: FramePhoto, m: Movie, p: MoviePlan, small: Boolean) = C
 internal fun movieNotes(notes: Set<MoviePlan.Note>, m: Movie, bitrate: Long, mime: String): List<String> = MoviePlan.Note.entries.filter { it in notes }.map { n ->
     when (n) {
         MoviePlan.Note.SIZE -> t("This phone cannot encode so many pixels, so the video gets a little smaller.")
-        MoviePlan.Note.CODEC -> t("Saved as %1\$s instead of %2\$s: this phone cannot write the original format in this size or quality.", words.codec(mime), words.codec(m.mime))
+        MoviePlan.Note.CODEC -> if (m.mime == "video/avc" && m.tenBit && !m.hdr && MoviePlan.Note.BITS !in notes) t("Saved as %1\$s to keep all 10 bits: a phone writes %2\$s with only 8.", words.codec(mime), words.codec(m.mime))
+            else t("Saved as %1\$s instead of %2\$s: this phone cannot write the original format in this size or quality.", words.codec(mime), words.codec(m.mime))
         MoviePlan.Note.BITRATE -> t("The original has %1\$s Mbps; this phone writes at most %2\$s Mbps.", words.mbps(m.bitrate), words.mbps(bitrate))
         MoviePlan.Note.INTRA -> t("Not All-Intra: at this bitrate the video looks better when pictures build on one another.")
         MoviePlan.Note.CHROMA -> t("4:2:2 becomes 4:2:0, because phones only encode 4:2:0. The brightness keeps every pixel; the colours lose fine detail.")
@@ -199,17 +225,19 @@ internal fun movieNotes(notes: Set<MoviePlan.Note>, m: Movie, bitrate: Long, mim
     }
 }
 
-/** The bitrate as a number, typed exactly. */
+/** A number between [from] and [to], typed exactly. */
 @Composable
-private fun BitrateDialog(p: MoviePlan?, m: Movie, onDismiss: () -> Unit, onDone: (Double) -> Unit) = GlassDialog(onDismiss, maxWidth = 380.dp) {
-    val start = words.mbps((p?.bitrate ?: 0).toLong()); var text by remember { mutableStateOf(start) }
-    val v = text.trim().replace(',', '.').toDoubleOrNull(); val good = v != null && v in .1..2000.0
-    DialogTitle(t("Bitrate in Mbps"))
-    GlassTextField(text, { if (it.length <= 7) text = it }, "20", keyboard = KeyboardOptions(keyboardType = KeyboardType.Decimal, imeAction = ImeAction.Done), actions = KeyboardActions(onDone = { if (good) onDone(v!!) }), error = !good)
-    Text(if (good) t("The original has %s Mbps.", words.mbps(m.bitrate)) else t("Enter a number from 0.1 to 2000."), style = ScaiType.caption, color = if (good) ScaiColors.TextTertiary else ScaiColors.Bad, modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
-    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        GlassButton(t("Use"), { onDone(v!!) }, Modifier.fillMaxWidth(), kind = ButtonKind.Primary, enabled = good)
-        GlassButton(t("Cancel"), onDismiss, Modifier.fillMaxWidth(), kind = ButtonKind.Plain)
+private fun NumberDialog(title: String, start: String, hint: String, from: Double, to: Double, most: String, note: String, onDismiss: () -> Unit, onDone: (Double) -> Unit) {
+    var text by remember { mutableStateOf(start) }
+    val v = text.trim().replace(',', '.').toDoubleOrNull(); val good = v != null && v in from..to
+    GlassDialog(onDismiss, maxWidth = 380.dp) {
+        DialogTitle(title)
+        GlassTextField(text, { if (it.length <= 7) text = it }, hint, keyboard = KeyboardOptions(keyboardType = KeyboardType.Decimal, imeAction = ImeAction.Done), actions = KeyboardActions(onDone = { if (good) onDone(v!!) }), error = !good)
+        Text(if (good) note else t("Enter a number from %1\$s to %2\$s.", words.decimal(from), most), style = ScaiType.caption, color = if (good) ScaiColors.TextTertiary else ScaiColors.Bad, modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
+        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            GlassButton(t("Use"), { onDone(v!!) }, Modifier.fillMaxWidth(), kind = ButtonKind.Primary, enabled = good)
+            GlassButton(t("Cancel"), onDismiss, Modifier.fillMaxWidth(), kind = ButtonKind.Plain)
+        }
     }
 }
 
@@ -231,6 +259,6 @@ internal fun MovieWorkingDialog(vm: AppViewModel, s: FrameSaving.Working) = Glas
 /** What was really written. */
 @Composable
 internal fun MovieFacts(m: MovieExporter.Saved) = Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
-    Text(listOf("${m.width} × ${m.height}", words.codec(m.mime) + if (m.intra) " All-Intra" else "", t("%s fps", words.fps(m.fps)), t("%s Mbps", words.mbps(m.bitrate)), words.size(m.bytes)).joinToString(" · "), style = ScaiType.body, color = ScaiColors.TextPrimary)
+    Text(words.facts("${m.width} × ${m.height}", words.codec(m.mime, m.tenBit, m.intra), t("%s fps", words.fps(m.fps)), t("%s Mbps", words.mbps(m.bitrate)), words.size(m.bytes)), style = ScaiType.body, color = ScaiColors.TextPrimary)
     if (m.camera) Text(t("The camera data is in the new file too."), style = ScaiType.caption, color = ScaiColors.TextSecondary)
 }

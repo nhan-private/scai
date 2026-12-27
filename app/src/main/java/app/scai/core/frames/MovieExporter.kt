@@ -11,6 +11,7 @@ import androidx.annotation.OptIn
 import androidx.media3.common.MimeTypes
 import androidx.media3.common.util.Clock
 import androidx.media3.common.util.UnstableApi
+import androidx.media3.effect.DefaultVideoFrameProcessor
 import androidx.media3.transformer.Composition
 import androidx.media3.transformer.EditedMediaItem
 import androidx.media3.transformer.EditedMediaItemSequence
@@ -25,6 +26,7 @@ import app.scai.core.log.ScaiLog
 import app.scai.core.transfer.MediaWriter
 import app.scai.core.transfer.TransferManager
 import app.scai.core.video.CameraData
+import app.scai.core.video.DeepColour
 import app.scai.core.video.MovieCheck
 import app.scai.core.video.MovieDecoders
 import app.scai.core.video.MovieEncoders
@@ -54,12 +56,12 @@ import kotlin.math.max
 @OptIn(UnstableApi::class)
 class MovieExporter(private val context: Context, private val renderer: FrameRenderer, private val writer: MediaWriter, private val settings: () -> TransferSettings) {
     /** What was really written, read from the finished file. */
-    class Saved internal constructor(val uri: Uri, val name: String, val place: String, val width: Int, val height: Int, val bytes: Long, val bitrate: Long, val fps: Double, val mime: String, val intra: Boolean, /** The settings of the camera went along. */ val camera: Boolean, internal val notes: Set<MoviePlan.Note>)
+    class Saved internal constructor(val uri: Uri, val name: String, val place: String, val width: Int, val height: Int, val bytes: Long, val bitrate: Long, val fps: Double, val mime: String, val intra: Boolean, /** The settings of the camera went along. */ val camera: Boolean, internal val notes: Set<MoviePlan.Note>, val tenBit: Boolean = false)
 
     internal fun plan(photo: FramePhoto, style: FrameStyle, wishes: MovieSettings): MoviePlan? = MoviePlan.of(photo.movie!!, photo.width, photo.height, renderer.compose(photo, style), wishes, PhoneEncoders)
 
     /** One way to do it. When something in this phone refuses, [next] gives another one. */
-    private class Way(val plan: MoviePlan, val soft: Boolean, val hdr: Boolean, val plain: Boolean = false)
+    private class Way(val plan: MoviePlan, val soft: Boolean, val hdr: Boolean, val plain: Boolean = false, val deep: Boolean = plan.deep)
 
     /** [progress]: the finished part, from 0 to 1. */
     suspend fun save(photo: FramePhoto, style: FrameStyle, wishes: MovieSettings, progress: (Float) -> Unit): Saved {
@@ -74,11 +76,11 @@ class MovieExporter(private val context: Context, private val renderer: FrameRen
             val made = fd.use { MovieSource.open(context, Uri.parse(photo.key), photo.name).use { source -> write(source, photo, m, style, first, wishes, WholeFile(it.fileDescriptor), progress) } }
             temp?.let { t -> target.output.use { o -> t.inputStream().use { it.copyTo(o, 1 shl 20) } } }
             val stored = target.storedSize(); if (stored >= 0 && stored != made.bytes) throw UserFacingException(TransferManager.NOT_WRITTEN)
-            return Saved(target.publish(), name, target.label, made.width, made.height, made.bytes, made.bitrate, made.fps, made.mime, made.intra, made.camera, made.notes)
+            return Saved(target.publish(), name, target.label, made.width, made.height, made.bytes, made.bitrate, made.fps, made.mime, made.intra, made.camera, made.notes, made.tenBit)
         } catch (e: Throwable) { target.abort(); throw e } finally { temp?.delete() }
     }
 
-    internal class Made(val width: Int, val height: Int, val bytes: Long, val bitrate: Long, val fps: Double, val mime: String, val intra: Boolean, val camera: Boolean, val notes: Set<MoviePlan.Note>)
+    internal class Made(val width: Int, val height: Int, val bytes: Long, val bitrate: Long, val fps: Double, val mime: String, val intra: Boolean, val camera: Boolean, val notes: Set<MoviePlan.Note>, val tenBit: Boolean)
 
     internal suspend fun write(source: MovieSource, photo: FramePhoto, m: Movie, style: FrameStyle, first: MoviePlan, wishes: MovieSettings, file: WholeFile, progress: (Float) -> Unit): Made {
         var way = Way(first, m.soft, first.hdr); var tries = 0
@@ -104,15 +106,16 @@ class MovieExporter(private val context: Context, private val renderer: FrameRen
         val code = (e as? ExportException)?.errorCode ?: 0
         val canSoft = !w.soft && SoftDecoder.available && MovieDecoders.kind(m.mime) != null
         if (code in 2000..2999 || code in 7000..7999) return null
-        if (code in 3000..3999) return if (canSoft) Way(w.plan, true, false, w.plain) else null
+        if (code in 3000..3999) return if (canSoft) Way(w.plan, true, false, w.plain, w.deep) else null
         if (code in 4000..4999) {
-            if (!w.plain) return Way(w.plan, w.soft, w.hdr, true)
-            val other = PhoneEncoders.of(w.plan.encoder.mime).plus(PhoneEncoders.of(MimeTypes.VIDEO_H264)).dropWhile { it.name != w.plan.encoder.name }.drop(1).firstOrNull { it.takes(w.plan.fit.w, w.plan.fit.h) } ?: return if (w.hdr) Way(w.plan, w.soft, false) else null
+            if (w.deep) return Way(w.plan, w.soft, w.hdr, w.plain, false)
+            if (!w.plain) return Way(w.plan, w.soft, w.hdr, true, false)
+            val other = PhoneEncoders.of(w.plan.encoder.mime).plus(PhoneEncoders.of(MimeTypes.VIDEO_H264)).dropWhile { it.name != w.plan.encoder.name }.drop(1).firstOrNull { it.takes(w.plan.fit.w, w.plan.fit.h) } ?: return if (w.hdr) Way(w.plan, w.soft, false, false, false) else null
             return Way(w.plan.with(other), w.soft, false)
         }
-        // Drawing failed or the result looks wrong: without HDR first, then with SCAI's own decoder.
-        if (w.hdr) return Way(w.plan, w.soft, false, w.plain)
-        return if (canSoft) Way(w.plan, true, false, w.plain) else null
+        // Drawing failed or the result looks wrong: without HDR or the additional bits first, then with SCAI's own decoder.
+        if (w.hdr || w.deep) return Way(w.plan, w.soft, false, w.plain, false)
+        return if (canSoft) Way(w.plan, true, false, w.plain, false) else null
     }
 
     private suspend fun run(source: MovieSource, sheet: MovieSheet, m: Movie, way: Way, file: WholeFile, progress: (Float) -> Unit) {
@@ -122,17 +125,18 @@ class MovieExporter(private val context: Context, private val renderer: FrameRen
                 val end = CompletableDeferred<ExportResult>(); val whole = max(1L, m.millis * 1000); val job = currentCoroutineContext()
                 val pace = { if (p.fps < m.fps - .01) Pace(m.fps, p.fps) else null }
                 val t = Transformer.Builder(context)
-                    .setAssetLoaderFactory(ExoPlayerAssetLoader.Factory(context, MovieDecoders(context, source, way.soft, pace), Clock.DEFAULT, source.media()))
-                    .setEncoderFactory(MovieEncoders(context, Order(p.encoder, p.bitrate, p.fps, p.intra, way.hdr, way.plain), if (p.sound == MoviePlan.Sound.AAC) MoviePlan.SOUND else null))
+                    .setAssetLoaderFactory(ExoPlayerAssetLoader.Factory(context, MovieDecoders(context, source, way.soft, way.deep, pace), Clock.DEFAULT, source.media()))
+                    .setEncoderFactory(MovieEncoders(context, Order(p.encoder, p.bitrate, p.fps, p.intra, way.hdr, way.deep, way.plain), if (p.sound == MoviePlan.Sound.AAC) MoviePlan.SOUND else null))
                     .setMuxerFactory(MovieWriter(file)).setVideoMimeType(p.encoder.mime).apply { if (p.sound == MoviePlan.Sound.AAC) setAudioMimeType(MimeTypes.AUDIO_AAC) }
                     // On the processor one large picture can take seconds, and the first one waits for several.
+                    .apply { if (way.deep) setVideoFrameProcessorFactory(DefaultVideoFrameProcessor.Factory.Builder().setGlObjectsProvider(DeepColour()).build()) }
                     .setMaxDelayBetweenMuxerSamplesMs(120_000).setUsePlatformDiagnostics(false).setLooper(thread.looper)
                     .addListener(object : Transformer.Listener {
                         override fun onCompleted(c: Composition, r: ExportResult) { end.complete(r) }
                         override fun onError(c: Composition, r: ExportResult, e: ExportException) { end.completeExceptionally(e) }
                     }).build()
                 val item = EditedMediaItem.Builder(source.item()).setRemoveAudio(p.sound == MoviePlan.Sound.NONE || p.sound == MoviePlan.Sound.COPIED)
-                    .setEffects(Effects(emptyList(), listOf(MovieEffect(sheet) { at -> if (job.isActive) progress((at.toFloat() / whole).coerceIn(0f, 1f)) }))).build()
+                    .setEffects(Effects(emptyList(), listOf(MovieEffect(sheet, way.deep) { at -> if (job.isActive) progress((at.toFloat() / whole).coerceIn(0f, 1f)) }))).build()
                 val c = Composition.Builder(EditedMediaItemSequence.Builder(item).build())
                     .setHdrMode(if (!m.hdr || way.hdr) Composition.HDR_MODE_KEEP_HDR else if (way.soft) Composition.HDR_MODE_TONE_MAP_HDR_TO_SDR_USING_MEDIACODEC else Composition.HDR_MODE_TONE_MAP_HDR_TO_SDR_USING_OPEN_GL).build()
                 var done = false
@@ -157,8 +161,8 @@ class MovieExporter(private val context: Context, private val renderer: FrameRen
 
     private fun made(file: WholeFile, p: MoviePlan, way: Way, camera: Boolean): Made {
         val v = Mp4Index.read(file)!!.video!!; val turned = p.fit.w < p.fit.h; val notes = p.notes.toMutableSet()
-        if (way.soft) notes += MoviePlan.Note.SOFT; if (p.hdr && !way.hdr) notes += MoviePlan.Note.HDR; if (MoviePlan.Note.INTRA !in notes && p.intra && !v.intra) notes += MoviePlan.Note.INTRA
-        return Made(if (turned) minOf(v.width, v.height) else max(v.width, v.height), if (turned) max(v.width, v.height) else minOf(v.width, v.height), file.size(), v.bitrate, v.fps, if (v.coding.kind == SoftDecoder.Kind.HEVC) MimeTypes.VIDEO_H265 else MimeTypes.VIDEO_H264, v.intra, camera, notes)
+        if (way.soft) notes += MoviePlan.Note.SOFT; if (p.hdr && !way.hdr) notes += MoviePlan.Note.HDR; if (p.deep && v.coding.bits < 10) notes += MoviePlan.Note.BITS; if (MoviePlan.Note.INTRA !in notes && p.intra && !v.intra) notes += MoviePlan.Note.INTRA
+        return Made(if (turned) minOf(v.width, v.height) else max(v.width, v.height), if (turned) max(v.width, v.height) else minOf(v.width, v.height), file.size(), v.bitrate, v.fps, if (v.coding.kind == SoftDecoder.Kind.HEVC) MimeTypes.VIDEO_H265 else MimeTypes.VIDEO_H264, v.intra, camera, notes, v.coding.bits >= 10)
     }
 
     private fun reason(e: ExportException) = when (e.errorCode) { in 2000..2999 -> UNREADABLE; in 3000..3999 -> MovieLoader.UNREADABLE; in 7000..7999 -> TransferManager.NOT_WRITTEN; else -> NO_ENCODER }

@@ -6,7 +6,6 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -17,6 +16,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.BiasAlignment
@@ -31,6 +31,7 @@ import app.scai.core.frames.Category
 import app.scai.core.frames.FramePhoto
 import app.scai.core.frames.FrameStyle
 import app.scai.core.frames.FrameTemplate
+import app.scai.core.frames.GearDatabase
 import app.scai.core.frames.Letters
 import app.scai.core.frames.Spot
 import app.scai.ui.AppViewModel
@@ -43,14 +44,16 @@ import app.scai.ui.theme.ScaiType
 
 /** Where the mark lies on the picture: nine places, laid out as on the picture itself, each with a sketch of the mark. */
 @Composable
-internal fun ColumnScope.PlaceTab(vm: AppViewModel, style: FrameStyle, template: FrameTemplate) {
+internal fun PlaceTab(vm: AppViewModel, style: FrameStyle, template: FrameTemplate) {
     val frames = vm.graph.frames; val now = style.spot ?: template.spot; val shape = RoundedCornerShape(17.dp)
-    Column(Modifier.align(Alignment.CenterHorizontally).clip(shape).background(Color.White.copy(alpha = .06f)).border(1.dp, Color.White.copy(alpha = .16f), shape).padding(5.dp).selectableGroup(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        Spot.entries.chunked(3).forEach { line ->
-            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) { line.forEach { s -> Place(s, s == now) { frames.edit { it.copy(spot = s) } } } }
+    Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Column(Modifier.clip(shape).background(Color.White.copy(alpha = .06f)).border(1.dp, Color.White.copy(alpha = .16f), shape).padding(5.dp).selectableGroup(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Spot.entries.chunked(3).forEach { line ->
+                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) { line.forEach { s -> Place(s, s == now) { frames.edit { it.copy(spot = s) } } } }
+            }
         }
+        if (style.spot != null || style.letters != Letters.AUTO) GlassChip(t("As designed"), false, { frames.edit { it.copy(spot = null, letters = Letters.AUTO) } }, icon = Glyph.Restore)
     }
-    if (style.spot != null || style.letters != Letters.AUTO) GlassChip(t("As designed"), false, { frames.edit { it.copy(spot = null, letters = Letters.AUTO) } }, Modifier.align(Alignment.CenterHorizontally).padding(top = 8.dp), icon = Glyph.Restore)
 }
 
 @Composable
@@ -66,12 +69,15 @@ private fun Place(spot: Spot, on: Boolean, onClick: () -> Unit) {
     }
 }
 
-/** A frame that says what a picture was shot on needs a camera; some files do not name theirs. */
+/** A frame that says what a picture was shot on needs a camera; some files do not name theirs. The camera that SCAI knows from before is one tap away. */
 @Composable
-internal fun NamelessNote(photo: FramePhoto?, template: FrameTemplate, onChoose: () -> Unit) {
+internal fun NamelessNote(vm: AppViewModel, photo: FramePhoto?, template: FrameTemplate, onChoose: () -> Unit) {
+    val frames = vm.graph.frames; val memory by frames.memory.collectAsState(); val session by vm.session.collectAsState()
     if (photo == null || template.category != Category.SHOT_ON || photo.info.cameraName != null) return
-    Row(Modifier.fillMaxWidth().padding(horizontal = EDGE), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+    val mine = GearDatabase.body(session?.identity?.model) ?: GearDatabase.body(memory.body)
+    Row(Modifier.fillMaxWidth().padding(horizontal = EDGE), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         Text(t("This file does not name its camera."), style = ScaiType.caption, color = ScaiColors.TextSecondary, modifier = Modifier.weight(1f))
-        GlassChip(t("Choose the camera"), false, onChoose, icon = Glyph.Camera)
+        if (mine != null) GlassChip(mine.label, false, { frames.details(photo.info.with(mine, photo.file)) }, icon = Glyph.Camera)
+        GlassChip(if (mine == null) t("Choose the camera") else t("Another camera"), false, onChoose, icon = if (mine == null) Glyph.Camera else null)
     }
 }

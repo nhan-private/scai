@@ -4,12 +4,11 @@ import android.media.MediaCodecInfo
 import android.media.MediaCodecInfo.CodecProfileLevel
 import android.media.MediaFormat
 import android.net.Uri
+import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
-import androidx.compose.ui.test.isDialog
-import androidx.compose.ui.test.isRoot
 import androidx.compose.ui.test.onLast
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
@@ -19,14 +18,17 @@ import app.scai.RealImageDecoder
 import app.scai.RealRegionDecoder
 import app.scai.ScaiApplication
 import app.scai.core.frames.MovieExporter
+import app.scai.core.frames.GearDatabase
 import app.scai.core.frames.MoviePlan
+import app.scai.core.frames.PhotoInfo
+import app.scai.core.frames.Letters
+import app.scai.core.frames.Spot
 import app.scai.core.transfer.MediaWriter
 import app.scai.core.video.MovieSettings
 import app.scai.core.video.PhoneEncoders
 import app.scai.domain.FrameSaving
 import app.scai.forgetFileProviderPaths
 import app.scai.settings.StorageDestination
-import com.github.takahirom.roborazzi.captureRoboImage
 import kotlinx.coroutines.flow.MutableStateFlow
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -66,9 +68,14 @@ class MovieFramesUiTest {
 
     private fun s(text: String) = tr(lang, text)
     private fun settle(ms: Long = 400) { Thread.sleep(ms); compose.waitForIdle(); compose.mainClock.advanceTimeBy(700); compose.waitForIdle() }
-    private fun shown(text: String) = compose.onAllNodes(hasText(text, substring = true)).fetchSemanticsNodes().isNotEmpty()
+    /** Numbers stay on one line with their unit, so there the space is one that does not break. */
+    private fun shown(text: String) = listOf(text, text.replace(' ', '\u00A0')).any { compose.onAllNodes(hasText(it, substring = true)).fetchSemanticsNodes().isNotEmpty() }
     private fun has(description: String) = compose.onAllNodes(hasContentDescription(description)).fetchSemanticsNodes().isNotEmpty()
-    private fun tap(text: String) { compose.onAllNodes(hasText(text)).onLast().also { runCatching { it.performScrollTo() } }.performClick(); settle() }
+    /** Presses the control with this text; a number can stand on a button and in the summary below it. */
+    private fun tap(text: String) {
+        val buttons = compose.onAllNodes(hasText(text) and hasClickAction()); val it = if (buttons.fetchSemanticsNodes().isNotEmpty()) buttons.onLast() else compose.onAllNodes(hasText(text)).onLast()
+        runCatching { it.performScrollTo() }; it.performClick(); settle()
+    }
     private fun shot(name: String) { settle(); compose.runOnUiThread { ScreenPicture.save("build/screenshots/frames_ui_movie_$name.png") } }
     @Suppress("UNCHECKED_CAST") private fun saving(s: FrameSaving) { (frames.javaClass.getDeclaredField("_saving").apply { isAccessible = true }.get(frames) as MutableStateFlow<FrameSaving>).value = s; settle() }
 
@@ -89,7 +96,10 @@ class MovieFramesUiTest {
 
     @Test fun compressed() {
         open("plain.mp4" to "C0001.MP4"); ready(); tap("Lưu"); tap("Nén"); compose.waitUntil(10_000) { Thread.sleep(50); compose.waitForIdle(); shown("Tính cả khung") }; shot("smaller_vi")
-        tap("23,98"); assertTrue(shown("23,98 fps")); tap("H.264 · tương thích nhất")
+        assertFalse("no size above that of the video", shown("1080p")); assertTrue("the size without scrolling", shown("Dung lượng"))
+        tap("23,98"); assertTrue(shown("23,98 fps")); tap("H.264"); assertTrue(shown("Mở được trên hầu hết thiết bị"))
+        tap("23,98 fps"); assertTrue(shown("Tốc độ khung hình (fps)")); val number = compose.onAllNodes(hasSetTextAction()).onLast()
+        number.performTextReplacement("60"); settle(); assertTrue(shown("Nhập một số từ 1 đến 29,97.")); number.performTextReplacement("12"); settle(); shot("fps_vi"); tap("Dùng"); assertTrue(shown("12 fps")); tap("23,98")
         compose.onAllNodes(hasText("Mbps", substring = true) and hasContentDescription("").not()).fetchSemanticsNodes()
         val chips = compose.onAllNodes(hasText("Mbps", substring = true)); chips[1].performScrollTo().performClick(); settle(); assertTrue(shown("Bitrate (Mbps)"))
         compose.onAllNodes(hasSetTextAction()).onLast().performTextReplacement("0"); settle(); assertTrue(shown("Nhập một số từ 0,1 đến 2000.")); compose.onAllNodes(hasSetTextAction()).onLast().performTextReplacement("6,5"); settle(); shot("bitrate_vi"); tap("Dùng")
@@ -105,6 +115,19 @@ class MovieFramesUiTest {
     @Test fun photosAndVideosTogether() {
         open("plain.mp4" to "C0001.MP4", "hevc422.mp4" to "C0002.MP4", language = "en"); ready(); tap("Save"); compose.waitUntil(10_000) { Thread.sleep(50); compose.waitForIdle(); shown("With the frame") }; shot("two_en")
         assertTrue(shown("Save all 2 files")); assertTrue(shown("Only this video")); assertTrue(shown("29.97 fps"))
+    }
+
+    /** "Shot on …": the place of the mark, the colour of its letters, and the way to a camera when the file names none. */
+    @Test fun shotOn() {
+        open("plain.mp4" to "C0001.MP4", template = "shot_classic"); compose.waitUntil(20_000) { Thread.sleep(50); compose.waitForIdle(); has(s("Preview: %s").substringBefore("%s") + s("Two lines")) }
+        assertTrue("the file names no camera", shown("Tệp này không ghi tên máy ảnh.")); shot("shot_nameless_vi"); tap("Chọn máy ảnh"); assertTrue(shown("Máy ảnh")); shot("shot_device_vi")
+        // The camera of an earlier file is one tap away.
+        frames.seen(GearDatabase.body("ILME-FX3")); compose.waitUntil(5_000) { frames.memory.value.body == "ILME-FX3" }; tap("Khung"); shot("shot_known_vi"); assertTrue(shown("Máy khác")); tap("FX3"); assertEquals("ILME-FX3", frames.draft.value!!.photo.info?.model)
+        frames.details(PhotoInfo(make = "SONY", model = "ILME-FX30")); settle(900); assertFalse(shown("Tệp này không ghi tên máy ảnh.")); tap("Vị trí"); shot("shot_place_vi")
+        assertEquals("as designed at first", null, frames.draft.value!!.style.spot)
+        compose.onAllNodes(hasContentDescription("Trên bên phải")).onLast().performClick(); settle(); assertEquals(Spot.TOP_RIGHT, frames.draft.value!!.style.spot); tap("Chữ đen"); assertEquals(Letters.BLACK, frames.draft.value!!.style.letters); shot("shot_moved_vi")
+        tap("Theo thiết kế"); assertEquals(null, frames.draft.value!!.style.spot); assertEquals(Letters.AUTO, frames.draft.value!!.style.letters)
+        tap("Lưu"); compose.waitUntil(10_000) { Thread.sleep(50); compose.waitForIdle(); shown("Tính cả khung") }; assertTrue("the video keeps its size", shown("320 × 176") || shown("320 × 180")); shot("shot_save_vi")
     }
 
     @Test fun aBrokenFile() {

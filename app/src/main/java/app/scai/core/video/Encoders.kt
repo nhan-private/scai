@@ -16,6 +16,8 @@ internal class Encoder(
     val stepLong: Int, val stepShort: Int,
     /** Takes HLG and PQ with ten bits. */
     val hlg: Boolean, val pq: Boolean,
+    /** Takes ordinary colours with ten bits. */
+    val deep: Boolean,
     private val sizes: (Int, Int) -> Boolean,
 ) {
     /** An upright picture is encoded lying on its side, with a note for the player to turn it: that works on more phones. */
@@ -51,6 +53,6 @@ internal object PhoneEncoders : Encoders {
         val hlg = any || ten && Build.VERSION.SDK_INT >= 35 && feature(MediaCodecInfo.CodecCapabilities.FEATURE_HlgEditing)
         val hevc = mime == MediaFormat.MIMETYPE_VIDEO_HEVC
         return Encoder(c.name, mime, c.isHardwareAccelerated, v.bitrateRange.upper, v.widthAlignment.coerceAtLeast(2), v.heightAlignment.coerceAtLeast(2),
-            hlg && hevc && CodecProfileLevel.HEVCProfileMain10 in profiles, any && hevc && CodecProfileLevel.HEVCProfileMain10HDR10 in profiles, v::isSizeSupported)
+            hlg && hevc && CodecProfileLevel.HEVCProfileMain10 in profiles, any && hevc && CodecProfileLevel.HEVCProfileMain10HDR10 in profiles, ten && hevc && CodecProfileLevel.HEVCProfileMain10 in profiles, v::isSizeSupported)
     }
 }

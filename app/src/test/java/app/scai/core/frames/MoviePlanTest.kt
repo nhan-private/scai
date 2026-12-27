@@ -25,8 +25,8 @@ import kotlin.math.abs
 @Config(sdk = [35], application = Application::class)
 class MoviePlanTest {
     private val avc = "video/avc"; private val hevc = "video/hevc"
-    private fun encoder(mime: String, most: Int, wide: Int, high: Int, blocks: Int = Int.MAX_VALUE, step: Int = 2, hardware: Boolean = true, hdr: Boolean = false) =
-        Encoder("${if (hardware) "chip" else "soft"}.$mime", mime, hardware, most, step, step, hdr, hdr) { w, h -> w <= wide && h <= high && w % step == 0 && h % step == 0 && (w + 15) / 16 * ((h + 15) / 16) <= blocks }
+    private fun encoder(mime: String, most: Int, wide: Int, high: Int, blocks: Int = Int.MAX_VALUE, step: Int = 2, hardware: Boolean = true, hdr: Boolean = false, deep: Boolean = false) =
+        Encoder("${if (hardware) "chip" else "soft"}.$mime", mime, hardware, most, step, step, hdr, hdr, deep) { w, h -> w <= wide && h <= high && w % step == 0 && h % step == 0 && (w + 15) / 16 * ((h + 15) / 16) <= blocks }
     private val phone = Encoders { if (it == hevc) listOf(encoder(hevc, 160_000_000, 8192, 4352, hdr = true), encoder(hevc, 10_000_000, 512, 512, hardware = false)) else listOf(encoder(avc, 240_000_000, 4096, 2304, 36_864), encoder(avc, 12_000_000, 2048, 2048, hardware = false)) }
 
     /** A frame with a margin of 40 units on three sides and 150 below. */
@@ -92,6 +92,19 @@ class MoviePlanTest {
         val h = long.copy(mime = hevc, hdr = true, tenBit = true, bitrate = 90_000_000); val p = plan(h, 3840, 2160, over(3840, 2160)); assertTrue(p.hdr); assertEquals(emptySet<Note>(), p.notes)
         val sdr = plan(h, 3840, 2160, over(3840, 2160), small(codec = Codec.AVC)); assertFalse(sdr.hdr); assertTrue(Note.HDR in sdr.notes && Note.BITS !in sdr.notes)
         assertFalse(plan(h.copy(soft = true, chroma = 2), 3840, 2160, over(3840, 2160)).hdr)
+    }
+
+    @Test fun `ten bits of S-Log3 are kept where the phone can write them`() {
+        val new = Encoders { if (it == hevc) listOf(encoder(hevc, 160_000_000, 8192, 4352, hdr = true, deep = true), encoder(hevc, 10_000_000, 512, 512, hardware = false)) else phone.of(it) }
+        val log = long.copy(mime = hevc, tenBit = true); val p = plan(log, 3840, 2160, margin(3840, 2160), e = new); assertTrue(p.deep); assertFalse(p.hdr); assertEquals(emptySet<Note>(), p.notes); assertEquals(100_000_000, p.bitrate)
+        val old = plan(log, 3840, 2160, margin(3840, 2160)); assertFalse(old.deep); assertEquals(setOf(Note.BITS), old.notes)
+        // H.264 with ten bits becomes HEVC, because phones write H.264 only with eight.
+        val h = plan(long.copy(tenBit = true, chroma = 2, soft = true), 3840, 2160, over(3840, 2160), e = new); assertTrue(h.deep); assertEquals(hevc, h.encoder.mime); assertEquals(setOf(Note.CODEC, Note.CHROMA, Note.SOFT), h.notes)
+        val i = plan(intra.copy(bitrate = 150_000_000), 1920, 1080, over(1920, 1080), e = new); assertTrue(i.deep && i.intra); assertEquals(150_000_000, i.bitrate)
+        // The person's own choice of a format counts more.
+        val s = plan(log, 3840, 2160, over(3840, 2160), small(codec = Codec.AVC), new); assertFalse(s.deep); assertTrue(Note.BITS in s.notes); assertTrue(plan(log, 3840, 2160, over(3840, 2160), small(), new).deep)
+        assertFalse("HDR has a way of its own", plan(log.copy(hdr = true), 3840, 2160, over(3840, 2160), e = new).deep); assertFalse(plan(long, 3840, 2160, over(3840, 2160), e = new).deep)
+        assertTrue(p.with(encoder(hevc, 160_000_000, 8192, 4352)).let { !it.deep && Note.BITS in it.notes })
     }
 
     @Test fun `no encoder at all, and the next one after a refusal`() {

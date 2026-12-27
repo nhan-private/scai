@@ -14,7 +14,7 @@ import java.nio.ByteOrder
 
 /** [SoftDecoder] in the shape that Media3 expects of a decoder: coded pictures in, shown pictures on [surface]. */
 @OptIn(UnstableApi::class)
-internal class SoftCodec(private val format: Format, kind: SoftDecoder.Kind, setup: ByteArray?, tag: Int, /** Bytes of the largest coded picture; 0 = not known. */ largest: Int, private val surface: Surface) : Codec {
+internal class SoftCodec(private val format: Format, kind: SoftDecoder.Kind, setup: ByteArray?, tag: Int, /** Bytes of the largest coded picture; 0 = not known. */ largest: Int, private val deep: Boolean, private val surface: Surface) : Codec {
     private val decoder = format.colorInfo.let { c ->
         SoftDecoder(kind, setup, format.width, format.height, tag, matrix = c?.colorSpace?.takeIf { it != Format.NO_VALUE }?.let(ColorInfo::colorSpaceToIsoMatrixCoefficients) ?: SoftDecoder.NOT_SAID,
             transfer = when (c?.colorTransfer) { C.COLOR_TRANSFER_HLG -> 18; C.COLOR_TRANSFER_ST2084 -> 16; else -> SoftDecoder.NOT_SAID })
@@ -62,7 +62,7 @@ internal class SoftCodec(private val format: Format, kind: SoftDecoder.Kind, set
     private fun show(p: SoftDecoder.Picture, timeUs: Long) {
         // A surface keeps the size that it had when the painter began.
         painter?.takeIf { it.width != p.width || it.height != p.height }?.let { it.close(); painter = null }
-        (painter ?: PlanePainter(surface, p.width, p.height, format.rotationDegrees).also { painter = it }).draw(p, timeUs * 1000)
+        (painter ?: PlanePainter(surface, p.width, p.height, format.rotationDegrees, deep).also { painter = it }).draw(p, timeUs * 1000)
     }
 
     override fun isEnded() = decoder.ended && picture == null

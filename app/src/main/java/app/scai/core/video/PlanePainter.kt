@@ -13,7 +13,7 @@ import java.nio.ByteBuffer
  * Shows the pictures of [SoftDecoder] on a surface: joins brightness and colours of every pixel, from all bits of the video. Has its own
  * GL context and belongs to one thread, the one that creates it.
  */
-internal class PlanePainter(surface: Surface, /** Size of the pictures as they are stored. */ val width: Int, val height: Int, /** Degrees that the picture must be turned to the right to stand upright. */ private val turn: Int = 0) : Closeable {
+internal class PlanePainter(surface: Surface, /** Size of the pictures as they are stored. */ val width: Int, val height: Int, /** Degrees that the picture must be turned to the right to stand upright. */ private val turn: Int = 0, /** Hands on ten bits of every colour instead of eight. */ private val deep: Boolean = false) : Closeable {
     private val display = EGL14.eglGetDisplay(EGL14.EGL_DEFAULT_DISPLAY)
     private val context: android.opengl.EGLContext
     private val window: android.opengl.EGLSurface
@@ -24,7 +24,8 @@ internal class PlanePainter(surface: Surface, /** Size of the pictures as they a
     init {
         val v = IntArray(2); check(EGL14.eglInitialize(display, v, 0, v, 1)) { "EGL" }
         val configs = arrayOfNulls<EGLConfig>(1); val n = IntArray(1)
-        val want = intArrayOf(EGL14.EGL_RENDERABLE_TYPE, EGLExt.EGL_OPENGL_ES3_BIT_KHR, EGL14.EGL_SURFACE_TYPE, EGL14.EGL_WINDOW_BIT, EGL14.EGL_RED_SIZE, 8, EGL14.EGL_GREEN_SIZE, 8, EGL14.EGL_BLUE_SIZE, 8, EGL14.EGL_ALPHA_SIZE, 8, EGL14.EGL_NONE)
+        val bits = if (deep) 10 else 8
+        val want = intArrayOf(EGL14.EGL_RENDERABLE_TYPE, EGLExt.EGL_OPENGL_ES3_BIT_KHR, EGL14.EGL_SURFACE_TYPE, EGL14.EGL_WINDOW_BIT, EGL14.EGL_RED_SIZE, bits, EGL14.EGL_GREEN_SIZE, bits, EGL14.EGL_BLUE_SIZE, bits, EGL14.EGL_ALPHA_SIZE, if (deep) 2 else 8, EGL14.EGL_NONE)
         check(EGL14.eglChooseConfig(display, want, 0, configs, 0, 1, n, 0) && n[0] > 0) { "EGL configuration" }
         // Without this the surface would have the size that its owner gave it, and with Media3 that is one single pixel.
         (turn % 180 == 0).let { on -> check(size(surface, if (on) width else height, if (on) height else width) == 0) { "size of the surface" } }
@@ -70,7 +71,7 @@ internal class PlanePainter(surface: Surface, /** Size of the pictures as they a
         fun at(name: String) = GLES20.glGetUniformLocation(program, name)
         GLES20.glUniform2f(at("uBytes"), 255f, 255f * 256f); GLES20.glUniform2i(at("uSize"), p.width, p.height); GLES20.glUniform2i(at("uColours"), cw, ch); GLES20.glUniform2i(at("uHalf"), p.halfX, p.halfY)
         GLES20.glUniform4fv(at("uTo"), 3, m, 0)
-        GLES20.glUniform1f(at("uGrain"), if (wide) 1f / 255 else 0f)
+        GLES20.glUniform1f(at("uGrain"), if (wide && !deep) 1f / 255 else 0f)
         GLES20.glUniform1i(at("uLight"), when (p.transfer) { 18 -> 1; 16 -> 2; else -> 0 }); GLES20.glUniform1i(at("uTurn"), (turn / 90 % 4 + 4) % 4)
         val on = turn % 180 == 0; GLES20.glViewport(0, 0, if (on) p.width else p.height, if (on) p.height else p.width); GLES20.glDrawArrays(GLES20.GL_TRIANGLE_STRIP, 0, 4)
         val e = GLES20.glGetError(); check(e == 0) { "GL error 0x${e.toString(16)}" }
