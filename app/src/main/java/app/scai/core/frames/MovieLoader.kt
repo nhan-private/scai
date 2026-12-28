@@ -97,7 +97,7 @@ class MovieLoader(private val context: Context) {
             val kind = v?.coding?.kind ?: when (f.mime()) { MediaFormat.MIMETYPE_VIDEO_AVC -> SoftDecoder.Kind.AVC; MediaFormat.MIMETYPE_VIDEO_HEVC -> SoftDecoder.Kind.HEVC; else -> null }
             val own = v?.coding?.unusual == true
             val phone = if (own) null else runCatching { retriever(m.uri, name) { r -> r.still(moment, long) } }.onFailure { ScaiLog.w("Frames", "$name: ${it.javaClass.simpleName}: ${it.message}") }.getOrNull()
-            // That Android's reader gave no picture can have other causes than the video: a busy phone, or an Android that refuses ten bits there.
+            // Android's reader also gives no picture when the phone is busy. Only the list of decoders says whether the phone can read the video.
             soft = own || phone == null && !decodes(f); still = phone?.let { Still(it, moment) } ?: kind?.takeIf { SoftDecoder.available }?.let { k -> MovieStill.read(x, f, k, v?.entry?.takeIf { _ -> k == SoftDecoder.Kind.PRORES }, long)?.let { (b, t) -> Still(b, t) } }
         } finally { x.release() }
         if (still == null) throw UserFacingException(UNREADABLE)

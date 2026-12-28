@@ -58,7 +58,7 @@ With another frame rate chosen the camera track stays as long as the video, but 
 | Recording | Read by | |
 |---|---|---|
 | H.264 8 bits (XAVC S 4:2:0) | the phone | |
-| H.265 8 and 10 bits 4:2:0 (XAVC HS 4:2:0) | the phone | |
+| H.265 8 and 10 bits 4:2:0 (XAVC HS 4:2:0) | the phone | 10 bits: SCAI's own decoder when the phone has none |
 | H.264 and H.265 4:2:2 10 bits (XAVC S, XAVC HS 4:2:2) | SCAI's own decoder | slower; most phones cannot read these |
 | H.264 High 4:2:2 Intra (XAVC S-I, All-Intra up to 600 Mbps) | SCAI's own decoder | slower |
 | ProRes 422 and 4444 in MOV | SCAI's own decoder | slower |
@@ -73,9 +73,9 @@ included as separate files that can be replaced. Android's own software decoder 
 
 While a frame is being chosen, such a video is shown as a still picture; it can be saved, but not played inside the frame.
 
-The still picture of the other videos comes from Android's frame reader. It refuses some videos that the same Android plays (H.265 with 10 bits on
-emulated phones with Android 13, 14 and 15) and gives up on a busy phone. Then SCAI's decoder reads this one picture, in the editor and in the library;
-the video itself stays with the phone's decoder as long as Android lists one for its format.
+The still picture of the other videos comes from Android's frame reader. It has none when the phone has no decoder for the video, and gives up on a
+busy phone. Then SCAI's decoder reads the picture, in the editor and in the library. Which decoder reads the whole video is decided by Android's list
+of decoders, not by that one picture: Android's own software decoder for H.265, for example, lists only 8 bits.
 
 ## Ten bits for S-Log3
 

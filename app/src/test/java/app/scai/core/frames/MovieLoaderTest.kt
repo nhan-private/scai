@@ -67,7 +67,7 @@ class MovieLoaderTest {
             .setProfileLevels(profiles.map { p -> CodecProfileLevel().apply { profile = p; level = CodecProfileLevel.HEVCHighTierLevel52 } }.toTypedArray()).build()).build()
 
     /**
-     * Emulated phones with Android 13 to 15 play ten bits, but their frame reader refuses them. SCAI took that for a missing decoder: it would
+     * On a busy phone Android's frame reader gives up, although the phone has a decoder. SCAI took that for a missing decoder: it would
      * not play the video in its frame, and read all of it on the processor when saving.
      */
     @Test fun `a phone without a still picture but with a decoder uses its decoder`() {

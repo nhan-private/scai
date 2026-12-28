@@ -259,9 +259,9 @@ class LocalMediaRepository(
     private val frames = Semaphore(2)
 
     /**
-     * A frame of a video that Android keeps no picture of, for example one in SCAI's private library. Android's reader refuses some
-     * videos that the phone plays (ten bits, on emulated phones with Android 13 to 15) and gives up on a busy phone when the decoder
-     * is late: then SCAI's own decoder reads the frame. For a format that this one does not know, Android is asked again a little later.
+     * A frame of a video that Android keeps no picture of, for example one in SCAI's private library. Android's reader has none when the
+     * phone has no decoder for the video (H.265 with ten bits on some phones), and gives up on a busy phone when the decoder is late:
+     * then SCAI's own decoder reads the frame. For a format that this one does not know, Android is asked again a little later.
      */
     private suspend fun videoFrame(uri: Uri, name: String, px: Int): Bitmap? {
         for (wait in FRAME_WAITS) {

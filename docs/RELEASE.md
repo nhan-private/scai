@@ -27,6 +27,8 @@ every launch. So a version is released only after these steps, in this order:
      itself (0.7.2);
    * save a framed video in both ways, *Straight* and *Smaller*, **on Android 10 and 11 too**, and once with SCAI in the background on
      Android 15 or newer (0.8.0);
+   * open the library with a video of every kind in the table of `docs/VIDEO_FRAMES.md` and look at each small picture. The emulated
+     phones have no decoder for H.265 with 10 bits, so its tile shows whether SCAI's own decoder steps in (0.8.0);
    * run the conditions listed in `docs/design/TEST_REPORT.md`, section 3.
 4. Look through the finished file for classes that Android 10 does not have:
    `python3 tools/release/newer-classes.py <apk> <mapping.txt>`. Each place it names must lie behind a check of the Android version. R8 can

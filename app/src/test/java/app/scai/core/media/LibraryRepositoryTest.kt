@@ -173,7 +173,7 @@ class LibraryRepositoryTest {
         for (b in listOf(repo.thumbnail(m), repo.poster(m), repo.thumbnail(m.uri.buildUpon().fragment("again").build(), MediaKind.VIDEO))) { val off = MovieCheck.difference(should, b!!); println("${b.width} × ${b.height}: $off"); assertTrue("$off", off < 8) }
     }
 
-    /** Seen in emulators with Android 13, 14 and 15: their reader refuses ten bits (what an FX30 records in HEVC), and the tile stayed without a picture. */
+    /** Seen in emulators: they have no decoder for H.265 with ten bits, which an FX30 records, and the tile stayed without a picture. */
     @GraphicsMode(GraphicsMode.Mode.NATIVE)
     @Test fun aVideoThatAndroidsReaderRefusesHasItsPictureAllTheSame() = runBlocking {
         assumeTrue("no libraries for this computer", HostVideo.ready)
