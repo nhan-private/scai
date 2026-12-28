@@ -5,7 +5,7 @@ import { readFileSync, writeFileSync, existsSync, mkdirSync } from 'fs'
 import { dirname, join } from 'path'
 import { fileURLToPath } from 'url'
 import { GLYPHS } from './glyphs.mjs'
-import { COLORS, TONES, GLASS, PICTURE, SHAPE, RADII, MOTION, TYPE, css, argb } from './tokens.mjs'
+import { COLORS, TONES, GLASS, PICTURE, LENS, SHAPE, RADII, MOTION, TYPE, css, argb } from './tokens.mjs'
 
 const here = dirname(fileURLToPath(import.meta.url)), root = join(here, '..', '..'), app = join(root, 'app/src/main/java/app/scai/ui')
 const pascal = (n) => n.split('-').map((w) => w[0].toUpperCase() + w.slice(1)).join('')
@@ -50,6 +50,10 @@ ${Object.entries(SHAPE).map(([n, v]) => `    const val ${n} = ${f(v)}`).join('\n
 
     // density of the dark glass over a picture
 ${Object.entries(PICTURE).map(([n, v]) => `    const val over${pascal(n)} = ${f(v)}`).join('\n')}
+
+    // the chosen part of a segmented control in the dark appearance, top and bottom
+    const val lensTop = ${f(LENS[0])}
+    const val lensLow = ${f(LENS[1])}
 
     // corner radii (dp)
 ${Object.entries(RADII).map(([n, v]) => `    const val radius${pascal(n)} = ${v}`).join('\n')}

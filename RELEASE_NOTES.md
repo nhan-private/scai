@@ -42,6 +42,8 @@ behind bars and panels through as far as letters on them stay readable.
 **Fixed.**
 * A screen reader read every dialog as one large button called “Close”. Now it reads the lines one by one.
 * Rows that scroll sideways could be shown empty (seen in tests with the row of exposure modes in Capture).
+* The names of chosen settings and segments were pale blue on bright glass, down to 3 : 1 in the dark appearance. They are now at least 4.5 : 1, like
+  all other text, measured on every page.
 * On low screens held sideways the full-screen button and the mode button lay over each other, and a note under the info bar or large text pressed
   the row of tools flat. Buttons now keep their size and the graphs get smaller instead.
 * A preset used in the first moment after connecting could find the camera's settings missing.

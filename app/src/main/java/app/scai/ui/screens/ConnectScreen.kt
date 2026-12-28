@@ -150,7 +150,7 @@ private fun LinkCard(vm: AppViewModel, link: LinkState, modifier: Modifier, onFi
     val caps by vm.caps.collectAsState()
     val disconnect = { scope.launch { vm.graph.connection.disconnect() }; Unit }
     when (link) {
-        LinkState.Idle -> HeroCard({ StatusPill(t("No camera connected"), ScaiColors.TextTertiary) }, t("Connect your Sony,"), t("see the live picture."),
+        LinkState.Idle -> HeroCard({ StatusPill(t("No camera connected"), ScaiColors.TextSecondary) }, t("Connect your Sony,"), t("see the live picture."),
             t("A USB-C cable is the most reliable way to control the camera and save original files. No cable? Use Wi-Fi."), modifier) {
             GlassButton(if (searching) t("Searching…") else t("Find camera"), onFind, Modifier.fillMaxWidth(), Glyph.Search, ButtonKind.Primary, enabled = !searching)
             GlassButton(t("How to set up the camera"), onGuide, Modifier.fillMaxWidth(), Glyph.Book, ButtonKind.Plain)

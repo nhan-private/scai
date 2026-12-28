@@ -304,7 +304,7 @@ fun HoldButton(label: String, contentDescription: String, onDown: () -> Unit, on
             }
             .then(if (!enabled) Modifier else Modifier.pointerInput(Unit) { detectTapGestures(onPress = { try { hold(true); tryAwaitRelease() } finally { hold(false) } }) }),
         contentAlignment = Alignment.Center,
-    ) { Text(label, style = ScaiType.headline, color = if (held) p.accent else p.ink) }
+    ) { Text(label, style = ScaiType.headline, color = if (held) p.accentLit else p.ink) }
 }
 
 /** The position of a row that can be pushed sideways, for the choices in it; see [keptInView]. */
@@ -329,7 +329,7 @@ internal fun Modifier.keptInView(chosen: Boolean): Modifier {
 fun GlassChip(text: String, selected: Boolean, onClick: () -> Unit, modifier: Modifier = Modifier, icon: Glyph? = null, enabled: Boolean = true) {
     val src = remember { MutableInteractionSource() }
     val tap = haptic()
-    val ink by animateColorAsState(if (selected) ScaiColors.Accent else ScaiColors.TextPrimary, Motion.fade(), label = "chip")
+    val ink by animateColorAsState(if (selected) LocalScaiPalette.current.accentLit else ScaiColors.TextPrimary, Motion.fade(), label = "chip")
     Row(
         modifier.keptInView(selected).touchFeedback(src, .95f).graphicsLayer { alpha = if (enabled) 1f else DISABLED }
             .well(Tokens.radiusPill.dp, on = selected).clip(Pill)
@@ -349,7 +349,7 @@ fun GlassSegmented(options: List<String>, selected: Int, onSelect: (Int) -> Unit
     val p = LocalScaiPalette.current
     val x by animateFloatAsState(selected.toFloat(), Motion.lens(), label = "segment")
     var width by remember { mutableIntStateOf(0) }
-    val lens = remember(p) { SurfaceLook.lens(p) }
+    val lens = remember(p) { SurfaceLook.chosen(p) }
     val tap = haptic()
     Box(modifier.fillMaxWidth().height(46.dp).well(Tokens.radiusPill.dp).padding(4.dp).onSizeChanged { width = it.width }) {
         if (width > 0 && options.isNotEmpty()) Box(
@@ -359,7 +359,7 @@ fun GlassSegmented(options: List<String>, selected: Int, onSelect: (Int) -> Unit
         val fitted = sharedTextSize(options, ScaiType.headline.copy(fontSize = 14.sp), with(LocalDensity.current) { (width / options.size.coerceAtLeast(1)).toDp() } - 14.dp)
         Row(Modifier.fillMaxSize()) {
             options.forEachIndexed { i, label ->
-                val ink by animateColorAsState(if (i == selected) p.accent else p.ink2, Motion.fade(), label = "segmentText")
+                val ink by animateColorAsState(if (i == selected) p.accentLit else p.ink2, Motion.fade(), label = "segmentText")
                 Box(
                     Modifier.weight(1f).fillMaxSize().clip(Pill).selectable(i == selected, role = Role.Tab) { if (i != selected) { tap(); onSelect(i) } }.padding(horizontal = 4.dp),
                     contentAlignment = Alignment.Center,

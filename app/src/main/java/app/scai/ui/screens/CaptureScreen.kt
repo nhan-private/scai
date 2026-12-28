@@ -226,7 +226,7 @@ private fun CaptureCard(vm: AppViewModel, video: Boolean, setVideo: (Boolean) ->
     LaunchedEffect(rolls) { if (rolls != null && !rec.recording) setVideo(rolls) }
 
     GlassCard(padding = PaddingValues(16.dp), gap = 14.dp) {
-        if (dial != null) ModeStrip(dial, modePending, vm::chooseMode, vm::chooseMode, Modifier.align(Alignment.CenterHorizontally))
+        if (dial != null) ModeStrip(dial, modePending, vm::chooseMode, vm::chooseMode, Modifier.align(Alignment.CenterHorizontally), onPicture = false)
         else GlassSegmented(listOf(t("Photo"), t("Video")), if (video) 1 else 0, { setVideo(it == 1) }, Modifier.widthIn(max = 250.dp).align(Alignment.CenterHorizontally))
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             val last = items.firstOrNull { it.state == TransferState.SAVED }

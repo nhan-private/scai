@@ -187,7 +187,7 @@ private fun StripCell(c: PhotoControl, value: String, order: Int, busy: Boolean,
         horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(1.dp, Alignment.CenterVertically),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(3.dp)) {
-            Text(t(stripLabel(c.setting)), style = ScaiType.label, fontSize = 10.5.sp, lineHeight = 13.sp, color = if (selected) p.accent else p.ink2, maxLines = 1)
+            Text(t(stripLabel(c.setting)), style = ScaiType.label, fontSize = 10.5.sp, lineHeight = 13.sp, color = if (selected) p.accentLit else p.ink2, maxLines = 1)
             if (c.availability == Availability.READ_ONLY) ScaiIcon(Glyph.Lock, null, Modifier.size(10.dp), tint = p.ink3)
             if (busy) Spinner(size = 9.dp)
         }

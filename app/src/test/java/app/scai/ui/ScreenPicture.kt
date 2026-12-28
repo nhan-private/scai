@@ -21,7 +21,9 @@ import java.util.concurrent.TimeUnit
  * below it when that window is itself a dialog, like the editor of the frames.
  */
 internal object ScreenPicture {
-    fun save(path: String) {
+    fun save(path: String) { File(path).apply { parentFile!!.mkdirs() }.outputStream().use { take().compress(Bitmap.CompressFormat.PNG, 100, it) } }
+
+    fun take(): Bitmap {
         val views = WindowInspector.getGlobalWindowViews().filter { it.width > 0 && it.height > 0 && it.isShown }
         val whole = Bitmap.createBitmap(views.maxOf { it.width }, views.maxOf { it.height }, Bitmap.Config.ARGB_8888); val c = Canvas(whole); val at = IntArray(2)
         for (v in views) {
@@ -29,7 +31,7 @@ internal object ScreenPicture {
             if (p != null && p.flags and WindowManager.LayoutParams.FLAG_DIM_BEHIND != 0) c.drawColor(Color.argb((p.dimAmount * 255).toInt(), 0, 0, 0))
             v.getLocationOnScreen(at); c.drawBitmap(copy(v), at[0].toFloat(), at[1].toFloat(), Paint())
         }
-        File(path).apply { parentFile!!.mkdirs() }.outputStream().use { whole.compress(Bitmap.CompressFormat.PNG, 100, it) }
+        return whole
     }
 
     private fun copy(v: View): Bitmap {

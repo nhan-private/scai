@@ -173,9 +173,11 @@ class SurfaceLook(val fill: List<Color>, val edge: Color, val light: Color, val 
         fun primary(p: ScaiPalette) = SurfaceLook(listOf(p.accentHi, p.accentLo), Color.White.copy(alpha = .05f), Color.White.copy(alpha = .38f), SoftShadow(12.dp, 24.dp, (-10).dp, Color(0x990062E6)))
         val danger = SurfaceLook(listOf(Color(0xFFE5342A), Color(0xFFB3261E)), Color.White.copy(alpha = .05f), Color.White.copy(alpha = .35f), SoftShadow(12.dp, 24.dp, (-10).dp, Color(0x80B3261E)))
         fun soft(p: ScaiPalette) = SurfaceLook(listOf(p.fillStrong, p.fillStrong), outline(p), topLight(p))
-        /** The selected part of a segmented control or the tab bar. */
+        /** The chosen tab. */
         fun lens(p: ScaiPalette) = if (p.dark) SurfaceLook(listOf(Color.White.copy(alpha = .25f), Color.White.copy(alpha = .125f)), Color.White.copy(alpha = .06f), Color.White.copy(alpha = .17f), SoftShadow(5.dp, 13.dp, (-5).dp, p.shade))
         else SurfaceLook(listOf(p.solid, p.solid), Color.White, Color.White, SoftShadow(5.dp, 13.dp, (-5).dp, p.shade))
+        /** The chosen part of a segmented control: quieter, because it lies on a card and its letters must stand out. */
+        fun chosen(p: ScaiPalette) = if (!p.dark) lens(p) else SurfaceLook(listOf(Color.White.copy(alpha = Tokens.lensTop), Color.White.copy(alpha = Tokens.lensLow)), Color.White.copy(alpha = .06f), Color.White.copy(alpha = .17f), SoftShadow(5.dp, 13.dp, (-5).dp, p.shade))
         val island = SurfaceLook(listOf(Color(0xFF0B0D14), Color(0xFF0B0D14)), Color.White.copy(alpha = .10f), Color.White.copy(alpha = .06f), SoftShadow(18.dp, 40.dp, (-14).dp, Color.Black.copy(alpha = .75f)))
 
         internal fun outline(p: ScaiPalette) = Color.White.copy(alpha = if (p.dark) .10f else .90f)

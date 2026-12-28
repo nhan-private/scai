@@ -32,6 +32,8 @@ written natively in Jetpack Compose from the same source files.
 - **Live view stays black** in both appearances: a bright surround changes how exposure and colour are judged.
 - **Colour means something.** Blue: camera and selection. Teal: wireless. Green: saved or in order. Orange:
   library and warnings. Red: recording and errors. Violet: appearance and LUT. Neutral: tools that are off.
+- **What is chosen** has its own blue for letters (`accentLit`): deeper in the light appearance, almost white in the dark one, because it
+  stands on lit glass or on a blue ground, not on the page.
 
 ## Material
 
@@ -80,7 +82,8 @@ letters stay readable: at every step and over white, black, grey and strong colo
 
 - Text contrast at least 4.5 : 1 on every surface in both appearances, and on the glass over a picture even if the
   picture is pure white; symbols of the round buttons there at least 3 : 1 (`node tools/design/contrast.mjs --strict`,
-  measured in the drawn app by `OnPictureTest`).
+  measured in the drawn app by `OnPictureTest`, and line by line on every page by `TextContrastTest`). What cannot be
+  used at the moment is dimmed on purpose and says so to a screen reader.
 - Every icon button has a spoken name; tabs, switches and segments report their state.
 - Every control can be touched on an area of at least 44 × 44 dp, also where it is drawn smaller
   (`AccessibilityUiTest`, all tabs and the tools panel with a camera attached).

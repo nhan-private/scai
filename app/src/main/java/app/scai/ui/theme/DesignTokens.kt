@@ -18,6 +18,7 @@ internal val DarkPalette = ScaiPalette(
     accentHi = Color(0xFF1F7DF6),
     accentLo = Color(0xFF0056DA),
     onAccent = Color(0xFFFFFFFF),
+    accentLit = Color(0xFFE8F3FF),
     accentSoft = Color(0x383D9BFF),
     headA = Color(0xFF5AB0FF),
     headB = Color(0xFF5FE0E8),
@@ -81,6 +82,7 @@ internal val LightPalette = ScaiPalette(
     accentHi = Color(0xFF1F7DF6),
     accentLo = Color(0xFF0056DA),
     onAccent = Color(0xFFFFFFFF),
+    accentLit = Color(0xFF004DB8),
     accentSoft = Color(0x210A7BFF),
     headA = Color(0xFF0A6CFF),
     headB = Color(0xFF14A9D6),
@@ -142,6 +144,10 @@ internal object Tokens {
     const val overPlain = 0.84f
     const val overPanel = 0.82f
     const val overPanelPlain = 0.93f
+
+    // the chosen part of a segmented control in the dark appearance, top and bottom
+    const val lensTop = 0.17f
+    const val lensLow = 0.09f
 
     // corner radii (dp)
     const val radiusTile = 12

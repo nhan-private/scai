@@ -9,6 +9,8 @@ export const COLORS = {
   ink: ['#0B1220', '#F2F5FF'], ink2: ['#0B1220/.70', '#F2F5FF/.78'], ink3: ['#0B1220/.63', '#F2F5FF/.70'],
   // accents
   accent: ['#0057CE', '#8CC8FF'], accentHi: ['#1F7DF6', '#1F7DF6'], accentLo: ['#0056DA', '#0056DA'], onAccent: ['#FFFFFF', '#FFFFFF'],
+  // letters of what is chosen: they lie on the bright lens or on the blue tint
+  accentLit: ['#004DB8', '#E8F3FF'],
   accentSoft: ['#0A7BFF/.13', '#3D9BFF/.22'], headA: ['#0A6CFF', '#5AB0FF'], headB: ['#14A9D6', '#5FE0E8'],
   // states
   good: ['#0A6B33', '#45DE78'], warn: ['#8E4700', '#FFB84D'], bad: ['#B81F17', '#FFADA7'], info: ['#04667A', '#62D6E8'],
@@ -47,6 +49,9 @@ export const GLASS = {
  * labels, panel and panelPlain: panels with controls. Low enough to see the picture, high enough to read over a white sky (contrast.mjs).
  */
 export const PICTURE = { strip: .74, plain: .84, panel: .82, panelPlain: .93 }
+
+/** The chosen part of a segmented control in the dark appearance: white glass, from top to bottom. It lies on a card and carries letters. */
+export const LENS = [.17, .09]
 
 /** Numbers shared by the Kotlin and Framer drawings (fractions of the tile size unless noted). */
 export const SHAPE = { corner: .3, symbol: .56, logo: .74, stroke: 1.75, plainBelow: 34 }

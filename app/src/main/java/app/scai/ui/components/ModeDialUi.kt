@@ -5,6 +5,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
@@ -77,9 +78,10 @@ fun modeText(d: ModeDial): String {
 /**
  * The mode dial of a camera without one: all its shooting modes side by side, the one it is in marked and in the middle. Below it
  * the ways to expose in this mode, or its scenes. A mode the camera only offers on its own controls is dimmed and says why.
+ * Over the live picture it lies on dark glass; on a page ([onPicture] false) it is sunk into its card, in the page's own colours.
  */
 @Composable
-fun ModeStrip(dial: ModeDial, pending: ModeChoice?, onPosition: (ModePosition) -> Unit, onChoice: (ModeChoice) -> Unit, modifier: Modifier = Modifier) =
+fun ModeStrip(dial: ModeDial, pending: ModeChoice?, onPosition: (ModePosition) -> Unit, onChoice: (ModeChoice) -> Unit, modifier: Modifier = Modifier, onPicture: Boolean = true) =
     Column(modifier, horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(7.dp)) {
         val scroll = rememberScrollState()
         val middles = remember { mutableStateMapOf<Int, Int>() }
@@ -89,22 +91,27 @@ fun ModeStrip(dial: ModeDial, pending: ModeChoice?, onPosition: (ModePosition) -
         // The strip rests with the mode of now in its middle, as a dial does.
         LaunchedEffect(middle, scroll.viewportSize) { middle?.let { val x = it - scroll.viewportSize / 2; if (still) scroll.scrollTo(x) else scroll.animateScrollTo(x, Motion.plain()) } }
         val target = pending?.let { ModeKind.of(it.tag) }
-        GlassSurface(radius = Tokens.radiusPill.dp, kind = GlassKind.Overlay) {
+        Track(onPicture) {
             Row(Modifier.fadeEnds(scroll).horizontalScroll(scroll).padding(4.dp), verticalAlignment = Alignment.CenterVertically) {
                 dial.positions.forEachIndexed { i, p ->
                     Position(p, dial, pending != null && p.kind == target, Modifier.onPlaced { c -> middles[i] = c.boundsInParent().let { ((it.left + it.right) / 2).toInt() } }) { onPosition(p) }
                 }
             }
         }
-        dial.current?.takeIf { it.choices.size > 1 }?.let { p -> Variants(p, pending, onChoice) }
+        dial.current?.takeIf { it.choices.size > 1 }?.let { p -> if (onPicture) Track(true) { Variants(p, pending, onChoice) } else Variants(p, pending, onChoice) }
     }
+
+/** What the modes lie on. */
+@Composable
+private fun Track(onPicture: Boolean, content: @Composable () -> Unit) =
+    if (onPicture) GlassSurface(radius = Tokens.radiusPill.dp, kind = GlassKind.Overlay) { content() } else Box(Modifier.well(Tokens.radiusPill.dp)) { content() }
 
 @Composable
 private fun Position(p: ModePosition, dial: ModeDial, busy: Boolean, modifier: Modifier, onClick: () -> Unit) {
     val palette = LocalScaiPalette.current
     val src = remember { MutableInteractionSource() }
     val tap = haptic()
-    val ink by animateColorAsState(if (p.selected) palette.accent else palette.ink, Motion.fade(), label = "mode")
+    val ink by animateColorAsState(if (p.selected) palette.accentLit else palette.ink, Motion.fade(), label = "mode")
     val title = t(p.kind?.title ?: "Other modes on this camera")
     val open = p.choices.isNotEmpty() || p.selected
     val why = if (open) null else t(ShootingModeController.whyNot(dial, p))
@@ -125,10 +132,8 @@ private fun Position(p: ModePosition, dial: ModeDial, busy: Boolean, modifier: M
 @Composable
 private fun Variants(p: ModePosition, pending: ModeChoice?, onChoice: (ModeChoice) -> Unit) {
     val scroll = rememberScrollState()
-    GlassSurface(radius = Tokens.radiusPill.dp, kind = GlassKind.Overlay) {
-        Row(Modifier.fadeEnds(scroll).horizontalScroll(scroll).padding(4.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-            p.choices.forEach { c -> Choice(c, p, pending, onChoice) }
-        }
+    Row(Modifier.fadeEnds(scroll).horizontalScroll(scroll).padding(4.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+        p.choices.forEach { c -> Choice(c, p, pending, onChoice) }
     }
 }
 

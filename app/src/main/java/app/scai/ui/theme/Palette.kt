@@ -14,8 +14,8 @@ data class ScaiPalette(
     val glowBlue: Color, val glowCyan: Color, val glowWarm: Color,
     /** Text: main, secondary and hint. All three reach 4.5:1 on every surface. */
     val ink: Color, val ink2: Color, val ink3: Color,
-    /** Accent for text and icons; [accentHi] → [accentLo] is the gradient of filled buttons. */
-    val accent: Color, val accentHi: Color, val accentLo: Color, val onAccent: Color, val accentSoft: Color,
+    /** Accent for text and icons; [accentHi] → [accentLo] is the gradient of filled buttons; [accentLit] is for the letters of what is chosen, on the lens or on [accentSoft]. */
+    val accent: Color, val accentHi: Color, val accentLo: Color, val onAccent: Color, val accentLit: Color, val accentSoft: Color,
     val headA: Color, val headB: Color,
     val good: Color, val warn: Color, val bad: Color, val info: Color,
     val rec: Color, val recDeep: Color, val tally: Color,
