@@ -21,6 +21,7 @@ import app.scai.MainActivity
 import app.scai.RealImageDecoder
 import app.scai.RealRegionDecoder
 import app.scai.ScaiApplication
+import app.scai.core.frames.Fit
 import app.scai.core.frames.MovieExporter
 import app.scai.core.frames.GearDatabase
 import app.scai.core.frames.MoviePlan
@@ -28,6 +29,7 @@ import app.scai.core.frames.PhotoInfo
 import app.scai.core.frames.Letters
 import app.scai.core.frames.Spot
 import app.scai.core.transfer.MediaWriter
+import app.scai.core.video.Encoder
 import app.scai.core.video.MovieSettings
 import app.scai.core.video.PhoneEncoders
 import app.scai.domain.FrameSaving
@@ -179,6 +181,13 @@ class MovieFramesUiTest {
         saving(FrameSaving.Working(1, 3, .1f, 300)); assertTrue(shown("Đang lưu tệp 2/3")); assertTrue(shown("còn khoảng 5 phút")); shot("saving_many_vi")
         val uri = Uri.parse("content://media/1"); val one = MovieExporter.Saved(uri, "C0001_SCAI.mp4", "Movies/SCAI", 3840, 2560, 612_000_000, 98_400_000, 59.94, "video/hevc", false, true, setOf(MoviePlan.Note.CHROMA))
         saving(FrameSaving.Done(listOf(uri), "Movies/SCAI", false, emptyList(), 1, one)); assertTrue(shown("Đã lưu video")); assertTrue(shown("3840 × 2560")); assertTrue(shown("98 Mbps")); assertTrue(shown("Dữ liệu của máy ảnh")); shot("saved_vi")
+        // The phone refused what had been announced: 10 bits of H.265, all intra, 98 Mbps.
+        val plan = MoviePlan(Encoder("chip", "video/hevc", true, 200_000_000, 2, 2, false, false, true) { _, _ -> true }, Fit(1f, 3840, 2560, 0f, 0f, 0f), 1f, 98_000_000, 59.94, true, MoviePlan.Sound.SAME, false, true, 700_000_000, setOf(MoviePlan.Note.CHROMA), true)
+        fun other(mime: String, mbps: Long) = MovieExporter.Saved(uri, "C0001_SCAI.mp4", "Movies/SCAI", 3840, 2560, 400_000_000, mbps * 1_000_000, 59.94, mime, false, false, setOf(MoviePlan.Note.CHROMA, MoviePlan.Note.BITS, MoviePlan.Note.INTRA), planned = plan)
+        val codec = "không mã hóa được video bằng H.265 nên SCAI đã lưu bằng H.264"; val bits = "không lưu được màu 10-bit"; val intra = "Không phải All-Intra"; val rate = "chỉ dùng 60 trong 98 Mbps"
+        assertFalse(listOf(codec, bits, intra, rate).any { shown(it) })
+        saving(FrameSaving.Done(listOf(uri), "Movies/SCAI", false, emptyList(), 1, other("video/avc", 60))); listOf(codec, bits, intra, rate).forEach { assertTrue(it, shown(it)) }; assertFalse("known before", shown("4:2:2")); shot("saved_less_vi")
+        saving(FrameSaving.Done(listOf(uri, uri), "Movies/SCAI", false, emptyList(), 2, films = listOf(other("video/hevc", 60), other("video/hevc", 97)))); assertTrue(shown(bits)); assertTrue(shown(intra)); assertFalse(shown(codec)); assertFalse(shown("Mbps")); shot("saved_many_less_vi")
         saving(FrameSaving.Done(emptyList(), "", false, listOf("C0001.MP4: " + MovieExporter.NO_ENCODER))); assertTrue(shown("Chưa lưu được tệp nào")); assertTrue(shown("C0001.MP4: Điện thoại này không mã hóa được video.")); shot("failed_vi")
     }
 }

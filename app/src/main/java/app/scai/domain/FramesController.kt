@@ -109,6 +109,8 @@ sealed interface FrameSaving {
         val saved: List<Uri>, val place: String, val smaller: Boolean, val failed: List<String>, /** How many of the files are videos. */ val movies: Int = 0,
         /** What was really written, when it was one video. */
         val movie: MovieExporter.Saved? = null,
+        /** The same for every video. */
+        val films: List<MovieExporter.Saved> = listOfNotNull(movie),
     ) : FrameSaving
 }
 
@@ -268,7 +270,7 @@ class FramesController(private val context: Context, private val settings: Setti
                         ScaiLog.e("Frames", "Saving ${p.name} failed", e); failed += "${p.name}: ${ErrorMapper.map(e, fallback = ErrorMapper.FILE).message}"
                     }
                 }
-            } finally { _saving.value = if (saved.isEmpty() && failed.isEmpty()) FrameSaving.Idle else FrameSaving.Done(saved, place, smaller, failed, films.size, films.singleOrNull()?.takeIf { saved.size == 1 }) }
+            } finally { _saving.value = if (saved.isEmpty() && failed.isEmpty()) FrameSaving.Idle else FrameSaving.Done(saved, place, smaller, failed, films.size, films.singleOrNull()?.takeIf { saved.size == 1 }, films) }
             remember { it.copy(last = d.style) }
         }
     }

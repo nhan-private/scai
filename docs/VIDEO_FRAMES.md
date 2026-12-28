@@ -19,11 +19,12 @@ encoding works only while nothing in the picture changes (Adobe on
 - the sound is copied bit by bit where possible;
 - colours are carried with 10 bits where the phone can (see [below](#ten-bits-for-s-log3)).
 
-What could not be kept is written into the dialog before saving, and again below the finished file.
+What cannot be kept is written into the dialog before saving. If the phone then refuses something on the way (another format, 8 bits instead of 10,
+SDR instead of HDR, not All-Intra, clearly less bitrate than allowed), the dialog of the finished file says so. Everything it shows is read from that file.
 
 ## Two ways of saving
 
-| | Straight (Xuất thẳng) | Smaller (Nén) |
+| | Straight (Xuất thẳng) | Compress (Nén) |
 |---|---|---|
 | Size | as recorded plus the border | as recorded, 4K, 1440p, 1080p or 720p; never enlarged |
 | Format | as recorded; H.265 instead of H.264 when that keeps more (size, bitrate or 10 bits) | H.265 or H.264, chosen; H.264 all the same when the phone writes H.265 only in a much smaller size |
@@ -120,7 +121,7 @@ the same, only unseen.
   - The same is true for its code for ARM processors, 64 and 32 bits, which phones have. It ran in an emulated processor (qemu 8.2.2).
   - Whole exports ran in Android 15 in an emulator: both ways of saving, H.264 and H.265, All-Intra, HLG, ProRes, upright videos, 12 and
     24 pictures per second, sound copied and encoded. The encoders there are software and reach only small sizes.
-  - The release file of SCAI itself, used by its own buttons, saves both ways on Android 10 and 15: an H.264 video as "Smaller", and an H.264
+  - The release file of SCAI itself, used by its own buttons, saves both ways on Android 10 and 15: an H.264 video as *Compress*, and an H.264
     4:2:2 10-bit All-Intra video with uncompressed sound as "Straight" while another app is in front. The background service ran until the file
     was complete, its notification then said so, and the original video stayed as it was. This check found two faults that the tests on the
     computer cannot see; both are corrected: on Android 10 and 11 nothing could be saved, and from Android 15 the background service was refused.

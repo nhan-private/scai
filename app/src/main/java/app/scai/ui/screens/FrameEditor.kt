@@ -527,7 +527,7 @@ private fun SavingDialog(vm: AppViewModel) {
             val good = s.saved.isNotEmpty()
             GlassIcon(if (good) Glyph.Check else Glyph.Alert, tone = if (good) Tone.Green else Tone.Orange, size = 52.dp)
             DialogTitle(when { !good -> t("Nothing was saved"); s.movies == 0 -> if (s.saved.size == 1) t("Photo saved") else t("%d photos saved", s.saved.size); s.movies < s.saved.size -> t("%d files saved", s.saved.size); s.movies == 1 -> t("Video saved"); else -> t("%d videos saved", s.movies) })
-            s.movie?.let { MovieFacts(it) }
+            s.movie?.let { MovieFacts(it) }; MovieLess(s.films)
             if (good) Text(if (s.movies == 0) t("New files in %s. Your photos stay as they were.", t(s.place)) else t("New files in %s. The originals stay as they were.", t(s.place)), style = ScaiType.body, color = ScaiColors.TextSecondary)
             if (s.smaller) Text(t("This phone has too little memory for the full size, so the picture is a little smaller."), style = ScaiType.caption, color = ScaiColors.Warn)
             s.failed.take(4).forEach { Text(it.substringBefore(": ") + ": " + t(it.substringAfter(": ")), style = ScaiType.caption, color = ScaiColors.Warn) }

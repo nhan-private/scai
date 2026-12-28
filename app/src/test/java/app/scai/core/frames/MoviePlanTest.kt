@@ -2,6 +2,7 @@ package app.scai.core.frames
 
 import android.app.Application
 import android.graphics.RectF
+import android.net.Uri
 import app.scai.core.frames.MoviePlan.Note
 import app.scai.core.frames.MoviePlan.Sound
 import app.scai.core.video.Encoder
@@ -118,6 +119,22 @@ class MoviePlanTest {
         val s = plan(log, 3840, 2160, over(3840, 2160), small(codec = Codec.AVC), new); assertFalse(s.deep); assertTrue(Note.BITS in s.notes); assertTrue(plan(log, 3840, 2160, over(3840, 2160), small(), new).deep)
         assertFalse("HDR has a way of its own", plan(log.copy(hdr = true), 3840, 2160, over(3840, 2160), e = new).deep); assertFalse(plan(long, 3840, 2160, over(3840, 2160), e = new).deep)
         assertTrue(p.with(encoder(hevc, 160_000_000, 8192, 4352)).let { !it.deep && Note.BITS in it.notes })
+    }
+
+    @Test fun `only what comes out as less than announced is told afterwards`() {
+        val new = Encoders { if (it == hevc) listOf(encoder(hevc, 160_000_000, 8192, 4352, hdr = true, deep = true)) else phone.of(it) }
+        fun less(p: MoviePlan, mime: String = p.encoder.mime, intra: Boolean = p.intra, mbps: Int = p.bitrate, vararg more: Note) =
+            MovieExporter.Saved(Uri.EMPTY, "C0001_SCAI.mp4", "", p.fit.w, p.fit.h, p.bytes, mbps.toLong(), p.fps, mime, intra, false, p.notes + more, planned = p).less
+        val log = plan(long.copy(mime = hevc, tenBit = true), 3840, 2160, over(3840, 2160), e = new); assertTrue(log.deep)
+        assertEquals(emptySet<Note>(), less(log)); assertEquals(setOf(Note.BITS), less(log, more = arrayOf(Note.BITS)))
+        assertEquals(setOf(Note.CODEC, Note.BITS), less(log, avc, more = arrayOf(Note.BITS, Note.CODEC)))
+        assertEquals("a phone's encoder is never exact", emptySet<Note>(), less(log, mbps = 93_000_000)); assertEquals(setOf(Note.BITRATE), less(log, mbps = 60_000_000))
+        val hdr = plan(long.copy(mime = hevc, hdr = true, tenBit = true), 3840, 2160, over(3840, 2160), e = new); assertTrue(hdr.hdr); assertEquals(setOf(Note.HDR), less(hdr, more = arrayOf(Note.HDR)))
+        val all = plan(intra.copy(bitrate = 150_000_000), 1920, 1080, over(1920, 1080), e = new); assertTrue(all.intra); assertEquals(setOf(Note.INTRA), less(all, intra = false, more = arrayOf(Note.INTRA)))
+        // The dialog before saving has told this already.
+        val old = plan(long.copy(mime = hevc, tenBit = true), 3840, 2160, over(3840, 2160)); assertEquals(setOf(Note.BITS), old.notes); assertEquals(emptySet<Note>(), less(old))
+        // With a bitrate of one's own the encoder may stay below it.
+        assertEquals(emptySet<Note>(), less(plan(long, 3840, 2160, over(3840, 2160), small(mbps = 40.0)), mbps = 20_000_000))
     }
 
     @Test fun `no encoder at all, and the next one after a refusal`() {

@@ -26,7 +26,7 @@ Action Cam. Cameras with a dial do not get it. [Table](docs/SHOOTING_MODES.md).
 * Tab *Device*: another camera or lens than in the file, with its name, picture and values.
 * Group *Shot on*: the camera's name like the device watermark of DJI Mimo, in eleven styles; two follow DJI's own example pictures (logo and
   model in one line, on the picture or on a light bar below it). Nine places for a mark on the picture.
-* The same frames for videos. *Straight* keeps size, frame rate, bitrate, sound and camera data; *Smaller* lets one choose bitrate, resolution and
+* The same frames for videos. *Straight* keeps size, frame rate, bitrate, sound and camera data; *Compress* lets one choose bitrate, resolution and
   frame rate from 1 fps on. 4:2:2 10 bit, All-Intra and ProRes can be read too. [Formats and quality](docs/VIDEO_FRAMES.md).
   Saving goes on while another app is on the screen. A notification shows how far it is and when it is finished; Android 13 and later ask
   for it with the first camera or the first framed video.

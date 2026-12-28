@@ -201,12 +201,14 @@ private fun Outcome(photo: FramePhoto, m: Movie, p: MoviePlan) = Column(vertical
 /** What cannot stay as it was recorded, and why. */
 @Composable
 private fun Notes(photo: FramePhoto, m: Movie, p: MoviePlan, small: Boolean) = Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-    @Composable fun note(text: String) = Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        Box(Modifier.padding(top = 2.dp)) { ScaiIcon(Glyph.Info, null, Modifier.size(14.dp), tint = ScaiColors.TextTertiary) }; Text(text, style = ScaiType.caption, color = ScaiColors.TextSecondary, modifier = Modifier.weight(1f))
-    }
-    if (!small) note(t("The frame becomes part of the picture, so the video has to be encoded once more; no app can avoid that. At the bitrate of the original only little is lost."))
-    movieNotes(p.notes, m, p.bitrate.toLong(), p.encoder.mime, small).forEach { note(it) }
-    if (small && m.bitrate > 0 && p.bitrate > m.bitrate * 1.02) note(t("More than the %s Mbps of the original makes the file larger, not better.", words.mbps(m.bitrate)))
+    if (!small) Remark(t("The frame becomes part of the picture, so the video has to be encoded once more; no app can avoid that. At the bitrate of the original only little is lost."))
+    movieNotes(p.notes, m, p.bitrate.toLong(), p.encoder.mime, small).forEach { Remark(it) }
+    if (small && m.bitrate > 0 && p.bitrate > m.bitrate * 1.02) Remark(t("More than the %s Mbps of the original makes the file larger, not better.", words.mbps(m.bitrate)))
+}
+
+@Composable
+private fun Remark(text: String) = Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+    Box(Modifier.padding(top = 2.dp)) { ScaiIcon(Glyph.Info, null, Modifier.size(14.dp), tint = ScaiColors.TextTertiary) }; Text(text, style = ScaiType.caption, color = ScaiColors.TextSecondary, modifier = Modifier.weight(1f))
 }
 
 @Composable
@@ -262,4 +264,24 @@ internal fun MovieWorkingDialog(vm: AppViewModel, s: FrameSaving.Working) = Glas
 internal fun MovieFacts(m: MovieExporter.Saved) = Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
     Text(words.facts("${m.width} × ${m.height}", words.codec(m.mime, m.tenBit, m.intra), t("%s fps", words.fps(m.fps)), t("%s Mbps", words.mbps(m.bitrate)), words.size(m.bytes)), style = ScaiType.body, color = ScaiColors.TextPrimary)
     if (m.camera) Text(t("The camera data is in the new file too."), style = ScaiType.caption, color = ScaiColors.TextSecondary)
+}
+
+/** What was announced before saving and did not come out, with the reason. Nothing when everything did. */
+@Composable
+internal fun MovieLess(films: List<MovieExporter.Saved>) {
+    val all = films.flatMap { f ->
+        val p = f.planned; val less = f.less
+        if (p == null) emptyList() else MoviePlan.Note.entries.filter { it in less }.mapNotNull { n ->
+            when (n) {
+                MoviePlan.Note.CODEC -> t("This phone could not encode the video as %1\$s, so it was saved as %2\$s.", words.codec(p.encoder.mime), words.codec(f.mime))
+                MoviePlan.Note.HDR -> t("This phone could not save HDR, so the video has ordinary colours (SDR).")
+                MoviePlan.Note.BITS -> t("This phone could not save 10 bits, so the video has 8.")
+                MoviePlan.Note.INTRA -> t("Not All-Intra: this phone's encoder did not make every picture independent.")
+                // With several videos the numbers would not say which one they belong to.
+                MoviePlan.Note.BITRATE -> if (films.size > 1) null else t("This phone's encoder used %1\$s of the %2\$s Mbps it was given.", words.mbps(f.bitrate), words.mbps(p.bitrate.toLong()))
+                else -> null
+            }
+        }
+    }.distinct()
+    if (all.isNotEmpty()) Column(verticalArrangement = Arrangement.spacedBy(8.dp)) { all.forEach { Remark(it) } }
 }

@@ -56,7 +56,17 @@ import kotlin.math.max
 @OptIn(UnstableApi::class)
 class MovieExporter(private val context: Context, private val renderer: FrameRenderer, private val writer: MediaWriter, private val settings: () -> TransferSettings) {
     /** What was really written, read from the finished file. */
-    class Saved internal constructor(val uri: Uri, val name: String, val place: String, val width: Int, val height: Int, val bytes: Long, val bitrate: Long, val fps: Double, val mime: String, val intra: Boolean, /** The settings of the camera went along. */ val camera: Boolean, internal val notes: Set<MoviePlan.Note>, val tenBit: Boolean = false)
+    class Saved internal constructor(val uri: Uri, val name: String, val place: String, val width: Int, val height: Int, val bytes: Long, val bitrate: Long, val fps: Double, val mime: String, val intra: Boolean, /** The settings of the camera went along. */ val camera: Boolean, internal val notes: Set<MoviePlan.Note>, val tenBit: Boolean = false, /** What was announced before. */ internal val planned: MoviePlan? = null) {
+        /** Where the file is less than what was announced, because this phone refused something on the way. */
+        internal val less: Set<MoviePlan.Note> get() = planned?.let { p ->
+            buildSet {
+                if (mime != p.encoder.mime) add(MoviePlan.Note.CODEC)
+                for (n in listOf(MoviePlan.Note.HDR, MoviePlan.Note.BITS)) if (n in notes && n !in p.notes) add(n)
+                if (p.intra && !intra) add(MoviePlan.Note.INTRA)
+                if (p.exact && bitrate < p.bitrate * .9) add(MoviePlan.Note.BITRATE)
+            }
+        }.orEmpty()
+    }
 
     internal fun plan(photo: FramePhoto, style: FrameStyle, wishes: MovieSettings): MoviePlan? = MoviePlan.of(photo.movie!!, photo.width, photo.height, renderer.compose(photo, style), wishes, PhoneEncoders)
 
@@ -76,7 +86,7 @@ class MovieExporter(private val context: Context, private val renderer: FrameRen
             val made = fd.use { MovieSource.open(context, Uri.parse(photo.key), photo.name).use { source -> write(source, photo, m, style, first, wishes, WholeFile(it.fileDescriptor), progress) } }
             temp?.let { t -> target.output.use { o -> t.inputStream().use { it.copyTo(o, 1 shl 20) } } }
             val stored = target.storedSize(); if (stored >= 0 && stored != made.bytes) throw UserFacingException(TransferManager.NOT_WRITTEN)
-            return Saved(target.publish(), name, target.label, made.width, made.height, made.bytes, made.bitrate, made.fps, made.mime, made.intra, made.camera, made.notes, made.tenBit)
+            return Saved(target.publish(), name, target.label, made.width, made.height, made.bytes, made.bitrate, made.fps, made.mime, made.intra, made.camera, made.notes, made.tenBit, first)
         } catch (e: Throwable) { target.abort(); throw e } finally { temp?.delete() }
     }
 
