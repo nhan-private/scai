@@ -4,6 +4,8 @@ import android.media.MediaCodecInfo
 import android.media.MediaCodecInfo.CodecProfileLevel
 import android.media.MediaFormat
 import android.net.Uri
+import android.os.Handler
+import android.os.HandlerThread
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasSetTextAction
@@ -13,6 +15,7 @@ import androidx.compose.ui.test.onLast
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextReplacement
+import androidx.lifecycle.Lifecycle
 import app.scai.HostVideo
 import app.scai.MainActivity
 import app.scai.RealImageDecoder
@@ -45,7 +48,9 @@ import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 import org.robolectric.shadows.MediaCodecInfoBuilder
 import org.robolectric.shadows.ShadowMediaCodecList
+import org.robolectric.shadows.ShadowSystemClock
 import java.io.File
+import java.time.Duration
 
 /** Videos in the frames editor: what the pages show and what they promise. Writing itself needs a phone's own decoder and encoder and is tried on Android. */
 @RunWith(RobolectricTestRunner::class)
@@ -59,12 +64,15 @@ class MovieFramesUiTest {
 
     /** The encoders of an ordinary phone: H.264 and H.265 up to 4K at 60 pictures per second. */
     @Before fun phone() {
-        assumeTrue("no libraries for this computer", HostVideo.ready)
-        fun encoder(name: String, mime: String, profile: Int, level: Int) = MediaCodecInfoBuilder.newBuilder().setName(name).setIsEncoder(true).setIsHardwareAccelerated(true).setCapabilities(
-            MediaCodecInfoBuilder.CodecCapabilitiesBuilder.newBuilder().setIsEncoder(true).setMediaFormat(MediaFormat().apply { setString(MediaFormat.KEY_MIME, mime) })
+        assumeTrue("no libraries for this computer", HostVideo.ready); encoders(CodecProfileLevel.HEVCMainTierLevel52)
+    }
+    private fun encoders(hevc: Int, reader: Boolean = false) {
+        fun encoder(name: String, mime: String, profile: Int, level: Int, writes: Boolean = true) = MediaCodecInfoBuilder.newBuilder().setName(name).setIsEncoder(writes).setIsHardwareAccelerated(true).setCapabilities(
+            MediaCodecInfoBuilder.CodecCapabilitiesBuilder.newBuilder().setIsEncoder(writes).setMediaFormat(MediaFormat().apply { setString(MediaFormat.KEY_MIME, mime) })
                 .setProfileLevels(arrayOf(CodecProfileLevel().apply { this.profile = profile; this.level = level })).setColorFormats(intArrayOf(MediaCodecInfo.CodecCapabilities.COLOR_FormatSurface)).build()).build()
-        ShadowMediaCodecList.addCodec(encoder("c2.phone.hevc.encoder", "video/hevc", CodecProfileLevel.HEVCProfileMain, CodecProfileLevel.HEVCMainTierLevel52))
-        ShadowMediaCodecList.addCodec(encoder("c2.phone.avc.encoder", "video/avc", CodecProfileLevel.AVCProfileHigh, CodecProfileLevel.AVCLevel52)); forget()
+        ShadowMediaCodecList.reset(); ShadowMediaCodecList.addCodec(encoder("c2.phone.hevc.encoder", "video/hevc", CodecProfileLevel.HEVCProfileMain, hevc))
+        ShadowMediaCodecList.addCodec(encoder("c2.phone.avc.encoder", "video/avc", CodecProfileLevel.AVCProfileHigh, CodecProfileLevel.AVCLevel52))
+        if (reader) ShadowMediaCodecList.addCodec(encoder("c2.phone.avc.decoder", "video/avc", CodecProfileLevel.AVCProfileHigh, CodecProfileLevel.AVCLevel52, false)); forget()
     }
     @After fun away() { ShadowMediaCodecList.reset(); forget() }
     private fun forget() { (PhoneEncoders::class.java.getDeclaredField("known").apply { isAccessible = true }.get(PhoneEncoders) as MutableMap<*, *>).clear() }
@@ -95,6 +103,32 @@ class MovieFramesUiTest {
         tap("Lưu"); compose.waitUntil(40_000) { Thread.sleep(50); compose.waitForIdle(); shown("Tính cả khung") }; shot("straight_vi")
         assertTrue(shown("Xuất thẳng")); assertTrue(shown("320 × 180")); assertTrue("numbers as in Vietnamese", shown("29,97 fps")); assertTrue(shown("H.264")); assertTrue("the sound stays", shown("Giữ nguyên, không nén lại"))
         assertTrue("why it is encoded once more", shown("mã hóa lại một lần")); assertFalse("no camera data in this file", shown("Giữ dữ liệu của máy ảnh"))
+    }
+
+    /** Seen in emulators: H.265 only for tiny pictures. The video keeps its size then, in H.264, and the dialog says why. */
+    @Test fun compressedOnAPhoneThatHardlyWritesH265() {
+        encoders(CodecProfileLevel.HEVCMainTierLevel1); open("plain.mp4" to "C0001.MP4"); ready(); tap("Lưu"); tap("Nén"); compose.waitUntil(40_000) { Thread.sleep(50); compose.waitForIdle(); shown("Tính cả khung") }
+        assertTrue(shown("không ghi được H.265 ở độ phân giải này nên video được lưu bằng H.264")); assertTrue(shown("368 × 224")); assertFalse(shown("thu nhỏ"))
+    }
+
+    private fun press(description: String) { compose.onAllNodes(hasContentDescription(description)).onLast().performClick(); settle() }
+    private fun players() = Thread.getAllStackTraces().keys.filterIsInstance<HandlerThread>().filter { it.isAlive && it.name.startsWith("ExoPlayer:Playback") }
+    private fun playing(): HandlerThread {
+        val before = players(); press("Phát"); compose.waitUntil(20_000) { Thread.sleep(50); compose.waitForIdle(); (players() - before).isNotEmpty() }
+        assertTrue(has("Tạm dừng")); return (players() - before).single()
+    }
+
+    /** Seen on slow emulated phones: pausing said that the phone had no decoder for the video, only because the decoder needed more than half a second to stop. */
+    @Test fun aSlowDecoderIsNotAMissingOne() {
+        encoders(CodecProfileLevel.HEVCMainTierLevel52, reader = true); open("plain.mp4" to "C0001.MP4"); ready(); val busy = Handler(playing().looper)
+        busy.post { Thread.sleep(300); ShadowSystemClock.advanceBy(Duration.ofMillis(700)); Thread.sleep(900) }
+        press("Tạm dừng"); assertTrue(has("Phát")); assertFalse(shown("không phát được ở đây")); assertFalse(shown("bị dừng giữa chừng"))
+    }
+
+    @Test fun theSoundEndsWhenAnotherAppIsOpened() {
+        encoders(CodecProfileLevel.HEVCMainTierLevel52, reader = true); open("plain.mp4" to "C0001.MP4"); ready(); val player = playing()
+        compose.activityRule.scenario.moveToState(Lifecycle.State.CREATED); player.join(5000); assertFalse("the player goes on in the background", player.isAlive)
+        compose.activityRule.scenario.moveToState(Lifecycle.State.RESUMED); settle(); assertTrue("it can go on", has("Phát"))
     }
 
     @Test fun compressed() {

@@ -57,7 +57,11 @@ internal class MoviePlan(
                 // Every pixel of the recording first, then its light and all of its bits, then its format and its bitrate. HEVC needs a third less for the same look.
                 val same = largest(ways).let { w -> w.filter { hdr(it.first) }.ifEmpty { w.filter { deep(it.first) } }.ifEmpty { w } }
                 same.firstOrNull { it.first.most >= m.bitrate * .95 } ?: same.maxBy { it.first.most * if (it.first.mime == HEVC) 1.5 else 1.0 }
-            } else largest(ways.filter { it.first.mime == s.codec.mime }.ifEmpty { ways }).let { w -> w.firstOrNull { hdr(it.first) } ?: w.firstOrNull { deep(it.first) } ?: w.first() }
+            } else {
+                // The chosen format. Only if the phone's H.265 takes a much smaller picture than its H.264, the picture counts more. H.264 is chosen because it opens everywhere, so that stays.
+                val chosen = ways.filter { it.first.mime == s.codec.mime }.takeIf { c -> c.isNotEmpty() && (s.codec == MovieSettings.Codec.AVC || c.maxOf { it.second.f } > .9f * ways.maxOf { it.second.f }) }
+                largest(chosen ?: ways).let { w -> w.firstOrNull { hdr(it.first) } ?: w.firstOrNull { deep(it.first) } ?: w.first() }
+            }
             val target = if (straight) max(m.bitrate, LEAST) else (s.mbps?.let { (it * 1e6).toLong() } ?: suggested(m, fit.w, fit.h, fps, e.mime))
             val bitrate = min(target, e.most.toLong()).toInt()
             val enough = bitrate >= target * .95
@@ -69,7 +73,7 @@ internal class MoviePlan(
             val notes = buildSet {
                 if (m.soft) add(Note.SOFT)
                 if (fit.f < f * .999f) add(Note.SIZE)
-                if (straight && e.mime != m.mime) add(Note.CODEC)
+                if (e.mime != if (straight) m.mime else s.codec.mime) add(Note.CODEC)
                 if (straight && !enough) add(Note.BITRATE)
                 if (straight && m.intra && !intra) add(Note.INTRA)
                 if (m.chroma > 1) add(Note.CHROMA)

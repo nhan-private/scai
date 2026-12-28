@@ -45,6 +45,7 @@ import androidx.media3.exoplayer.ExoPlayer
 import app.scai.core.frames.FramePhoto
 import app.scai.core.frames.FrameStyle
 import app.scai.core.frames.MovieEffect
+import app.scai.core.frames.MovieLoader
 import app.scai.core.frames.MovieSheet
 import app.scai.core.log.ScaiLog
 import app.scai.core.media.LocalMediaRepository
@@ -73,7 +74,7 @@ internal fun BoxScope.FramedVideo(vm: AppViewModel, photo: FramePhoto, style: Fr
     if (on) {
         val sheet by produceState<MovieSheet?>(null, photo, style, room) { value = withContext(Dispatchers.Default) { runCatching { frames.renderer.moving(photo, style, room.width, room.height) }.getOrNull() } }
         // While a slow phone still works on the last pictures, the player's clock runs on past the end.
-        sheet?.let { s -> Playing(photo, s, still, at, { at = if (m.millis > 0) it.coerceAtMost(m.millis) else it }) { problem -> on = false; if (problem) vm.toast(NOT_PLAYABLE, ToastKind.PROBLEM) } } ?: Spinner(size = 28.dp, color = Color.White)
+        sheet?.let { s -> Playing(photo, s, still, at, { at = if (m.millis > 0) it.coerceAtMost(m.millis) else it }) { problem -> on = false; problem?.let { vm.toast(it, ToastKind.PROBLEM) } } } ?: Spinner(size = 28.dp, color = Color.White)
     }
     Row(Modifier.align(Alignment.BottomEnd).padding(4.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         StatusPill(if (on) LocalMediaRepository.formatDuration(at) + " / " + LocalMediaRepository.formatDuration(m.millis) else LocalMediaRepository.formatDuration(m.millis), Color.White, onPicture = true)
@@ -82,16 +83,18 @@ internal fun BoxScope.FramedVideo(vm: AppViewModel, photo: FramePhoto, style: Fr
 }
 
 private const val NOT_PLAYABLE = "This phone has no decoder for this video, so it cannot be played here. Saving works."
+private const val STOPPED = "The video stopped. Press Play to go on."
 
 @Composable
-private fun Playing(photo: FramePhoto, sheet: MovieSheet, still: Bitmap, from: Long, onTime: (Long) -> Unit, onEnd: (problem: Boolean) -> Unit) {
+private fun Playing(photo: FramePhoto, sheet: MovieSheet, still: Bitmap, from: Long, onTime: (Long) -> Unit, onEnd: (problem: String?) -> Unit) {
     val context = LocalContext.current.applicationContext
-    val film = remember(photo, sheet) { Film(context, photo, sheet, from) { onEnd(true) } }
+    val film = remember(photo, sheet) { Film(context, photo, sheet, from) { onEnd(it) } }
     DisposableEffect(film) { onDispose { film.close() } }
-    LifecycleEventEffect(Lifecycle.Event.ON_PAUSE) { onEnd(false) }
+    // At once and not with the next drawing: behind another app or on a dark screen there is none, and the sound would go on.
+    LifecycleEventEffect(Lifecycle.Event.ON_PAUSE) { film.close(); onEnd(null) }
     LaunchedEffect(film) { while (true) { film.time()?.let(onTime); delay(200) } }
     // The outline keeps the opening for the video layer as large as the video: on Android 10 and 11 it would clear the whole window.
-    AndroidView({ SurfaceView(it).apply { clipToOutline = true; film.show(this) } }, Modifier.aspectRatio(sheet.width.toFloat() / sheet.height).pointerInput(film) { detectTapGestures { onEnd(false) } })
+    AndroidView({ SurfaceView(it).apply { clipToOutline = true; film.show(this) } }, Modifier.aspectRatio(sheet.width.toFloat() / sheet.height).pointerInput(film) { detectTapGestures { onEnd(null) } })
     // Until its first picture the video layer is black, so the still picture stays in front of it.
     if (!film.visible) Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
         Image(still.asImageBitmap(), null, Modifier.fillMaxSize(), contentScale = ContentScale.Fit); Spinner(size = 28.dp, color = Color.White)
@@ -101,9 +104,9 @@ private fun Playing(photo: FramePhoto, sheet: MovieSheet, still: Bitmap, from: L
 /** Android's video library with the frame as an effect. */
 @Stable
 @OptIn(UnstableApi::class)
-private class Film(context: Context, photo: FramePhoto, private val sheet: MovieSheet, from: Long, onProblem: () -> Unit) : Player.Listener {
+private class Film(context: Context, photo: FramePhoto, private val sheet: MovieSheet, from: Long, private val fail: (String) -> Unit) : Player.Listener {
     private val source = runCatching { MovieSource.open(context, Uri.parse(photo.key), photo.name) }.getOrNull()
-    private val fail = onProblem
+    private var closed = false
     var visible by mutableStateOf(false); private set
     private val player: ExoPlayer? = source?.let { s ->
         ExoPlayer.Builder(context).build().apply {
@@ -112,11 +115,19 @@ private class Film(context: Context, photo: FramePhoto, private val sheet: Movie
             setMediaSource(s.media().createMediaSource(s.item()), from); playWhenReady = true; prepare()
         }
     }
-    init { if (player == null) onProblem() }
+    init { if (player == null) fail(MovieLoader.UNREADABLE) }
 
     fun show(view: SurfaceView) { player?.setVideoSurfaceView(view) }
-    fun time(): Long? = player?.currentPosition
+    fun time(): Long? = if (closed) null else player?.currentPosition
     override fun onRenderedFirstFrame() { visible = true }
-    override fun onPlayerError(error: PlaybackException) { ScaiLog.w("Video", "Playing with a frame: ${error.errorCodeName}"); fail() }
-    fun close() { player?.release(); source?.close(); sheet.recycle() }
+    /** On a slow phone the decoder needs longer to stop than the player waits for it. The player calls that an error too, but by then the video has been closed on purpose. */
+    override fun onPlayerError(error: PlaybackException) {
+        ScaiLog.w("Video", "Playing with a frame: ${error.errorCodeName}${if (closed) " while closing" else ""}"); if (closed) return
+        fail(when (error.errorCode) {
+            PlaybackException.ERROR_CODE_DECODER_INIT_FAILED, PlaybackException.ERROR_CODE_DECODER_QUERY_FAILED, PlaybackException.ERROR_CODE_DECODING_FORMAT_EXCEEDS_CAPABILITIES, PlaybackException.ERROR_CODE_DECODING_FORMAT_UNSUPPORTED -> NOT_PLAYABLE
+            in 2000..3999 -> MovieLoader.UNREADABLE
+            else -> STOPPED
+        })
+    }
+    fun close() { if (closed) return; closed = true; player?.release(); source?.close(); sheet.recycle() }
 }

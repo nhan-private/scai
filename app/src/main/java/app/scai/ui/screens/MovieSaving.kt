@@ -205,15 +205,16 @@ private fun Notes(photo: FramePhoto, m: Movie, p: MoviePlan, small: Boolean) = C
         Box(Modifier.padding(top = 2.dp)) { ScaiIcon(Glyph.Info, null, Modifier.size(14.dp), tint = ScaiColors.TextTertiary) }; Text(text, style = ScaiType.caption, color = ScaiColors.TextSecondary, modifier = Modifier.weight(1f))
     }
     if (!small) note(t("The frame becomes part of the picture, so the video has to be encoded once more; no app can avoid that. At the bitrate of the original only little is lost."))
-    movieNotes(p.notes, m, p.bitrate.toLong(), p.encoder.mime).forEach { note(it) }
+    movieNotes(p.notes, m, p.bitrate.toLong(), p.encoder.mime, small).forEach { note(it) }
     if (small && m.bitrate > 0 && p.bitrate > m.bitrate * 1.02) note(t("More than the %s Mbps of the original makes the file larger, not better.", words.mbps(m.bitrate)))
 }
 
 @Composable
-internal fun movieNotes(notes: Set<MoviePlan.Note>, m: Movie, bitrate: Long, mime: String): List<String> = MoviePlan.Note.entries.filter { it in notes }.map { n ->
+internal fun movieNotes(notes: Set<MoviePlan.Note>, m: Movie, bitrate: Long, mime: String, small: Boolean): List<String> = MoviePlan.Note.entries.filter { it in notes }.map { n ->
     when (n) {
-        MoviePlan.Note.SIZE -> t("This phone cannot encode so many pixels, so the video gets a little smaller.")
-        MoviePlan.Note.CODEC -> if (m.mime == "video/avc" && m.tenBit && !m.hdr && MoviePlan.Note.BITS !in notes) t("Saved as %1\$s to keep all 10 bits: a phone writes %2\$s with only 8.", words.codec(mime), words.codec(m.mime))
+        MoviePlan.Note.SIZE -> t("This phone cannot encode so many pixels, so the video gets smaller.")
+        MoviePlan.Note.CODEC -> if (small) t("This phone cannot write %1\$s in this size, so the video is saved as %2\$s.", words.codec(MovieSettings.Codec.entries.first { it.mime != mime }.mime), words.codec(mime))
+            else if (m.mime == "video/avc" && m.tenBit && !m.hdr && MoviePlan.Note.BITS !in notes) t("Saved as %1\$s to keep all 10 bits: a phone writes %2\$s with only 8.", words.codec(mime), words.codec(m.mime))
             else t("Saved as %1\$s instead of %2\$s: this phone cannot write the original format in this size or quality.", words.codec(mime), words.codec(m.mime))
         MoviePlan.Note.BITRATE -> t("The original has %1\$s Mbps; this phone writes at most %2\$s Mbps.", words.mbps(m.bitrate), words.mbps(bitrate))
         MoviePlan.Note.INTRA -> t("Not All-Intra: at this bitrate the video looks better when pictures build on one another.")

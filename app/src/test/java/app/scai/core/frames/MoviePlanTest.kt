@@ -75,6 +75,19 @@ class MoviePlanTest {
         assertEquals("H264 was chosen: rather a little smaller", avc, plan(long, 3840, 2160, margin(3840, 2160), small(codec = Codec.AVC)).encoder.mime)
     }
 
+    @Test fun `smaller - the picture counts more than H265, the choice of H264 more than the picture`() {
+        // Seen in emulators from Android 11 on: they write H.265 only up to 512 x 512, and a video with 1280 x 720 pixels became one with 510 x 314.
+        val soft = Encoders { listOf(if (it == hevc) encoder(hevc, 10_000_000, 512, 512, hardware = false) else encoder(avc, 12_000_000, 2048, 2048, hardware = false)) }
+        val p = plan(long, 1280, 720, margin(1280, 720), small(), soft); assertEquals(avc, p.encoder.mime); assertEquals(1f, p.scale, 1e-4f); assertEquals(setOf(Note.CODEC), p.notes)
+        // A phone without any encoder for H.265 says so too.
+        val none = plan(long, 1920, 1080, over(1920, 1080), small(), { if (it == avc) phone.of(avc) else emptyList() }); assertEquals(avc, none.encoder.mime); assertEquals(setOf(Note.CODEC), none.notes)
+        // A few pixels less are no reason for another format.
+        val tight = Encoders { if (it == hevc) listOf(encoder(hevc, 160_000_000, 3840, 2160)) else listOf(encoder(avc, 240_000_000, 4096, 2304)) }
+        val q = plan(long, 3840, 2160, margin(3840, 2160), small(), tight); assertEquals(hevc, q.encoder.mime); assertEquals(setOf(Note.SIZE), q.notes)
+        val low = Encoders { if (it == avc) listOf(encoder(avc, 50_000_000, 1920, 1088)) else phone.of(hevc) }
+        val h = plan(long, 3840, 2160, over(3840, 2160), small(codec = Codec.AVC), low); assertEquals("chosen to open everywhere", avc, h.encoder.mime); assertEquals(setOf(Note.SIZE), h.notes)
+    }
+
     @Test fun `suggested bitrates`() {
         fun mbps(w: Int, h: Int, fps: Double, mime: String, have: Long = 900_000_000) = MoviePlan.suggested(long.copy(bitrate = have), w, h, fps, mime) / 1e6
         assertEquals(18.0, mbps(1920, 1080, 30.0, avc), .5); assertEquals(26.0, mbps(1920, 1080, 60.0, avc), 1.0); assertEquals(50.0, mbps(3840, 2160, 30.0, avc), 1.0); assertEquals(73.0, mbps(3840, 2160, 60.0, avc), 2.0); assertEquals(33.5, mbps(3840, 2160, 30.0, hevc), 1.0)
