@@ -178,7 +178,8 @@ class SurfaceLook(val fill: List<Color>, val edge: Color, val light: Color, val 
         val danger = SurfaceLook(listOf(Color(0xFFE5342A), Color(0xFFB3261E)), Color.White.copy(alpha = .05f), Color.White.copy(alpha = .35f), SoftShadow(12.dp, 24.dp, (-10).dp, Color(0x80B3261E)))
         fun soft(p: ScaiPalette) = SurfaceLook(listOf(p.fillStrong, p.fillStrong), outline(p), topLight(p))
         /** The chosen tab. */
-        fun lens(p: ScaiPalette) = if (p.dark) SurfaceLook(listOf(Color.White.copy(alpha = .25f), Color.White.copy(alpha = .125f)), Color.White.copy(alpha = .06f), Color.White.copy(alpha = .17f), SoftShadow(5.dp, 13.dp, (-5).dp, p.shade))
+        fun lens(p: ScaiPalette, clearer: Float = 0f) = if (p.dark) SurfaceLook(listOf(Color.White.copy(alpha = .24f), Color.White.copy(alpha = .10f - .05f * clearer), Color.White.copy(alpha = .04f - .02f * clearer)), // bright above, quiet where the name stands
+            Color.White.copy(alpha = .06f), Color.White.copy(alpha = .17f), SoftShadow(5.dp, 13.dp, (-5).dp, p.shade))
         else SurfaceLook(listOf(p.solid, p.solid), Color.White, Color.White, SoftShadow(5.dp, 13.dp, (-5).dp, p.shade))
         /** The chosen part of a segmented control: quieter, because it lies on a card and its letters must stand out. */
         fun chosen(p: ScaiPalette) = if (!p.dark) lens(p) else SurfaceLook(listOf(Color.White.copy(alpha = Tokens.lensTop), Color.White.copy(alpha = Tokens.lensLow)), Color.White.copy(alpha = .06f), Color.White.copy(alpha = .17f), SoftShadow(5.dp, 13.dp, (-5).dp, p.shade))
@@ -190,7 +191,10 @@ class SurfaceLook(val fill: List<Color>, val edge: Color, val light: Color, val 
 }
 
 /** How far the person wants the glass clearer than designed, 0..1. */
-private val ScaiUi.clearer: Float get() = if (reduceTransparency) 0f else (glassIntensity - 1).coerceIn(0f, 1f)
+internal val ScaiUi.clearer: Float get() = if (reduceTransparency) 0f else (glassIntensity - 1).coerceIn(0f, 1f)
+
+/** Letters in the tab bar: a white photo can lie behind it, and the clearer the glass, the stronger they have to be. */
+internal fun tabInk(p: ScaiPalette, ui: ScaiUi, chosen: Boolean): Color = if (!chosen) lerp(p.ink2, p.ink, ui.clearer) else if (p.dark) lerp(p.accentLit, Color.White, ui.clearer) else p.accentLit
 
 internal fun surfaceLook(kind: GlassKind, p: ScaiPalette, ui: ScaiUi, blurred: Boolean, luminance: Float): SurfaceLook {
     val clear = if (ui.reduceTransparency) 0f else ui.glassIntensity.coerceIn(0f, 1f)

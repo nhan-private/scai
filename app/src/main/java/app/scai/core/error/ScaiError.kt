@@ -72,6 +72,7 @@ object ErrorMapper {
     const val FILE = "The file could not be read or written."
     const val PICTURE = "The picture from the camera could not be shown."
     const val PHONE_FULL = "This phone is full. Free some space, then try again."
+    const val MEMORY = "The phone does not have enough memory left. Close other apps, then try again."
 
     /** [fallback] is what people read when the exception only carries a technical text. */
     fun map(t: Throwable, action: String? = null, fallback: String = UNEXPECTED): ScaiError {
@@ -102,6 +103,7 @@ object ErrorMapper {
             is IOException -> if (looksLikeLinkLoss(t.message)) err(ErrorCategory.CONNECTION_LOST, "Lost contact with the camera.")
                 else err(ErrorCategory.STORAGE, if (isPhoneFull(t.message)) PHONE_FULL else fallback)
             is SQLiteFullException -> err(ErrorCategory.STORAGE, PHONE_FULL)
+            is OutOfMemoryError -> err(ErrorCategory.UNKNOWN, MEMORY)
             is IllegalStateException -> if (looksLikeLinkLoss(t.message)) err(ErrorCategory.CONNECTION_LOST, "Lost contact with the camera.")
                 else err(ErrorCategory.UNKNOWN, fallback)
             else -> err(ErrorCategory.UNKNOWN, fallback)

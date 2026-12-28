@@ -2,7 +2,7 @@ package app.scai.ui
 
 import androidx.activity.ComponentActivity
 import androidx.compose.ui.test.hasContentDescription
-import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onFirst
 import app.scai.domain.RecPhase
 import app.scai.domain.RecordingState

@@ -4,7 +4,7 @@ import android.Manifest
 import android.app.Notification
 import android.app.NotificationManager
 import android.os.Looper
-import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import app.scai.MainActivity
 import app.scai.ScaiApplication
 import app.scai.core.camera.CameraIdentity

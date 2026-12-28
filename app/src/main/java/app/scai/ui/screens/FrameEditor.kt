@@ -89,6 +89,7 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.window.DialogWindowProvider
 import androidx.core.view.WindowCompat
+import app.scai.core.camera.MediaKind
 import app.scai.core.frames.Category
 import app.scai.core.frames.Control
 import app.scai.core.frames.Device
@@ -188,7 +189,7 @@ internal fun EditorPage(vm: AppViewModel, draft: FrameDraft) {
     val frames = vm.graph.frames
     val opened by produceState<Opened?>(null, draft.photo) {
         // The photo before stays on the screen until the next one is ready.
-        value = try { Opened(frames.photo(draft.photo), draft.photo) } catch (e: CancellationException) { throw e } catch (e: Exception) { Opened(null, draft.photo, e.message.takeIf { it == MovieLoader.UNREADABLE || it == MovieLoader.IS_RAW }) }
+        value = try { Opened(frames.photo(draft.photo), draft.photo) } catch (e: CancellationException) { throw e } catch (e: Throwable) { Opened(null, draft.photo, e.message.takeIf { it == MovieLoader.UNREADABLE || it == MovieLoader.IS_RAW }) }
     }
     val photo = opened?.photo
     val template = FrameTemplates[draft.style.template]
@@ -390,9 +391,9 @@ private fun PhotoStrip(vm: AppViewModel, draft: FrameDraft) {
         LazyRow(Modifier.weight(1f), state, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             itemsIndexed(draft.photos, key = { _, p -> p.uri }) { i, p ->
                 val small by produceState<Bitmap?>(null, p.uri) {
-                    value = vm.thumbnail(Uri.parse(p.uri), null)
+                    value = vm.thumbnail(Uri.parse(p.uri), if (p.movie) MediaKind.VIDEO else null)
                         // Android keeps no small picture of it: take the opened photo.
-                        ?: try { frames.photo(p).small } catch (e: CancellationException) { throw e } catch (_: Exception) { null }
+                        ?: try { frames.photo(p).small } catch (e: CancellationException) { throw e } catch (_: Throwable) { null }
                 }
                 val on = i == draft.current
                 Box(Modifier.size(side)) {

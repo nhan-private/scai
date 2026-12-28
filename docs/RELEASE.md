@@ -23,9 +23,14 @@ every launch. So a version is released only after these steps, in this order:
      Android's own questions only show there (0.7.1);
    * on Android 10, hold up the display driver while the live view runs (`tools/emulator/holdup.sh`): the picture must go on by
      itself (0.7.2);
+   * save a framed video in both ways, *Straight* and *Smaller*, **on Android 10 and 11 too**, and once with SCAI in the background on
+     Android 15 or newer (0.8.0);
    * run the conditions listed in `docs/design/TEST_REPORT.md`, section 3.
-4. Store the R8 mapping file in `docs/release-mapping/`, so a crash report from this version can be read.
-5. **`targetSdk` stays at 36 until SCAI asks for `ACCESS_LOCAL_NETWORK`.** An app that targets 37 is shut out of the local
+4. Look through the finished file for classes that Android 10 does not have:
+   `python3 tools/release/newer-classes.py <apk> <mapping.txt>`. Each place it names must lie behind a check of the Android version. R8 can
+   make such places itself when it merges classes, and then only the release file fails, only on old phones (0.8.0).
+5. Store the R8 mapping file in `docs/release-mapping/`, so a crash report from this version can be read.
+6. **`targetSdk` stays at 36 until SCAI asks for `ACCESS_LOCAL_NETWORK`.** An app that targets 37 is shut out of the local
    network on Android 17 until the user allows it, and then no camera can be reached over Wi-Fi. With 36, Android 17 gives
    that access without a question. Source: `developer.android.com/privacy-and-security/local-network-permission`, read on
    2026-12-26.

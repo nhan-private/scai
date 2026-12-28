@@ -139,7 +139,7 @@ private fun Example(vm: AppViewModel, name: String) {
         value = try {
             val whole = withContext(Dispatchers.Default) { SamplePhoto.of(context, f) }.let { frames.thumbnail(it, frames.designed(f, memory.copy(author = name)), 1500, 1500) }
             withContext(Dispatchers.Default) { val w = whole.width * 11 / 20; val h = w * 9 / 20; Bitmap.createBitmap(whole, 0, whole.height - h, w, h) }
-        } catch (e: CancellationException) { throw e } catch (_: Exception) { null }
+        } catch (e: CancellationException) { throw e } catch (_: Throwable) { null }
     }
     Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
         picture?.let { Image(it.asImageBitmap(), t("Example: %s", t(f.title)), Modifier.fillMaxWidth().aspectRatio(it.width.toFloat() / it.height).clip(RoundedCornerShape(14.dp)).border(1.dp, LocalScaiPalette.current.ink3.copy(alpha = .25f), RoundedCornerShape(14.dp)), contentScale = ContentScale.Fit) }

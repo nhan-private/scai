@@ -2,9 +2,13 @@ package app.scai.ui
 
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.compositeOver
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.luminance
 import app.scai.ui.glass.GlassKind
+import app.scai.ui.glass.SurfaceLook
+import app.scai.ui.glass.clearer
 import app.scai.ui.glass.surfaceLook
+import app.scai.ui.glass.tabInk
 import app.scai.ui.theme.DarkPalette
 import app.scai.ui.theme.LightPalette
 import app.scai.ui.theme.ScaiUi
@@ -28,6 +32,19 @@ class GlassTransparencyTest {
             for (f in look.fill) contrast(ink, f.compositeOver(b)).let { c -> least = min(least, c); if (c < 4.5f) low += "$kind ${if (p.dark) "dark" else "light"} at ${step * 5} % on $b, blurred=$blurred: $c" }
         }
         assertEquals("", low.joinToString("\n")); println("lowest contrast on the app's glass: $least")
+    }
+
+    /** The letters of the tab bar are small, and white frames lie behind it in the gallery: the chosen tab had 4.2 to 1 there. */
+    @Test fun `the names in the tab bar are readable, whatever lies behind`() {
+        val low = ArrayList<String>(); var least = 99f
+        fun at(fill: List<Color>, h: Float): Color { val x = (h * (fill.size - 1)).coerceAtMost(fill.size - 1.001f); return lerp(fill[x.toInt()], fill[x.toInt() + 1], x - x.toInt()) }
+        for (p in listOf(DarkPalette, LightPalette)) for (step in 0..20) for (blurred in listOf(true, false)) for (b in behind) {
+            val ui = ScaiUi(glassIntensity = step / 10f); val bar = surfaceLook(GlassKind.Bar, p, ui, blurred, .2f).fill.last().compositeOver(b)
+            // The name stands between 62 and 86 % of the height of the lens.
+            for (h in listOf(.62f, .7f, .78f, .86f)) for ((chosen, ground) in listOf(false to bar, true to at(SurfaceLook.lens(p, ui.clearer).fill, h).compositeOver(bar)))
+                contrast(tabInk(p, ui, chosen).compositeOver(ground), ground).let { c -> least = min(least, c); if (c < 4.5f) low += "${if (p.dark) "dark" else "light"} at ${step * 5} % on $b, chosen=$chosen, blurred=$blurred: $c" }
+        }
+        assertEquals("", low.joinToString("\n")); println("lowest contrast in the tab bar: $least")
     }
 
     @Test fun `the middle is the design, and every step to the right lets more through`() {

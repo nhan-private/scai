@@ -221,7 +221,7 @@ class TransferManager(
         put(record, false)
         return try {
             Live(record, s, forceOriginal = keptNote != null, fallback = isCapture)
-        } catch (e: Exception) {
+        } catch (e: Throwable) {
             ScaiLog.e(TAG, "Could not store ${record.name}", e)
             put(record.copy(state = TransferState.FAILED, error = ErrorMapper.map(e, fallback = ErrorMapper.FILE).message))
             Discard(record, failed = true)
@@ -393,7 +393,7 @@ class TransferManager(
             put(record)
             _saved.tryEmit(record)
             return record
-        } catch (e: Exception) {
+        } catch (e: Throwable) { // too little memory for a small copy is no Exception
             ScaiLog.e(TAG, "Verification failed for ${record.name}", e)
             target?.abort(); temp?.delete()
             record = record.copy(state = TransferState.FAILED, error = ErrorMapper.map(e, fallback = ErrorMapper.FILE).message)
@@ -433,7 +433,7 @@ class TransferManager(
                     throw UserFacingException(NOT_WRITTEN)
                 }
                 return Triple(t.publish().toString(), t.label, name)
-            } catch (e: Exception) { t.abort(); throw e } finally { out.delete() }
+            } catch (e: Throwable) { t.abort(); throw e } finally { out.delete() }
         } finally {
             temp.delete()
         }
@@ -519,7 +519,7 @@ class TransferManager(
                 records[rec.id] = rec; emit()
             }
             finishVerification(rec, v, target, temp, s)
-        } catch (e: Exception) {
+        } catch (e: Throwable) {
             target?.abort(); temp?.delete()
             when {
                 e is InsufficientStorageException -> put(rec.copy(state = TransferState.FAILED, bytes = 0, attempts = rec.attempts - 1,

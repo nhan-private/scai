@@ -171,7 +171,7 @@ private fun FrameCard(vm: AppViewModel, f: FrameTemplate, own: app.scai.domain.D
     var broken by remember(own) { mutableStateOf(false) }
     val photo by produceState<FramePhoto?>(null, own, f.id) {
         value = null
-        value = try { withContext(Dispatchers.Default) { own?.let { frames.photo(it) } ?: SamplePhoto.of(context, f) } } catch (e: CancellationException) { throw e } catch (_: Exception) { broken = true; null }
+        value = try { withContext(Dispatchers.Default) { own?.let { frames.photo(it) } ?: SamplePhoto.of(context, f) } } catch (e: CancellationException) { throw e } catch (_: Throwable) { broken = true; null }
     }
     // The place of the picture first, then the picture: the wall does not jump while it is drawn.
     val shape by produceState<Float?>(null, photo, version, style) { photo?.let { p -> value = withContext(Dispatchers.Default) { frames.renderer.shape(p, style) } } }

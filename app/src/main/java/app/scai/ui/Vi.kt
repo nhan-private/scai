@@ -1482,6 +1482,7 @@ internal object Vi {
     /** What went wrong, in one or two sentences (ErrorMapper and the camera sessions). */
     private val errors = mapOf(
         "SCAI ran into an unexpected problem. Try again." to "SCAI gặp lỗi ngoài dự kiến. Thử lại.",
+        "The phone does not have enough memory left. Close other apps, then try again." to "Điện thoại không còn đủ bộ nhớ. Hãy đóng bớt ứng dụng khác rồi thử lại.",
         "The file could not be read or written." to "Chưa đọc hoặc ghi được tệp.",
         "The picture from the camera could not be shown." to "Chưa hiện được hình từ máy ảnh.",
         "This phone is full. Free some space, then try again." to "Điện thoại đã đầy. Giải phóng bớt dung lượng rồi thử lại.",

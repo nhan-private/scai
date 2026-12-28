@@ -112,8 +112,10 @@ import app.scai.ui.glass.GlassSurface
 import app.scai.ui.glass.LocalGlassBackdrop
 import app.scai.ui.glass.SurfaceLook
 import app.scai.ui.glass.Wallpaper
+import app.scai.ui.glass.clearer
 import app.scai.ui.glass.focusMark
 import app.scai.ui.glass.surface
+import app.scai.ui.glass.tabInk
 import app.scai.ui.icons.GlassIcon
 import app.scai.ui.icons.Glyph
 import app.scai.ui.icons.IconShape
@@ -309,7 +311,7 @@ private fun TabBar(selected: Tab, link: LinkState, vertical: Boolean, blur: Bool
     LaunchedEffect(index) {
         if (reduce) pos.snapTo(index.toFloat()) else pos.animateTo(index.toFloat(), spring(Tokens.springLens.damping, Tokens.springLens.stiffness))
     }
-    val lens = remember(p) { SurfaceLook.lens(p) }
+    val clearer = LocalScaiUi.current.clearer; val lens = remember(p, clearer) { SurfaceLook.lens(p, clearer) }
     // The keyboard may cover the rail; it must not squeeze it.
     val place = if (vertical) Modifier.windowInsetsPadding(WindowInsets.systemBars.union(WindowInsets.displayCutout)).padding(start = 8.dp, top = 8.dp, bottom = 8.dp).width(RAIL_WIDTH).heightIn(max = 420.dp).fillMaxHeight()
     else Modifier.windowInsetsPadding(WindowInsets.navigationBars).padding(horizontal = BAR_MARGIN).padding(bottom = BAR_MARGIN).widthIn(max = 560.dp).fillMaxWidth().height(BAR_HEIGHT)
@@ -357,7 +359,7 @@ private fun TabCell(tab: Tab, selected: Boolean, link: LinkState, small: Boolean
                 if (linked) Dot(if (link is LinkState.Connected) p.good else p.warn, Modifier.align(Alignment.TopEnd).offset(x = 6.dp, y = (-1).dp))
             }
             Text(label, style = ScaiType.label, fontSize = textSize, lineHeight = textSize * 1.24f,
-                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium, color = if (selected) p.accent else p.ink2, maxLines = 1, softWrap = false, overflow = TextOverflow.Visible)
+                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium, color = tabInk(p, LocalScaiUi.current, selected), maxLines = 1, softWrap = false, overflow = TextOverflow.Visible)
         }
     }
 }

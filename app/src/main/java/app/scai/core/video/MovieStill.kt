@@ -1,14 +1,20 @@
 package app.scai.core.video
 
+import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.Matrix
 import android.media.MediaExtractor
 import android.media.MediaFormat
+import android.net.Uri
 import androidx.annotation.OptIn
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.inspector.MediaExtractorCompat
 import app.scai.core.frames.FramePhoto
 import app.scai.core.frames.Raster
+import app.scai.core.log.ScaiLog
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import kotlin.math.exp
@@ -19,6 +25,29 @@ import kotlin.math.roundToInt
 /** One picture of a video that the phone's own decoder does not know, read by SCAI's. */
 @OptIn(UnstableApi::class)
 internal object MovieStill {
+    /** A picture of 4K needs 70 MB for a moment, and a page of the library asks for a dozen of them at once. */
+    private val one = Mutex()
+
+    /**
+     * The middle of a video in a format that phones show in wrong colours or not at all (4:2:2, 4:4:4, ProRes: what an FX30 records in 10 bits);
+     * null for every other video, of which Android makes a good picture itself. At most [long] pixels at its longer side.
+     */
+    suspend fun poster(context: Context, uri: Uri, name: String, long: Int): Bitmap? = if (!SoftDecoder.available) null else try {
+        MovieSource.open(context, uri, name).use { m ->
+            val v = m.index?.video?.takeIf { it.coding.unusual }; val kind = v?.coding?.kind
+            if (v == null || kind == null) null else one.withLock {
+                val x = m.extractor()
+                try {
+                    val at = (0 until x.trackCount).firstOrNull { x.getTrackFormat(it).getString(MediaFormat.KEY_MIME).orEmpty().startsWith("video/") }
+                    if (at == null) null else {
+                        x.selectTrack(at); x.seekTo((v.seconds * 500_000).toLong(), MediaExtractorCompat.SEEK_TO_CLOSEST_SYNC)
+                        read(x, x.getTrackFormat(at), kind, v.entry.takeIf { kind == SoftDecoder.Kind.PRORES }, long)?.first
+                    }
+                } finally { x.release() }
+            }
+        }
+    } catch (e: CancellationException) { throw e } catch (e: Throwable) { ScaiLog.w("Video", "$name: small picture: ${e.javaClass.simpleName}: ${e.message}"); null }
+
     /** The next picture from where [x] stands, which must be a key picture of the chosen track; at most [long] pixels at its longer side, upright. With its time in microseconds. */
     fun read(x: MediaExtractorCompat, f: MediaFormat, kind: SoftDecoder.Kind, entry: String?, long: Int): Pair<Bitmap, Long>? {
         val w = f.getInteger(MediaFormat.KEY_WIDTH); val h = f.getInteger(MediaFormat.KEY_HEIGHT)

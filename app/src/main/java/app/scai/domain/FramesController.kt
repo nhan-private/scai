@@ -264,8 +264,8 @@ class FramesController(private val context: Context, private val settings: Setti
                         val f = photo(p)
                         if (f.movie != null) { val s = movies.save(f, d.style, wishes, Pacer(i, list.size)); saved += s.uri; place = s.place; films += s }
                         else { val s = exporter.save(f, d.style); saved += s.uri; smaller = smaller || s.smaller; place = s.place }
-                    } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) {
-                        ScaiLog.w("Frames", "Saving ${p.name} failed: ${e.javaClass.simpleName}: ${e.message}"); failed += "${p.name}: ${ErrorMapper.map(e, fallback = ErrorMapper.FILE).message}"
+                    } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Throwable) { // also what is no Exception: a class that this Android does not have, too little memory
+                        ScaiLog.e("Frames", "Saving ${p.name} failed", e); failed += "${p.name}: ${ErrorMapper.map(e, fallback = ErrorMapper.FILE).message}"
                     }
                 }
             } finally { _saving.value = if (saved.isEmpty() && failed.isEmpty()) FrameSaving.Idle else FrameSaving.Done(saved, place, smaller, failed, films.size, films.singleOrNull()?.takeIf { saved.size == 1 }) }

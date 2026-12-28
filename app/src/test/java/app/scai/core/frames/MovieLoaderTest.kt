@@ -7,9 +7,12 @@ import android.net.Uri
 import app.scai.HostVideo
 import app.scai.core.error.UserFacingException
 import app.scai.core.video.MovieCheck
+import app.scai.core.video.MovieStill
 import app.scai.core.video.SonyMovie
+import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Assume.assumeTrue
 import org.junit.Rule
@@ -51,6 +54,17 @@ class MovieLoaderTest {
         // Turned the wrong way round the difference would be much larger.
         val wrong = Bitmap.createBitmap(should, 0, 0, 180, 320, android.graphics.Matrix().apply { postRotate(180f) }, true); u.small.compress(Bitmap.CompressFormat.PNG, 100, File("build/screenshots/movie_upright.png").also { it.parentFile!!.mkdirs() }.outputStream()); val far = MovieCheck.difference(wrong, u.small)
         println("upright: $off, upside down: $far, at ${u.movie!!.stillAt}"); assertTrue("$off", off < 3); assertTrue("$far", far > 30)
+    }
+
+    /** Phones show 4:2:2 and ProRes in wrong colours or not at all, and the library asked only them for its small pictures. */
+    @Test fun `small pictures of unusual videos come from SCAI's own decoder`() = runBlocking {
+        assumeTrue("no libraries for this computer", HostVideo.ready); val app = RuntimeEnvironment.getApplication()
+        for (n in listOf("intra422.mov", "hevc422.mp4", "prores.mov")) {
+            val b = MovieStill.poster(app, Uri.fromFile(clip(n)), n, 160)!!; assertEquals(n, 160 to 90, b.width to b.height)
+            val off = MovieCheck.difference(open(clip(n)).small, b); assertTrue("$n: $off", off < 3)
+        }
+        for (n in listOf("plain.mp4", "hlg.mp4")) assertNull("$n: Android knows it", MovieStill.poster(app, Uri.fromFile(clip(n)), n, 160))
+        assertNull(MovieStill.poster(app, Uri.fromFile(File(folder.root, "gone.mov")), "gone.mov", 160))
     }
 
     @Test fun `what the camera noted is found`() {

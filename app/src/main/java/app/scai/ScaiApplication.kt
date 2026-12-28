@@ -44,9 +44,10 @@ import java.io.StringWriter
  *  ui:      Compose screens; AppViewModel is a thin facade over the domain modules
  */
 class AppGraph(val context: Context) {
-    private val uncaught = CoroutineExceptionHandler { _, e -> ScaiLog.e("SCAI", "Background task failed", e) }
-    val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default + uncaught)
     val errors = ErrorReporter()
+    /** What no other place has caught: never without a word to the person, who is waiting for something. */
+    private val uncaught = CoroutineExceptionHandler { _, e -> ScaiLog.e("SCAI", "Background task failed", e); errors.report(e) }
+    val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default + uncaught)
     val settings = SettingsRepository(context)
     val database = TransferDatabase(context)
     val writer = MediaWriter(context)

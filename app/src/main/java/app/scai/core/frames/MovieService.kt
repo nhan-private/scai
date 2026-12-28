@@ -13,7 +13,6 @@ import android.os.Build
 import android.os.IBinder
 import android.os.PowerManager
 import androidx.core.app.NotificationCompat
-import androidx.core.app.ServiceCompat
 import app.scai.MainActivity
 import app.scai.R
 import app.scai.ScaiApplication
@@ -41,8 +40,9 @@ class MovieService : Service() {
         val nm = getSystemService(NotificationManager::class.java)
         nm.createNotificationChannel(NotificationChannel(CHANNEL, getString(R.string.notif_movies), NotificationManager.IMPORTANCE_LOW))
         val type = if (Build.VERSION.SDK_INT >= 35) ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROCESSING else ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC
+        // Not by way of ServiceCompat: androidx.core 1.18.0 does not know media processing yet and passes "no type" on, which Android 15 refuses.
         // When Android refuses, the video is still written as long as SCAI stays open.
-        runCatching { ServiceCompat.startForeground(this, ID, build(FrameSaving.Working(0, 1)), type) }.onFailure { ScaiLog.w("Video", "Foreground service refused: ${it.message}"); stopSelf(); return }
+        runCatching { startForeground(ID, build(FrameSaving.Working(0, 1)), type) }.onFailure { ScaiLog.w("Video", "Foreground service refused: ${it.message}"); stopSelf(); return }
         awake = getSystemService(PowerManager::class.java).newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "scai:movie").apply { setReferenceCounted(false); acquire(LONGEST) }
         val frames = (application as ScaiApplication).graph.frames
         scope.launch {

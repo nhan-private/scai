@@ -1,6 +1,7 @@
 package app.scai.core.frames
 
 import android.app.Application
+import android.content.ContextWrapper
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Canvas
@@ -281,6 +282,21 @@ class FrameFilesTest {
         c.save(all = true); waitFor("the files") { c.saving.value is FrameSaving.Done }
         val d = c.saving.value as FrameSaving.Done
         assertEquals(2, d.saved.size); assertEquals(1, d.failed.size); assertTrue(d.failed[0].startsWith("A3.JPG: ")); assertTrue(File(writer.privateDir, "A1_SCAI.jpg").exists())
+    }
+
+    /**
+     * What this Android does not have is missing with an Error, which is no Exception. In 0.8.0, before it was handed over, a framed video could not
+     * be saved on Android 10 for such a reason, and the page just went back to the editor.
+     */
+    @Test fun whateverGoesWrongWhileSavingIsSaid() {
+        var sick = false
+        val phone = object : ContextWrapper(ctx) { override fun getFilesDir(): File = if (sick) throw NoClassDefFoundError("android/media/metrics/LogSessionId") else super.getFilesDir() }
+        val c = FramesController(ctx, settings, MediaWriter(phone), ErrorReporter(), scope, FrameStore(File(ctx.filesDir, "frames/frames.json")), GearPictures(ctx))
+        c.open(listOf(Uri.fromFile(photo("E1.JPG")))); waitFor("the editor") { c.draft.value != null }
+        sick = true; c.save(all = false); waitFor("an answer") { c.saving.value is FrameSaving.Done }
+        val d = c.saving.value as FrameSaving.Done; assertEquals(0, d.saved.size); assertEquals(listOf("E1.JPG: The file could not be read or written."), d.failed)
+        assertTrue("no temporary files stay", ctx.cacheDir.listFiles().orEmpty().none { it.name.startsWith("frame") })
+        sick = false; c.savingSeen(); c.save(all = false); waitFor("the second try") { (c.saving.value as? FrameSaving.Done)?.saved?.size == 1 }
     }
 
     @Test fun stylesFavouritesAndTheNameAreRemembered() {

@@ -23,6 +23,7 @@ import app.scai.core.error.UserFacingException
 import app.scai.core.log.ScaiLog
 import app.scai.core.transfer.TransferDatabase
 import app.scai.core.transfer.TransferManager
+import app.scai.core.video.MovieStill
 import app.scai.settings.SettingsRepository
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -239,14 +240,14 @@ class LocalMediaRepository(
 
     suspend fun thumbnail(m: LocalMedia, px: Int = 320): Bitmap? = withContext(Dispatchers.IO) {
         thumbs.get(m.key)?.let { return@withContext it }
-        val bmp = runCatching { resolver.loadThumbnail(m.uri, Size(px, px), null) }.getOrNull()
+        val bmp = (if (m.kind == MediaKind.VIDEO) MovieStill.poster(context, m.uri, m.name, px) else null) ?: runCatching { resolver.loadThumbnail(m.uri, Size(px, px), null) }.getOrNull()
             ?: when (m.kind) { MediaKind.RAW -> rawPreview(m.uri); MediaKind.VIDEO -> videoFrame(m.uri, px); else -> null }
         bmp?.also { thumbs.put(m.key, it) }
     }
 
     /** Large still of a video for the full-screen viewer. Not kept in memory. */
     suspend fun poster(m: LocalMedia): Bitmap? = withContext(Dispatchers.IO) {
-        runCatching { resolver.loadThumbnail(m.uri, Size(1280, 1280), null) }.getOrNull() ?: videoFrame(m.uri, 1280)
+        MovieStill.poster(context, m.uri, m.name, 1280) ?: runCatching { resolver.loadThumbnail(m.uri, Size(1280, 1280), null) }.getOrNull() ?: videoFrame(m.uri, 1280)
     }
 
     /** A frame of a video that Android keeps no picture of, for example one in SCAI's private library. */
@@ -257,8 +258,8 @@ class LocalMediaRepository(
     /** Thumbnail for a saved file by URI (capture confirmation, last-capture button); RAW uses its embedded preview. */
     suspend fun thumbnail(uri: Uri, kind: MediaKind?, px: Int = 200): Bitmap? = withContext(Dispatchers.IO) {
         thumbs.get(uri.toString())?.let { return@withContext it }
-        val bmp = runCatching { resolver.loadThumbnail(uri, Size(px, px), null) }.getOrNull()
-            ?: if (kind == MediaKind.RAW || kind == null) rawPreview(uri) else null
+        val bmp = (if (kind == MediaKind.VIDEO) MovieStill.poster(context, uri, "video", px) else null) ?: runCatching { resolver.loadThumbnail(uri, Size(px, px), null) }.getOrNull()
+            ?: when (kind) { MediaKind.RAW, null -> rawPreview(uri); MediaKind.VIDEO -> videoFrame(uri, px); else -> null }
         bmp?.also { thumbs.put(uri.toString(), it) }
     }
 

@@ -42,8 +42,11 @@ behind bars and panels through as far as letters on them stay readable.
 **Fixed.**
 * A screen reader read every dialog as one large button called “Close”. Now it reads the lines one by one.
 * Rows that scroll sideways could be shown empty (seen in tests with the row of exposure modes in Capture).
-* The names of chosen settings and segments were pale blue on bright glass, down to 3 : 1 in the dark appearance. They are now at least 4.5 : 1, like
-  all other text, measured on every page.
+* The names of chosen settings, segments and tabs were pale blue on bright glass, down to 3 : 1 in the dark appearance. They are now at least
+  4.5 : 1, like all other text, measured on every page; in the tab bar also with a white picture behind it.
+* Videos in 4:2:2 (the best formats of an FX30) and ProRes could have a small picture of coloured stripes or none in the library, because the phone's
+  own decoder does not know them. Their pictures now come from SCAI's own decoder.
+* Some failures in the background were only written to the log. Now SCAI says that something went wrong.
 * On low screens held sideways the full-screen button and the mode button lay over each other, and a note under the info bar or large text pressed
   the row of tools flat. Buttons now keep their size and the graphs get smaller instead.
 * A preset used in the first moment after connecting could find the camera's settings missing.

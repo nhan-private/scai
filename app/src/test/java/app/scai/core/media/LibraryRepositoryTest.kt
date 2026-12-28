@@ -4,14 +4,18 @@ import app.scai.forgetFileProviderPaths
 import android.app.Application
 import android.graphics.Bitmap
 import android.graphics.Color
+import android.net.Uri
 import androidx.exifinterface.media.ExifInterface
 import androidx.test.core.app.ApplicationProvider
+import app.scai.HostVideo
 import app.scai.core.camera.MediaKind
 import app.scai.core.camera.TransferOrigin
+import app.scai.core.frames.MovieLoader
 import app.scai.core.transfer.MediaWriter
 import app.scai.core.transfer.TransferDatabase
 import app.scai.core.transfer.TransferRecord
 import app.scai.core.transfer.TransferState
+import app.scai.core.video.MovieCheck
 import app.scai.settings.SettingsRepository
 import kotlinx.coroutines.runBlocking
 import org.junit.After
@@ -21,11 +25,13 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
+import org.junit.Assume.assumeTrue
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
 import java.io.File
 import java.security.MessageDigest
 
@@ -150,6 +156,15 @@ class LibraryRepositoryTest {
         assertFalse(File(dir, "A.JPG").exists()); assertTrue(File(dir, "B.JPG").exists())
         assertFalse(a.key in db.favorites())
         assertEquals(listOf("B.JPG"), repo.items.value.map { it.name })
+    }
+
+    /** What an FX30 records in 4:2:2 and 10 bits: an emulated phone made green and red stripes of it. */
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    @Test fun smallPicturesOfUnusualVideosAreTheVideosOwn() = runBlocking {
+        assumeTrue("no libraries for this computer", HostVideo.ready)
+        val f = File(dir, "C0001.MOV").apply { writeBytes(LibraryRepositoryTest::class.java.getResource("/video/intra422.mov")!!.readBytes()) }; repo.refresh(false)
+        val m = repo.items.value.single(); assertEquals(MediaKind.VIDEO, m.kind); val should = MovieLoader(ctx).open(Uri.fromFile(f), f.name).small
+        for (b in listOf(repo.thumbnail(m), repo.poster(m), repo.thumbnail(m.uri.buildUpon().fragment("again").build(), MediaKind.VIDEO))) { val off = MovieCheck.difference(should, b!!); println("${b.width} × ${b.height}: $off"); assertTrue("$off", off < 8) }
     }
 
     @Test fun clearCacheNeverTouchesMediaOrRunningTransfers() = runBlocking {

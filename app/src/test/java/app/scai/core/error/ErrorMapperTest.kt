@@ -58,6 +58,7 @@ class ErrorMapperTest {
         assertEquals(ErrorMapper.FILE, e.message)
         assertTrue(e.detail.orEmpty().contains(raw))
         assertEquals(ErrorMapper.PHONE_FULL, ErrorMapper.map(IOException("write failed: ENOSPC (No space left on device)")).message)
+        assertEquals(ErrorMapper.MEMORY, ErrorMapper.map(OutOfMemoryError("Failed to allocate a 100663312 byte allocation"), fallback = ErrorMapper.FILE).message)
         assertEquals(ErrorMapper.UNEXPECTED, ErrorMapper.map(IllegalArgumentException("index 7 out of bounds")).message)
         assertEquals("The file is protected.", ErrorMapper.map(UserFacingException("The file is protected.")).message)
     }
