@@ -57,6 +57,11 @@ There is no recording of an FX30 or FX3. When the camera has priority, SCAI asks
 person tapped, waits until the camera reports the new mode, and says so when it does not. Memory recall appears in no list, so SCAI shows it
 as “only on the camera”.
 
+Of several quick taps the last one counts, also when it goes back to the mode that is still shown because the camera has not answered yet.
+The strip turns with the tap and shows a small ring beside the mode on its way; the mode is only marked as chosen once the camera reports it.
+The row for P, A, S, M of Video and S&Q (or the scenes) comes and goes with the camera's answer, so it stands where neither the modes nor the
+shutter move for it: above the modes in Live View, below the shutter on the Capture page (`ModeDialUiTest`).
+
 Wi-Fi cameras with the older Camera Remote API (QX, Action Cam, NEX) report their modes with `getAvailableExposureMode` and
 `getAvailableShootMode`; SCAI offers exactly those.
 

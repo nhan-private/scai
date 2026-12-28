@@ -67,6 +67,35 @@ class ModeDialUiTest {
         tap("Program auto (P)"); assertEquals(sent, cam.calls.size); assertTrue(has("Stop recording")); shot("fx30_recording")
     }
 
+    /** The second row comes with the camera's answer. If it pushed the modes away, a quick second tap would hit that row instead of a mode. */
+    @Test fun theModesStayWhereTheyAre() {
+        attach(ScriptedCamera.withoutDial("ILME-FX30", "expo.M"))
+        val strip = bounds("Video"); assertFalse(has("Video: P"))
+        fun inPlace(what: String) { assertEquals(what, strip.top, bounds("Video").top, .5f); assertEquals(what, strip.bottom, bounds("Video").bottom, .5f) }
+        tap("Video"); inPlace("in Video"); assertTrue("the second row is above the modes", bounds("Video: P").bottom <= bounds("Video").top)
+        tap("Slow and quick motion (S&Q)"); inPlace("in S&Q"); assertTrue(has("S&Q: P"))
+        tap("Aperture priority (A)"); inPlace("in A"); assertFalse(has("Video: P"))
+        // On the Capture page everything hangs from the top: there the second row is below the shutter, which would jump otherwise.
+        compose.onAllNodes(hasText("Capture")).onFirst().performClick(); settle()
+        val modes = bounds("Video").top; val button = bounds("Shutter button").top; tap("Video")
+        assertEquals("the modes on the Capture page", modes, bounds("Video").top, .5f); assertEquals("its large button", button, bounds("Start recording").top, .5f)
+        assertTrue(bounds("Video: P").top >= bounds("Start recording").bottom)
+    }
+
+    /** The strip turns with the tap and then rests. If it turned when the camera answers, it would move just when the next tap comes. */
+    @Test fun theStripTurnsWithTheTap() {
+        attach(ScriptedCamera.withoutDial("ILME-FX30", "expo.P")); cam.setLatencyMs = { 4000 }
+        fun places() = listOf("Aperture priority (A)", "Video", "Slow and quick motion (S&Q)").map { bounds(it) }
+        val before = places()
+        node("Video").performClick(); settle(300)
+        assertEquals("the camera has not answered yet", "expo.P", graph.modes.dial.value!!.current!!.current!!.tag); assertFalse(selected("Video"))
+        val turned = places(); shot("on_its_way")
+        assertTrue("the strip has turned: $before $turned", turned[0].left < before[0].left - 10)
+        Thread.sleep(4200); settle(); assertTrue(selected("Video"))
+        // The letters of the chosen mode are a little bolder, which makes a pixel or two.
+        turned.zip(places()).forEach { (then, now) -> assertEquals("and does not move again", then.left, now.left, 3f) }
+    }
+
     @Test fun aModeOnlyOnTheCameraSaysSo() {
         attach(ScriptedCamera.withoutDial("ILME-FX30", "expo.A"))
         node("Memory recall (MR)").performScrollTo()

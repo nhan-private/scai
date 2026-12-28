@@ -148,6 +148,7 @@ import app.scai.ui.components.LivePicture
 import app.scai.ui.components.ModeButton
 import app.scai.ui.components.ModePanel
 import app.scai.ui.components.ModeStrip
+import app.scai.ui.components.ModeVariants
 import app.scai.ui.components.RecTally
 import app.scai.ui.components.StatusPill
 import app.scai.ui.components.fadeEnds
@@ -426,7 +427,10 @@ private fun Monitor(vm: AppViewModel, window: IntSize, immersive: Boolean, onImm
                         if (squat && hasCapture) capture.Second(48.dp)
                         if (squat && hasCapture) capture.Main(56.dp)
                     }
-                    if (stripRoom) ModeStrip(dial, modePending, vm::chooseMode, vm::chooseMode, Modifier.align(if (portrait) Alignment.CenterHorizontally else Alignment.Start), blur = !portrait)
+                    if (stripRoom) (if (portrait) Alignment.CenterHorizontally else Alignment.Start).let { side ->
+                        ModeVariants(dial, modePending, vm::chooseMode, Modifier.align(side), blur = !portrait)
+                        ModeStrip(dial, modePending, vm::chooseMode, Modifier.align(side), blur = !portrait)
+                    }
                     // ---- upright: the last photo, the button of this mode, the other button
                     if (portrait && !squat && hasCapture) Row(Modifier.fillMaxWidth().still(), verticalAlignment = Alignment.CenterVertically) {
                         Box(Modifier.weight(1f), contentAlignment = Alignment.Center) { capture.Last(if (low) 44.dp else 50.dp) }

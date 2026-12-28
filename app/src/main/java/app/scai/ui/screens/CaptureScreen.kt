@@ -105,6 +105,7 @@ import app.scai.ui.components.GlassIconButton
 import app.scai.ui.components.GlassSegmented
 import app.scai.ui.components.LiquidProgress
 import app.scai.ui.components.ModeStrip
+import app.scai.ui.components.ModeVariants
 import app.scai.ui.components.OptionPicker
 import app.scai.ui.components.PAGE_GAP
 import app.scai.ui.components.PAGE_MARGIN
@@ -226,7 +227,7 @@ private fun CaptureCard(vm: AppViewModel, video: Boolean, setVideo: (Boolean) ->
     LaunchedEffect(rolls) { if (rolls != null && !rec.recording) setVideo(rolls) }
 
     GlassCard(padding = PaddingValues(16.dp), gap = 14.dp) {
-        if (dial != null) ModeStrip(dial, modePending, vm::chooseMode, vm::chooseMode, Modifier.align(Alignment.CenterHorizontally), onPicture = false)
+        if (dial != null) ModeStrip(dial, modePending, vm::chooseMode, Modifier.align(Alignment.CenterHorizontally), onPicture = false)
         else GlassSegmented(listOf(t("Photo"), t("Video")), if (video) 1 else 0, { setVideo(it == 1) }, Modifier.widthIn(max = 250.dp).align(Alignment.CenterHorizontally))
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             val last = items.firstOrNull { it.state == TransferState.SAVED }
@@ -249,6 +250,7 @@ private fun CaptureCard(vm: AppViewModel, video: Boolean, setVideo: (Boolean) ->
                     { setTimer(when (timer) { 0 -> 2; 2 -> 5; 5 -> 10; else -> 0 }) }, size = 48.dp, active = timer > 0, tone = Tone.Orange)
             }
         }
+        if (dial != null) ModeVariants(dial, modePending, vm::chooseMode, Modifier.align(Alignment.CenterHorizontally), onPicture = false)
         val hints = buildList {
             if (video) return@buildList
             if (timer > 0) add(t("Self-timer: %d s", timer) to ScaiColors.Accent)

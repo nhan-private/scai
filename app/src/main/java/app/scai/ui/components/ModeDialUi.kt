@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
@@ -77,21 +78,20 @@ fun modeText(d: ModeDial): String {
 }
 
 /**
- * The mode dial of a camera without one: all its shooting modes side by side, the one it is in marked and in the middle. Below it
- * the ways to expose in this mode, or its scenes. A mode the camera only offers on its own controls is dimmed and says why.
+ * The mode dial of a camera without one: all its shooting modes side by side, the one it is in marked and in the middle. A mode the
+ * camera only offers on its own controls is dimmed and says why. [ModeVariants] is the second row that belongs to it.
  * Over the live picture it lies on dark glass; on a page ([onPicture] false) it is sunk into its card, in the page's own colours.
  */
 @Composable
-fun ModeStrip(dial: ModeDial, pending: ModeChoice?, onPosition: (ModePosition) -> Unit, onChoice: (ModeChoice) -> Unit, modifier: Modifier = Modifier, onPicture: Boolean = true, blur: Boolean = true) =
-    Column(modifier, horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(7.dp)) {
+fun ModeStrip(dial: ModeDial, pending: ModeChoice?, onPosition: (ModePosition) -> Unit, modifier: Modifier = Modifier, onPicture: Boolean = true, blur: Boolean = true) =
+    Box(modifier) {
         val scroll = rememberScrollState()
         val middles = remember { mutableStateMapOf<Int, Int>() }
-        val now = dial.positions.indexOfFirst { it.selected }
         val still = LocalScaiUi.current.reduceMotion
-        val middle = middles[now]
-        // The strip rests with the mode of now in its middle, as a dial does.
-        LaunchedEffect(middle, scroll.viewportSize) { middle?.let { val x = it - scroll.viewportSize / 2; if (still) scroll.scrollTo(x) else scroll.animateScrollTo(x, Motion.plain()) } }
         val target = pending?.let { ModeKind.of(it.tag) }
+        // The strip rests with the mode of now in its middle, as a dial does. It turns with the tap, not later, when the camera has answered.
+        val middle = middles[dial.positions.indexOfFirst { if (target != null) it.kind == target else it.selected }]
+        LaunchedEffect(middle, scroll.viewportSize) { middle?.let { val x = it - scroll.viewportSize / 2; if (still) scroll.scrollTo(x) else scroll.animateScrollTo(x, Motion.plain()) } }
         Track(onPicture, blur) {
             Row(Modifier.fadeEnds(scroll).horizontalScroll(scroll).padding(4.dp), verticalAlignment = Alignment.CenterVertically) {
                 dial.positions.forEachIndexed { i, p ->
@@ -99,8 +99,18 @@ fun ModeStrip(dial: ModeDial, pending: ModeChoice?, onPosition: (ModePosition) -
                 }
             }
         }
-        dial.current?.takeIf { it.choices.size > 1 }?.let { p -> if (onPicture) Track(true, blur) { Variants(p, pending, onChoice) } else Variants(p, pending, onChoice) }
     }
+
+/**
+ * The ways to expose in the mode of now, or its scenes; nothing where there is only one. The row comes and goes when the camera has
+ * answered, so it belongs where neither the modes nor the shutter move for it, or a quick second tap would hit something else: above the
+ * modes where the controls stand on the bottom of the screen, below the shutter on a page, which is filled from the top.
+ */
+@Composable
+fun ModeVariants(dial: ModeDial, pending: ModeChoice?, onChoice: (ModeChoice) -> Unit, modifier: Modifier = Modifier, onPicture: Boolean = true, blur: Boolean = true) {
+    val p = dial.current?.takeIf { it.choices.size > 1 } ?: return
+    Box(modifier) { if (onPicture) Track(true, blur) { Variants(p, pending, onChoice) } else Variants(p, pending, onChoice) }
+}
 
 /** What the modes lie on. */
 @Composable
@@ -116,15 +126,16 @@ private fun Position(p: ModePosition, dial: ModeDial, busy: Boolean, modifier: M
     val title = t(p.kind?.title ?: "Other modes on this camera")
     val open = p.choices.isNotEmpty() || p.selected
     val why = if (open) null else t(ShootingModeController.whyNot(dial, p))
-    Row(
+    Box(
         modifier.touchFeedback(src, .95f).graphicsLayer { alpha = if (open) 1f else .45f; compositingStrategy = CompositingStrategy.ModulateAlpha }
             .then(if (p.selected) Modifier.well(Tokens.radiusPill.dp, on = true) else Modifier).clip(RoundedCornerShape(Tokens.radiusPill.dp))
             .clickable(src, null, role = Role.Tab) { tap(); onClick() }
             .semantics(mergeDescendants = true) { contentDescription = title; selected = p.selected; if (why != null) stateDescription = why }
             .heightIn(min = 38.dp).padding(horizontal = 13.dp, vertical = 6.dp),
-        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp),
+        contentAlignment = Alignment.CenterStart,
     ) {
-        if (busy) Spinner(size = 11.dp)
+        // In the margin before the word: if it took room, the strip would jump when it comes and when it goes.
+        if (busy) Spinner(Modifier.offset(x = (-11).dp), size = 9.dp)
         Text(name(p.kind), style = ScaiType.headline, fontSize = 14.sp, fontWeight = if (p.selected) FontWeight.SemiBold else FontWeight.Medium, color = ink, maxLines = 1, softWrap = false)
     }
 }

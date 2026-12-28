@@ -195,6 +195,30 @@ class ModeDialTest {
         r.until(ModeKind.MOVIE); assertTrue("at most the one under way and the last: ${r.cam.calls}", r.cam.calls.size <= 2)
     }
 
+    /** The former mode is still the one shown while the new one is on its way: a tap on it is a change of mind, not a tap on nothing. */
+    @Test fun aTapOnTheModeStillShownGoesBackToIt() {
+        val r = rig(exposure(all("ILME-FX30"), ValueTag.EXPO_M)); r.cam.setLatencyMs = { 200 }
+        val shown = r.dial
+        assertNull("nothing to do", r.modes.choose(shown.current!!))
+        val there = r.modes.choose(shown.at(ModeKind.MOVIE))!!
+        Thread.sleep(100); val back = r.modes.choose(shown.current!!)!!
+        runBlocking { withTimeout(8000) { listOf(there, back).joinAll() } }
+        r.until(ModeKind.M); assertEquals(r.cam.calls.toString(), 2, r.cam.calls.size); assertNull(r.modes.pending.value); assertTrue(r.seen.toString(), r.seen.isEmpty())
+    }
+
+    /** Over Wi-Fi the way to a photo mode is longer once the camera is in movies: the way is found when it is gone, not when it was tapped. */
+    @Test fun theWayIsFoundFromTheModeTheCameraIsInByThen() {
+        val r = rig(api(PropId.SHOOT_MODE, "shootMode", "still", *shootQx), api(PropId.EXPOSURE_MODE, "exposureMode", "Program Auto", *expoQx), model = "DSC-QX100"); r.cam.setLatencyMs = { 150 }
+        r.cam.onSet = { id, key -> if (id == PropId.SHOOT_MODE) r.cam.properties.update { l -> l.map {
+            if (it.id != PropId.EXPOSURE_MODE) it else if (key == "still") api(PropId.EXPOSURE_MODE, "exposureMode", "Program Auto", *expoQx)
+            else api(PropId.EXPOSURE_MODE, "exposureMode", "Program Auto", "Program Auto" to "expo.P", writable = false)
+        } } }
+        val shown = r.dial
+        val there = r.modes.choose(shown.at(ModeKind.MOVIE))!!; Thread.sleep(60); val then = r.modes.choose(shown.at(ModeKind.A))!!
+        runBlocking { withTimeout(8000) { listOf(there, then).joinAll() } }
+        r.until(ModeKind.A); assertEquals(listOf("set shootMode=movie", "set shootMode=still", "set exposureMode=Aperture"), r.cam.calls.toList()); assertTrue(r.seen.toString(), r.seen.isEmpty())
+    }
+
     @Test fun fromMoviesToAPhotoModeTakesTwoSteps() {
         val r = rig(api(PropId.SHOOT_MODE, "shootMode", "movie", *shootQx), api(PropId.EXPOSURE_MODE, "exposureMode", "Program Auto", "Program Auto" to "expo.P", writable = false), model = "DSC-QX100")
         // The camera only lists its exposure modes for photos once it takes photos, and that takes it a moment.

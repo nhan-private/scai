@@ -60,7 +60,8 @@ class ShootingModeController(
     /** The user tapped a position of the dial. */
     fun choose(position: ModePosition): Job? {
         val d = dial.value ?: return null
-        if (position.selected && position.current != null) return null
+        // While another mode is on its way, a tap on the one still shown goes back to it.
+        if (position.selected && position.current != null) return if (_pending.value == null) null else choose(position.current)
         val choice = d.pick(position, position.kind?.let { last[it] })
         if (choice != null) return choose(choice)
         errors.report(UserFacingException(whyNot(d, position), ErrorCategory.UNSUPPORTED), ACTION)
@@ -77,11 +78,19 @@ class ShootingModeController(
                     errors.guard(ACTION) {
                         if (store.now().status.recording) throw UserFacingException("Stop recording before you change the mode.", ErrorCategory.CAMERA_BUSY)
                         ScaiLog.i("Mode", "To ${choice.label} (${choice.tag})")
-                        for (step in choice.steps) go(step)
+                        for (step in way(choice)) go(step)
+                        // It is on its way until the dial shows it: a moment between the two would turn the strip back and forth.
+                        withTimeoutOrNull(SHOWN_MS) { dial.first { it == null || it.current?.current?.tag == choice.tag } }
                     }
                 } finally { _pending.compareAndSet(choice, null) }
             }
         }
+    }
+
+    /** The way to a mode starts at the one the camera is in by now, which another tap may have changed since [choice] was offered. */
+    private fun way(choice: ModeChoice): List<ModeStep> {
+        val offered = dial.value?.positions.orEmpty().flatMap { it.choices }
+        return (offered.firstOrNull { it == choice } ?: offered.firstOrNull { choice.tag != null && it.tag == choice.tag } ?: choice).steps
     }
 
     private suspend fun go(step: ModeStep) {
@@ -108,6 +117,7 @@ class ShootingModeController(
 
     companion object {
         const val ACTION = "Shooting mode"
+        private const val SHOWN_MS = 500L
         private const val ON_CAMERA = "The camera does not let the phone change the mode now. Choose it on the camera."
 
         /** Why a position of the dial cannot be chosen from here. */
