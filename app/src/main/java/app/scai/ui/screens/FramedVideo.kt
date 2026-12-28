@@ -67,7 +67,8 @@ internal fun BoxScope.FramedVideo(vm: AppViewModel, photo: FramePhoto, style: Fr
     var on by remember(photo, style, room) { mutableStateOf(false) }
     if (on) {
         val sheet by produceState<MovieSheet?>(null, photo, style, room) { value = withContext(Dispatchers.Default) { runCatching { frames.renderer.moving(photo, style, room.width, room.height) }.getOrNull() } }
-        sheet?.let { s -> Playing(photo, s, at, { at = it }) { problem -> on = false; if (problem) vm.toast(NOT_PLAYABLE, ToastKind.PROBLEM) } } ?: Spinner(size = 28.dp, color = Color.White)
+        // While a slow phone still works on the last pictures, the player's clock runs on past the end.
+        sheet?.let { s -> Playing(photo, s, at, { at = if (m.millis > 0) it.coerceAtMost(m.millis) else it }) { problem -> on = false; if (problem) vm.toast(NOT_PLAYABLE, ToastKind.PROBLEM) } } ?: Spinner(size = 28.dp, color = Color.White)
     }
     Row(Modifier.align(Alignment.BottomEnd).padding(4.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         StatusPill(if (on) LocalMediaRepository.formatDuration(at) + " / " + LocalMediaRepository.formatDuration(m.millis) else LocalMediaRepository.formatDuration(m.millis), Color.White, onPicture = true)
