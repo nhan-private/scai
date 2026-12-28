@@ -4,6 +4,8 @@ The unit tests run on the desktop Java, which is not Android: 0.6.0–0.6.6-beta
 every launch. So a version is released only after these steps, in this order:
 
 1. Full build: `./gradlew assembleDebug assembleRelease testDebugUnitTest lintDebug`, no failures.
+   Then use the app at random, with other orders each time: `SCAI_RANDOM_SEEDS=1-8 ./gradlew testDebugUnitTest --tests '*RandomUseTest'`.
+   It presses, slides and types whatever the pages offer while the camera changes its mode, records or goes away (0.8.0).
 2. `apksigner verify` and `zipalign -c -P 16` on the signed APK; the certificate must be the one below.
 3. **Install the signed release APK (not the debug build) on an emulator, once fresh and once over the previous
    version, open it, open every tab, and read logcat.** Any `FATAL EXCEPTION` stops the release. The emulator also
