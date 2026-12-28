@@ -1,4 +1,4 @@
-# SCAI 0.8.0-beta (versionCode 19) — 2026-12-26
+# SCAI 0.8.0-beta (versionCode 19) — 2026-12-28
 
 Three wishes of SCAI's owner, and the reason why SCAI could read so little from newer cameras. Contains everything of 0.7.2, which was
 built but never handed over. Updates in place over any 0.6.x and 0.7.x (same signing key). **Not yet tested on a real phone or with a
@@ -50,6 +50,8 @@ behind bars and panels through as far as letters on them stay readable.
 * The record button could go on showing the state from before a tap, until the camera's next report, when two reports came close together.
 * When the Monitor page opened in the very moment the camera connected, Live View could be started twice. The second stream went on after the page
   was closed: the camera had to send every picture twice, and the phone went on working. (Found by a test; not known how often it happens on a phone.)
+* While Live View ran, the whole Monitor page was built anew up to six times a second: for the frame rate, and for every reading of the camera's
+  settings even when nothing had changed. Now only the numbers that change are written again, which leaves more of the phone for the picture.
 * The last picture could come back onto the screen after the camera had gone or the source had been changed.
 * On cameras controlled over Wi-Fi with Sony's older remote API, a page that closed could switch off the Live View of the page that opened.
 * The files of a card that is read slowly were shown even when another camera had been connected in the meantime.
