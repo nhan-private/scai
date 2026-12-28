@@ -263,7 +263,7 @@ private fun Preview(vm: AppViewModel, draft: FrameDraft, opened: Opened?, modifi
     Box(modifier.onSizeChanged { size = it }, contentAlignment = Alignment.Center) {
         if (opened != null && opened.photo == null) EmptyState(Glyph.Warning, if (draft.photo.movie) t("SCAI cannot open this video.") else t("SCAI cannot open this photo."), opened.why?.let { t(it) } ?: t("The file may be damaged or in a format that this phone does not know."), tone = Tone.Orange)
         else shown?.let { Image(it.asImageBitmap(), name, Modifier.fillMaxSize(), contentScale = ContentScale.Fit) } ?: Spinner(size = 28.dp, color = Color.White)
-        opened?.photo?.let { p -> if (p.movie != null && shown != null) FramedVideo(vm, p, draft.style, size) }
+        opened?.photo?.let { p -> shown?.let { if (p.movie != null) FramedVideo(vm, p, draft.style, size, it) } }
     }
 }
 

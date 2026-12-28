@@ -106,3 +106,7 @@ the same, only unseen.
   - The same is true for its code for ARM processors, 64 and 32 bits, which phones have. It ran in an emulated processor (qemu 8.2.2).
   - Whole exports ran in Android 15 in an emulator: both ways of saving, H.264 and H.265, All-Intra, HLG, ProRes, upright videos, 12 and
     24 pictures per second, sound copied and encoded. The encoders there are software and reach only small sizes.
+  - The release file of SCAI itself, used by its own buttons, saves both ways on Android 10 and 15: an H.264 video as "Smaller", and an H.264
+    4:2:2 10-bit All-Intra video with uncompressed sound as "Straight" while another app is in front. The background service ran until the file
+    was complete, its notification then said so, and the original video stayed as it was. This check found two faults that the tests on the
+    computer cannot see; both are corrected: on Android 10 and 11 nothing could be saved, and from Android 15 the background service was refused.

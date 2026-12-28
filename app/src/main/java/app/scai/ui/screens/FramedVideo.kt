@@ -1,9 +1,11 @@
 package app.scai.ui.screens
 
 import android.content.Context
+import android.graphics.Bitmap
 import android.net.Uri
 import android.view.SurfaceView
 import androidx.annotation.OptIn
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -25,7 +27,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
@@ -59,16 +63,17 @@ import kotlinx.coroutines.withContext
 /**
  * Plays the video inside its frame, with sound and with the same drawing that makes the file. A change of the frame ends it; the button
  * goes on at the same moment. It holds a decoder of the phone, so it exists only while something is really playing.
+ * [still] is the picture that stays until the first one of the video is there.
  */
 @Composable
-internal fun BoxScope.FramedVideo(vm: AppViewModel, photo: FramePhoto, style: FrameStyle, room: IntSize) {
+internal fun BoxScope.FramedVideo(vm: AppViewModel, photo: FramePhoto, style: FrameStyle, room: IntSize, still: Bitmap) {
     val frames = vm.graph.frames; val m = photo.movie ?: return
     var at by remember(photo) { mutableLongStateOf(0L) }
     var on by remember(photo, style, room) { mutableStateOf(false) }
     if (on) {
         val sheet by produceState<MovieSheet?>(null, photo, style, room) { value = withContext(Dispatchers.Default) { runCatching { frames.renderer.moving(photo, style, room.width, room.height) }.getOrNull() } }
         // While a slow phone still works on the last pictures, the player's clock runs on past the end.
-        sheet?.let { s -> Playing(photo, s, at, { at = if (m.millis > 0) it.coerceAtMost(m.millis) else it }) { problem -> on = false; if (problem) vm.toast(NOT_PLAYABLE, ToastKind.PROBLEM) } } ?: Spinner(size = 28.dp, color = Color.White)
+        sheet?.let { s -> Playing(photo, s, still, at, { at = if (m.millis > 0) it.coerceAtMost(m.millis) else it }) { problem -> on = false; if (problem) vm.toast(NOT_PLAYABLE, ToastKind.PROBLEM) } } ?: Spinner(size = 28.dp, color = Color.White)
     }
     Row(Modifier.align(Alignment.BottomEnd).padding(4.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         StatusPill(if (on) LocalMediaRepository.formatDuration(at) + " / " + LocalMediaRepository.formatDuration(m.millis) else LocalMediaRepository.formatDuration(m.millis), Color.White, onPicture = true)
@@ -79,7 +84,7 @@ internal fun BoxScope.FramedVideo(vm: AppViewModel, photo: FramePhoto, style: Fr
 private const val NOT_PLAYABLE = "This phone has no decoder for this video, so it cannot be played here. Saving works."
 
 @Composable
-private fun Playing(photo: FramePhoto, sheet: MovieSheet, from: Long, onTime: (Long) -> Unit, onEnd: (problem: Boolean) -> Unit) {
+private fun Playing(photo: FramePhoto, sheet: MovieSheet, still: Bitmap, from: Long, onTime: (Long) -> Unit, onEnd: (problem: Boolean) -> Unit) {
     val context = LocalContext.current.applicationContext
     val film = remember(photo, sheet) { Film(context, photo, sheet, from) { onEnd(true) } }
     DisposableEffect(film) { onDispose { film.close() } }
@@ -87,7 +92,10 @@ private fun Playing(photo: FramePhoto, sheet: MovieSheet, from: Long, onTime: (L
     LaunchedEffect(film) { while (true) { film.time()?.let(onTime); delay(200) } }
     // The outline keeps the opening for the video layer as large as the video: on Android 10 and 11 it would clear the whole window.
     AndroidView({ SurfaceView(it).apply { clipToOutline = true; film.show(this) } }, Modifier.aspectRatio(sheet.width.toFloat() / sheet.height).pointerInput(film) { detectTapGestures { onEnd(false) } })
-    if (!film.visible) Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { Spinner(size = 28.dp, color = Color.White) }
+    // Until its first picture the video layer is black, so the still picture stays in front of it.
+    if (!film.visible) Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+        Image(still.asImageBitmap(), null, Modifier.fillMaxSize(), contentScale = ContentScale.Fit); Spinner(size = 28.dp, color = Color.White)
+    }
 }
 
 /** Android's video library with the frame as an effect. */
