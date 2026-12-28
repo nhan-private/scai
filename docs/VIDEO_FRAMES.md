@@ -73,6 +73,10 @@ included as separate files that can be replaced. Android's own software decoder 
 
 While a frame is being chosen, such a video is shown as a still picture; it can be saved, but not played inside the frame.
 
+The still picture of the other videos comes from Android's frame reader. It refuses some videos that the same Android plays (H.265 with 10 bits on
+emulated phones with Android 13, 14 and 15) and gives up on a busy phone. Then SCAI's decoder reads this one picture, in the editor and in the library;
+the video itself stays with the phone's decoder as long as Android lists one for its format.
+
 ## Ten bits for S-Log3
 
 S-Log3 needs 10 bits, or smooth skies show steps when the picture is graded. Phones write H.265 with 10 bits, H.264 only with 8. So a 10-bit video

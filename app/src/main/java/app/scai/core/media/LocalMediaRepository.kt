@@ -246,28 +246,30 @@ class LocalMediaRepository(
     suspend fun thumbnail(m: LocalMedia, px: Int = 320): Bitmap? = withContext(Dispatchers.IO) {
         thumbs.get(m.key)?.let { return@withContext it }
         val bmp = (if (m.kind == MediaKind.VIDEO) MovieStill.poster(context, m.uri, m.name, px) else null) ?: runCatching { resolver.loadThumbnail(m.uri, Size(px, px), null) }.getOrNull()
-            ?: when (m.kind) { MediaKind.RAW -> rawPreview(m.uri); MediaKind.VIDEO -> videoFrame(m.uri, px); else -> null }
+            ?: when (m.kind) { MediaKind.RAW -> rawPreview(m.uri); MediaKind.VIDEO -> videoFrame(m.uri, m.name, px); else -> null }
         bmp?.also { thumbs.put(m.key, it) }
     }
 
     /** Large still of a video for the full-screen viewer. Not kept in memory. */
     suspend fun poster(m: LocalMedia): Bitmap? = withContext(Dispatchers.IO) {
-        MovieStill.poster(context, m.uri, m.name, 1280) ?: runCatching { resolver.loadThumbnail(m.uri, Size(1280, 1280), null) }.getOrNull() ?: videoFrame(m.uri, 1280)
+        MovieStill.poster(context, m.uri, m.name, 1280) ?: runCatching { resolver.loadThumbnail(m.uri, Size(1280, 1280), null) }.getOrNull() ?: videoFrame(m.uri, m.name, 1280)
     }
 
     /** A page of the library asks for a dozen frames at once, and each of them holds one of the phone's decoders. */
     private val frames = Semaphore(2)
 
     /**
-     * A frame of a video that Android keeps no picture of, for example one in SCAI's private library. On a busy phone Android's reader
-     * gives up when the decoder is late, so it is asked again a little later.
+     * A frame of a video that Android keeps no picture of, for example one in SCAI's private library. Android's reader refuses some
+     * videos that the phone plays (ten bits, on emulated phones with Android 13 to 15) and gives up on a busy phone when the decoder
+     * is late: then SCAI's own decoder reads the frame. For a format that this one does not know, Android is asked again a little later.
      */
-    private suspend fun videoFrame(uri: Uri, px: Int): Bitmap? {
+    private suspend fun videoFrame(uri: Uri, name: String, px: Int): Bitmap? {
         for (wait in FRAME_WAITS) {
             delay(wait)
             frames.withPermit {
                 runCatching { MediaMetadataRetriever().use { r -> r.setDataSource(context, uri); r.getScaledFrameAtTime(-1, MediaMetadataRetriever.OPTION_CLOSEST_SYNC, px, px) } }.getOrNull()
             }?.let { return it }
+            if (wait == 0L) MovieStill.poster(context, uri, name, px, any = true)?.let { return it }
         }
         return null
     }
@@ -276,7 +278,7 @@ class LocalMediaRepository(
     suspend fun thumbnail(uri: Uri, kind: MediaKind?, px: Int = 200): Bitmap? = withContext(Dispatchers.IO) {
         thumbs.get(uri.toString())?.let { return@withContext it }
         val bmp = (if (kind == MediaKind.VIDEO) MovieStill.poster(context, uri, "video", px) else null) ?: runCatching { resolver.loadThumbnail(uri, Size(px, px), null) }.getOrNull()
-            ?: when (kind) { MediaKind.RAW, null -> rawPreview(uri); MediaKind.VIDEO -> videoFrame(uri, px); else -> null }
+            ?: when (kind) { MediaKind.RAW, null -> rawPreview(uri); MediaKind.VIDEO -> videoFrame(uri, "video", px); else -> null }
         bmp?.also { thumbs.put(uri.toString(), it) }
     }
 

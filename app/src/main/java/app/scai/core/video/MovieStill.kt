@@ -30,18 +30,21 @@ internal object MovieStill {
 
     /**
      * The middle of a video in a format that phones show in wrong colours or not at all (4:2:2, 4:4:4, ProRes: what an FX30 records in 10 bits);
-     * null for every other video, of which Android makes a good picture itself. At most [long] pixels at its longer side.
+     * null for every other video, of which Android makes a good picture itself, unless [any] is set: Android was asked and gave none.
+     * At most [long] pixels at its longer side.
      */
-    suspend fun poster(context: Context, uri: Uri, name: String, long: Int): Bitmap? = if (!SoftDecoder.available) null else try {
+    suspend fun poster(context: Context, uri: Uri, name: String, long: Int, any: Boolean = false): Bitmap? = if (!SoftDecoder.available) null else try {
         MovieSource.open(context, uri, name).use { m ->
-            val v = m.index?.video?.takeIf { it.coding.unusual }; val kind = v?.coding?.kind
-            if (v == null || kind == null) null else one.withLock {
+            val v = m.index?.video
+            if (!any && v?.coding?.unusual != true) null else one.withLock {
                 val x = m.extractor()
                 try {
                     val at = (0 until x.trackCount).firstOrNull { x.getTrackFormat(it).getString(MediaFormat.KEY_MIME).orEmpty().startsWith("video/") }
-                    if (at == null) null else {
-                        x.selectTrack(at); x.seekTo((v.seconds * 500_000).toLong(), MediaExtractorCompat.SEEK_TO_CLOSEST_SYNC)
-                        read(x, x.getTrackFormat(at), kind, v.entry.takeIf { kind == SoftDecoder.Kind.PRORES }, long)?.first
+                    val f = at?.let(x::getTrackFormat); val kind = if (v != null) v.coding.kind else MovieDecoders.kind(f?.getString(MediaFormat.KEY_MIME))
+                    if (f == null || kind == null) null else {
+                        val half = v?.let { (it.seconds * 500_000).toLong() } ?: runCatching { f.getLong(MediaFormat.KEY_DURATION) / 2 }.getOrDefault(0L)
+                        x.selectTrack(at); x.seekTo(half, MediaExtractorCompat.SEEK_TO_CLOSEST_SYNC)
+                        read(x, f, kind, v?.entry?.takeIf { kind == SoftDecoder.Kind.PRORES }, long)?.first
                     }
                 } finally { x.release() }
             }

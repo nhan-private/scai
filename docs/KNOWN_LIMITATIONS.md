@@ -63,8 +63,8 @@ checked; the tables of [phase 17.5](phase17_5/PHASE_17_5_KNOWN_LIMITATIONS.md) g
   bitrate (up to what the phone's encoder can do), the sound and the camera data; the dialog names whatever could not be kept.
   [How and why](VIDEO_FRAMES.md).
 * Phones write 4:2:0, and ten bits only in H.265 from Android 13 on where the encoder offers it. For grading S-Log3 use the original.
-* H.264 and H.265 with 4:2:2 or 10 bits, All-Intra and ProRes are read by SCAI's own decoder on the processor: slow at 4K, and such a video does
-  not play inside the frame before it is saved. RAW and MXF recordings cannot be read.
+* H.264 with 10 bits, H.264 and H.265 with 4:2:2 or 4:4:4, and ProRes are read by SCAI's own decoder on the processor: slow at 4K, and such a video
+  does not play inside the frame before it is saved. RAW and MXF recordings cannot be read.
 * Nothing of this has run on a real phone or with a recording of a real camera yet.
 * No Live Photos: Sony cameras do not take them. RAW photos use the JPEG inside the file.
 * The makers' product pictures are not part of SCAI. The phone loads them from the makers' sites: Sony's by itself, for private use (can be

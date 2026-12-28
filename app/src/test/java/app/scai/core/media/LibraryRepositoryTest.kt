@@ -173,6 +173,18 @@ class LibraryRepositoryTest {
         for (b in listOf(repo.thumbnail(m), repo.poster(m), repo.thumbnail(m.uri.buildUpon().fragment("again").build(), MediaKind.VIDEO))) { val off = MovieCheck.difference(should, b!!); println("${b.width} × ${b.height}: $off"); assertTrue("$off", off < 8) }
     }
 
+    /** Seen in emulators with Android 13, 14 and 15: their reader refuses ten bits (what an FX30 records in HEVC), and the tile stayed without a picture. */
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    @Test fun aVideoThatAndroidsReaderRefusesHasItsPictureAllTheSame() = runBlocking {
+        assumeTrue("no libraries for this computer", HostVideo.ready)
+        for (n in listOf("hlg.mp4", "plain.mp4")) {
+            val f = File(dir, n).apply { writeBytes(LibraryRepositoryTest::class.java.getResource("/video/$n")!!.readBytes()) }; repo.refresh(false)
+            val m = repo.items.value.single { it.name == n }; val should = MovieLoader(ctx).open(Uri.fromFile(f), n).small
+            for (b in listOf(repo.thumbnail(m), repo.poster(m), repo.thumbnail(m.uri.buildUpon().fragment("again").build(), MediaKind.VIDEO))) { val off = MovieCheck.difference(should, b!!); println("$n ${b.width} × ${b.height}: $off"); assertTrue("$n: $off", off < 8) }
+            assertTrue(f.delete())
+        }
+    }
+
     /** Seen in an emulator: Android's reader gave up on the frame of a private video, and its tile stayed without a picture. */
     @Test fun aFrameThatAndroidFindsLateIsShownAllTheSame() = runBlocking {
         val f = File(dir, "C0001.MP4").apply { writeBytes(ByteArray(2000)) }

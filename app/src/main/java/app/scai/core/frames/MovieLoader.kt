@@ -5,6 +5,7 @@ import android.content.Context
 import android.graphics.Bitmap
 import android.media.AudioFormat
 import android.media.MediaCodecInfo.CodecProfileLevel
+import android.media.MediaCodecList
 import android.media.MediaFormat
 import android.media.MediaMetadataRetriever
 import android.net.Uri
@@ -96,7 +97,8 @@ class MovieLoader(private val context: Context) {
             val kind = v?.coding?.kind ?: when (f.mime()) { MediaFormat.MIMETYPE_VIDEO_AVC -> SoftDecoder.Kind.AVC; MediaFormat.MIMETYPE_VIDEO_HEVC -> SoftDecoder.Kind.HEVC; else -> null }
             val own = v?.coding?.unusual == true
             val phone = if (own) null else runCatching { retriever(m.uri, name) { r -> r.still(moment, long) } }.onFailure { ScaiLog.w("Frames", "$name: ${it.javaClass.simpleName}: ${it.message}") }.getOrNull()
-            soft = phone == null; still = phone?.let { Still(it, moment) } ?: kind?.takeIf { SoftDecoder.available }?.let { k -> MovieStill.read(x, f, k, v?.entry?.takeIf { _ -> k == SoftDecoder.Kind.PRORES }, long)?.let { (b, t) -> Still(b, t) } }
+            // That Android's reader gave no picture can have other causes than the video: a busy phone, or an Android that refuses ten bits there.
+            soft = own || phone == null && !decodes(f); still = phone?.let { Still(it, moment) } ?: kind?.takeIf { SoftDecoder.available }?.let { k -> MovieStill.read(x, f, k, v?.entry?.takeIf { _ -> k == SoftDecoder.Kind.PRORES }, long)?.let { (b, t) -> Still(b, t) } }
         } finally { x.release() }
         if (still == null) throw UserFacingException(UNREADABLE)
         val f = tracks.first { it.mime().startsWith("video/") }; val a = tracks.firstOrNull { it.mime().startsWith("audio/") }; val s = m.index?.sounds?.firstOrNull()
@@ -122,6 +124,11 @@ class MovieLoader(private val context: Context) {
     }
 
     private class Still(val picture: Bitmap, val at: Long)
+    /** Whether the phone says that it has a decoder for this kind of video in this size; how fast that one is does not matter for making a file. */
+    private fun decodes(f: MediaFormat): Boolean = runCatching {
+        val q = MediaFormat.createVideoFormat(f.mime(), f.int(MediaFormat.KEY_WIDTH), f.int(MediaFormat.KEY_HEIGHT)); f.int(MediaFormat.KEY_PROFILE).takeIf { it > 0 }?.let { q.setInteger(MediaFormat.KEY_PROFILE, it) }
+        MediaCodecList(MediaCodecList.REGULAR_CODECS).findDecoderForFormat(q) != null
+    }.getOrDefault(false)
     private fun millis(v: Mp4Index.Video?, f: MediaFormat): Long = v?.seconds?.takeIf { it > 0 }?.let { (it * 1000).toLong() } ?: (f.long(MediaFormat.KEY_DURATION) / 1000)
 
     private fun MediaMetadataRetriever.still(at: Long, long: Int): Bitmap? {
