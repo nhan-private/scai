@@ -417,13 +417,13 @@ private fun PhotoStrip(vm: AppViewModel, draft: FrameDraft) {
 @Composable
 private fun FrameTab(vm: AppViewModel, draft: FrameDraft, photo: FramePhoto?, group: String) {
     val frames = vm.graph.frames
-    val memory by frames.memory.collectAsState(); val version by frames.pictures.version.collectAsState()
+    val memory by frames.memory.collectAsState(); val looks = gearLooks(frames.pictures, photo?.info?.body, photo?.info?.glass)
     val list = remember(group, memory.favorites) { FrameTemplates.all.filter { if (group == "") it.id in memory.favorites else it.category.name == group } }
     val state = rememberLazyListState()
     LaunchedEffect(group) { state.scrollToItem(list.indexOfFirst { it.id == draft.style.template }.coerceAtLeast(0)) }
     Tiles(state) {
         items(list, key = { it.id }) { f ->
-            val small by produceState<Bitmap?>(null, photo, f.id, version, memory.author, memory.avatar) { photo?.let { value = frames.thumbnail(it, frames.designed(f, memory), 420, 300) } }
+            val small by produceState<Bitmap?>(null, photo, f.id, looks, memory.author, memory.avatar) { photo?.let { value = frames.thumbnail(it, frames.designed(f, memory), 420, 300) } }
             Sample(t(f.title), small, f.id == draft.style.template) { frames.switchTo(f.id) }
         }
     }
@@ -496,12 +496,12 @@ private fun ColumnScope.MarginsTab(vm: AppViewModel, style: FrameStyle, template
 @Composable
 private fun RecipesTab(vm: AppViewModel, photo: FramePhoto?) {
     val frames = vm.graph.frames
-    val memory by frames.memory.collectAsState(); val version by frames.pictures.version.collectAsState()
+    val memory by frames.memory.collectAsState(); val looks = gearLooks(frames.pictures, photo?.info?.body, photo?.info?.glass)
     var removing by remember { mutableStateOf<app.scai.domain.FrameRecipe?>(null) }
     if (memory.recipes.isEmpty()) Text(t("A style keeps the frame with everything you set in it. It fits every photo."), style = ScaiType.caption, color = ScaiColors.TextSecondary, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth().padding(horizontal = 32.dp))
     else Tiles {
         items(memory.recipes, key = { it.id }) { r ->
-            val small by produceState<Bitmap?>(null, photo, r.style, version) { photo?.let { value = frames.thumbnail(it, r.style, 420, 300) } }
+            val small by produceState<Bitmap?>(null, photo, r.style, looks) { photo?.let { value = frames.thumbnail(it, r.style, 420, 300) } }
             Box {
                 Sample(r.name, small, false) { frames.applyRecipe(r) }
                 GlassIconButton(Glyph.Trash, t("Delete the style %s", r.name), { removing = r }, Modifier.align(Alignment.TopEnd).padding(4.dp), size = 28.dp, onPicture = true)

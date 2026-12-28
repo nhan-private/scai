@@ -230,7 +230,7 @@ internal fun MakerPicturesDialog(onDismiss: () -> Unit, onLoad: () -> Unit) = Gl
 @Composable
 private fun GearRow(vm: AppViewModel, photo: String, now: Gear?, all: List<Gear>, onPick: (Gear) -> Unit): Gear? = key(photo, all) {
     val frames = vm.graph.frames
-    val settings by vm.settings.collectAsState(); val states by frames.pictures.states.collectAsState(); val version by frames.pictures.version.collectAsState()
+    val settings by vm.settings.collectAsState(); val states by frames.pictures.states.collectAsState()
     val at = all.indexOfFirst { it.code == now?.code }
     val state = rememberLazyListState((at - 1).coerceAtLeast(0))
     // A camera or a lens found by its name can lie far away in the row.
@@ -239,7 +239,7 @@ private fun GearRow(vm: AppViewModel, photo: String, now: Gear?, all: List<Gear>
     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
         GearGroups(all, seen, state)
         LazyRow(Modifier.fillMaxWidth(), state, contentPadding = PaddingValues(horizontal = EDGE), horizontalArrangement = Arrangement.spacedBy(9.dp)) {
-            items(all, key = { it.code }) { g -> GearTile(vm, g, g.code == now?.code, settings.loads(g.maker), states[g.pictured] == GearPicture.Loading, version) { onPick(g) } }
+            items(all, key = { it.code }) { g -> GearTile(vm, g, g.code == now?.code, settings.loads(g.maker), states[g.pictured] == GearPicture.Loading) { onPick(g) } }
         }
     }
     seen
@@ -247,11 +247,11 @@ private fun GearRow(vm: AppViewModel, photo: String, now: Gear?, all: List<Gear>
 
 /** A picture as in a shop, with the name below. */
 @Composable
-private fun GearTile(vm: AppViewModel, g: Gear, on: Boolean, wanted: Boolean, loading: Boolean, version: Int, onClick: () -> Unit) {
+private fun GearTile(vm: AppViewModel, g: Gear, on: Boolean, wanted: Boolean, loading: Boolean, onClick: () -> Unit) {
     val frames = vm.graph.frames
     // Only what stays on the screen is loaded, not what a quick swipe passes.
     LaunchedEffect(g.code, wanted) { delay(250); frames.fetch(g) }
-    val picture by produceState<Bitmap?>(null, g.code, version) { value = withContext(Dispatchers.Default) { frames.renderer.gearPicture(g, 240) } }
+    val picture by produceState<Bitmap?>(null, g.code, gearLooks(frames.pictures, g)) { value = withContext(Dispatchers.Default) { frames.renderer.gearPicture(g, 240) } }
     Column(Modifier.width(106.dp).clip(RoundedCornerShape(13.dp)).selectable(on, role = Role.RadioButton, onClick = onClick).semantics { contentDescription = g.label }, horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(5.dp)) {
         Box(Modifier.fillMaxWidth().height(if (lowWindow()) 56.dp else 68.dp).then(if (on) Modifier.border(2.5.dp, Color.White, RoundedCornerShape(13.dp)) else Modifier).padding(if (on) 1.dp else 2.dp).clip(RoundedCornerShape(12.dp)).background(Color(0xFFDFE1E6)).padding(6.dp), contentAlignment = Alignment.Center) {
             picture?.let { Image(it.asImageBitmap(), null, Modifier.fillMaxSize(), contentScale = ContentScale.Fit) } ?: if (loading) Spinner(size = 18.dp, color = Color(0xFF5A6070)) else ScaiIcon(if (g is Lens) Glyph.Aperture else Glyph.Camera, null, Modifier.size(24.dp), tint = Color(0xFF9CA1AC))

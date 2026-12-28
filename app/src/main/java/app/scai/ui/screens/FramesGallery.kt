@@ -56,7 +56,9 @@ import app.scai.core.frames.Category
 import app.scai.core.frames.FramePhoto
 import app.scai.core.frames.FrameTemplate
 import app.scai.core.frames.FrameTemplates
+import app.scai.core.frames.Gear
 import app.scai.core.frames.GearPicture
+import app.scai.core.frames.GearPictures
 import app.scai.core.frames.SamplePhoto
 import app.scai.domain.FramesController
 import app.scai.ui.AppViewModel
@@ -165,7 +167,6 @@ private val CARD = 18.dp
 @Composable
 private fun FrameCard(vm: AppViewModel, f: FrameTemplate, own: app.scai.domain.DraftPhoto?, liked: Boolean, onLike: () -> Unit, onClick: () -> Unit) {
     val frames = vm.graph.frames; val context = LocalContext.current
-    val version by frames.pictures.version.collectAsState()
     // Frames with a name show the person's own, once SCAI knows it.
     val memory by frames.memory.collectAsState(); val style = remember(f.id, memory.author, memory.avatar) { frames.designed(f, memory) }
     var broken by remember(own) { mutableStateOf(false) }
@@ -174,8 +175,9 @@ private fun FrameCard(vm: AppViewModel, f: FrameTemplate, own: app.scai.domain.D
         value = try { withContext(Dispatchers.Default) { own?.let { frames.photo(it) } ?: SamplePhoto.of(context, f) } } catch (e: CancellationException) { throw e } catch (_: Throwable) { broken = true; null }
     }
     // The place of the picture first, then the picture: the wall does not jump while it is drawn.
-    val shape by produceState<Float?>(null, photo, version, style) { photo?.let { p -> value = withContext(Dispatchers.Default) { frames.renderer.shape(p, style) } } }
-    val picture by produceState<Bitmap?>(null, photo, version, style) { photo?.let { value = frames.thumbnail(it, style, CARD_WIDTH, CARD_WIDTH * 2) } }
+    val looks = gearLooks(frames.pictures, photo?.info?.body, photo?.info?.glass)
+    val shape by produceState<Float?>(null, photo, looks, style) { photo?.let { p -> value = withContext(Dispatchers.Default) { frames.renderer.shape(p, style) } } }
+    val picture by produceState<Bitmap?>(null, photo, looks, style) { photo?.let { value = frames.thumbnail(it, style, CARD_WIDTH, CARD_WIDTH * 2) } }
     val name = t(f.title); val top = RoundedCornerShape(topStart = CARD, topEnd = CARD)
     GlassSurface(Modifier.fillMaxWidth(), radius = CARD, kind = GlassKind.Tile) {
         Column {
@@ -197,6 +199,16 @@ private fun FrameCard(vm: AppViewModel, f: FrameTemplate, own: app.scai.domain.D
         }
         Heart(liked, t("Favourite: %s", name), onLike, Modifier.align(Alignment.BottomEnd))
     }
+}
+
+/**
+ * Changes when a picture of this camera or this lens arrives. The gallery loads a dozen of them at the same time: a card that began anew with
+ * each would stay empty until the last one had come.
+ */
+@Composable
+internal fun gearLooks(pictures: GearPictures, gear: Gear?, other: Gear? = null): String {
+    val version by pictures.version.collectAsState()
+    return remember(version, gear, other) { pictures.stamp(gear, other) }
 }
 
 /** A plain outline: the picture is the point of the card, not its buttons. */

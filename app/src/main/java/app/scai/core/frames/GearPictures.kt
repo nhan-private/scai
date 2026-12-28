@@ -169,7 +169,7 @@ class GearPictures(private val context: Context, private val open: (URL, Network
     private fun changed(what: String? = null) { if (what == null) all.incrementAndGet() else stamps.merge(what, 1, Int::plus); _version.update { it + 1 } }
     private val stamps = ConcurrentHashMap<String, Int>(); private val all = AtomicInteger()
     /** Changes when a picture of [gear] changes: a frame that shows other gear does not have to be drawn again. */
-    fun stamp(vararg gear: Gear?): String = gear.joinToString("-", "${all.get()}:") { g -> if (g == null) "" else "${stamps[g.code] ?: 0}.${stamps[g.pictured] ?: 0}.${GearSource.back(g)?.let { stamps[it.name] } ?: 0}" }
+    fun stamp(gear: Gear?, other: Gear? = null): String = listOf(gear, other).joinToString("-", "${all.get()}:") { g -> if (g == null) "" else "${stamps[g.code] ?: 0}.${stamps[g.pictured] ?: 0}.${GearSource.back(g)?.let { stamps[it.name] } ?: 0}" }
 
     // ---- the makers' pictures
 

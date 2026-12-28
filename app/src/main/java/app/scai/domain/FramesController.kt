@@ -298,7 +298,8 @@ class FramesController(private val context: Context, private val settings: Setti
     /** The framed photo in a small size, for the gallery and for the row of frames in the editor. */
     suspend fun thumbnail(photo: FramePhoto, style: FrameStyle, w: Int, h: Int): Bitmap {
         val key = "${style.hashCode()}|${photo.key}|${photo.info.hashCode()}|${pictures.stamp(photo.info.body, photo.info.glass)}|$w|$h"
-        return thumbs.get(key) ?: drawing.withPermit { thumbs.get(key) ?: withContext(Dispatchers.Default) { renderer.preview(photo, style, w, h) }.also { thumbs.put(key, it) } }
+        // Kept even when nobody waits for it any more: the card may only have been scrolled away for a moment.
+        return thumbs.get(key) ?: drawing.withPermit { thumbs.get(key) ?: withContext(Dispatchers.Default) { renderer.preview(photo, style, w, h).also { thumbs.put(key, it) } } }
     }
 
     companion object { const val MOST_PHOTOS = 30 }
