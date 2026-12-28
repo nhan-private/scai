@@ -6,12 +6,14 @@ import android.graphics.Color
 import androidx.compose.ui.test.doubleClick
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isDialog
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeLeft
 import androidx.compose.ui.test.longClick
@@ -107,6 +109,34 @@ class LibraryUiTest {
         photo.performTouchInput { swipeLeft() }
         compose.waitUntil(5_000) { shown("DSC00002.JPG") }
         button("File details").performClick(); compose.waitForIdle(); shot("library_viewer_details")
+    }
+
+    /** An album is made, a file taken out of it again, and the album deleted. The files themselves stay. */
+    @Test fun albums() {
+        open("vi")
+        fun t(text: String) = tr("vi", text)
+        fun text(s: String) = compose.onAllNodes(hasText(s)).onFirst()
+        fun shown(s: String) = compose.onAllNodes(hasText(s)).fetchSemanticsNodes().isNotEmpty()
+        fun file(n: Int) = compose.onAllNodes(hasContentDescription("DSC0000$n.JPG")).fetchSemanticsNodes().isNotEmpty()
+        fun picture(name: String) { compose.waitForIdle(); compose.mainClock.advanceTimeBy(1200); compose.waitForIdle(); ScreenPicture.save("build/screenshots/$name.png") }
+        button("DSC00001.JPG").performTouchInput { longClick() }; compose.waitForIdle()
+        button("DSC00002.JPG").performClick(); compose.waitForIdle()
+        button(t("Add to album")).performClick(); compose.waitForIdle()
+        text(t("New album…")).performClick(); compose.waitForIdle()
+        compose.onNode(hasSetTextAction() and hasAnyAncestor(isDialog())).performTextInput("Đám cưới"); compose.waitForIdle()
+        compose.onNode(hasText(t("Create album")) and hasAnyAncestor(isDialog())).performClick()
+        compose.waitUntil(5_000) { shown("Đám cưới · 2") }
+        text("Đám cưới · 2").performClick()
+        compose.waitUntil(5_000) { file(1) && !file(3) }
+        shot("library_album_vi")
+        button("DSC00001.JPG").performTouchInput { longClick() }; compose.waitForIdle()
+        button(t("Add to album")).performClick(); picture("library_album_choice_vi")
+        text(t("Remove from “%s”").format("Đám cưới")).performClick()
+        compose.waitUntil(5_000) { shown("Đám cưới · 1") && !file(1) && file(2) }
+        text(t("Delete album")).performClick(); picture("library_album_delete_vi")
+        compose.onNode(hasText(t("Delete album")) and hasAnyAncestor(isDialog())).performClick()
+        compose.waitUntil(5_000) { !shown("Đám cưới · 1") && (1..4).all(::file) }
+        assertEquals("the files stay", 4, MediaWriter.privateDir(app).listFiles()!!.count { it.name.endsWith(".JPG") })
     }
 
     /** Android 14 and later: only some files were picked. SCAI shows those and offers to pick more, instead of reporting "no access". */

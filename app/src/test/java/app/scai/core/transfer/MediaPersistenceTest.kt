@@ -210,6 +210,24 @@ class MediaPersistenceTest {
         assertArrayEquals(bytes, File(writer.privateDir, "C0001.MP4").readBytes())
     }
 
+    /** When not a byte is left on the phone, SCAI's own list cannot be written either: copying goes on, and nothing closes the app. */
+    @Test fun aListThatCannotBeWrittenStopsNothing() {
+        val list = TransferDatabase(ctx)
+        list.insert(TransferRecord(name = "OLD.JPG", kind = MediaKind.PHOTO, origin = TransferOrigin.CARD_IMPORT,
+            cameraModel = cam.model, cameraSerial = cam.serial, sourceId = "old", expectedSize = 10, state = TransferState.SAVED))
+        list.writableDatabase.execSQL("PRAGMA query_only=1")
+        val tm = TransferManager(settings, list, writer, scope)
+        val a = send(tm, "DSC00031.JPG", SimulatedSonyCamera.fakeJpeg(50_000)); val b = send(tm, "DSC00032.JPG", SimulatedSonyCamera.fakeJpeg(60_000))
+        assertEquals(listOf(TransferState.SAVED, TransferState.SAVED), listOf(a.state, b.state))
+        assertTrue("an entry for each", a.id != b.id)
+        val bytes = mp4(100_000); val file = item.copy(size = bytes.size.toLong())
+        tm.session = CardSession(mapOf(file to bytes))
+        assertEquals(1, tm.enqueue(listOf(file), TransferOrigin.CARD_IMPORT))
+        assertTrue("files from the card are still copied", waitFor { tm.items.value.firstOrNull { it.name == file.name }?.state == TransferState.SAVED })
+        tm.remove(b.id); assertEquals(listOf(file.name, a.name), tm.items.value.map { it.name })
+        tm.clearFinished(); assertTrue(tm.items.value.isEmpty())
+    }
+
     @Test fun aCardImportInterruptedByClosingTheAppResumesAfterRestart() {
         val bytes = mp4(200_000)
         val file = item.copy(name = "C0002.MP4", size = bytes.size.toLong())

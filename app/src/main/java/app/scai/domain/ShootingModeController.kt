@@ -75,7 +75,7 @@ class ShootingModeController(
                 if (_pending.value !== choice) return@withLock
                 try {
                     errors.guard(ACTION) {
-                        if (store.status.value.recording) throw UserFacingException("Stop recording before you change the mode.", ErrorCategory.CAMERA_BUSY)
+                        if (store.state.value.status.recording) throw UserFacingException("Stop recording before you change the mode.", ErrorCategory.CAMERA_BUSY)
                         ScaiLog.i("Mode", "To ${choice.label} (${choice.tag})")
                         for (step in choice.steps) go(step)
                     }
@@ -87,7 +87,7 @@ class ShootingModeController(
     private suspend fun go(step: ModeStep) {
         changeable(step.prop)
         // The exposure modes for photos are only listed once the camera has gone from movies to photos.
-        val p = withTimeoutOrNull(waitMs) { store.properties.map { list -> list.firstOrNull { it.id == step.prop && it.writable && step.option(it) != null } }.first { it != null } }
+        val p = withTimeoutOrNull(waitMs) { store.state.map { st -> st.properties.firstOrNull { it.id == step.prop && it.writable && step.option(it) != null } }.first { it != null } }
             ?: throw UnsupportedByCameraException("The camera does not offer this value.")
         val option = step.option(p)!!
         if (p.currentKey != option.key) controls.setVerifiedExclusive(p, option.key, verifyMs)
@@ -95,15 +95,15 @@ class ShootingModeController(
 
     /** Waits until the camera takes a change of [id], and asks it to let the phone decide where that is what holds it up. */
     private suspend fun changeable(id: PropId) {
-        fun now(): CameraProp? = store.properties.value.firstOrNull { it.id == id }
+        fun now(): CameraProp? = store.state.value.prop(id)
         val p = now() ?: throw UnsupportedByCameraException(ON_CAMERA)
         if (p.writable) return
-        DialPriority.of(store.properties.value)?.takeIf { !it.phoneDecides }?.let { d ->
+        DialPriority.of(store.state.value.properties)?.takeIf { !it.phoneDecides }?.let { d ->
             controls.setVerifiedExclusive(d.prop, d.target.key, verifyMs)
             _notices.tryEmit("SCAI now decides the camera's settings until you disconnect. To give them back, open Control.")
         }
         // Also without a hand-over: from movies to photos, an older camera needs a moment until it takes an exposure mode.
-        withTimeoutOrNull(waitMs) { store.properties.first { list -> list.any { it.id == id && it.writable } } } ?: throw UnsupportedByCameraException(ON_CAMERA)
+        withTimeoutOrNull(waitMs) { store.state.first { st -> st.properties.any { it.id == id && it.writable } } } ?: throw UnsupportedByCameraException(ON_CAMERA)
     }
 
     companion object {

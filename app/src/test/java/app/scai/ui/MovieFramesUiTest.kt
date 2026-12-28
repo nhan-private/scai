@@ -13,6 +13,7 @@ import androidx.compose.ui.test.onLast
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextReplacement
+import app.scai.HostVideo
 import app.scai.MainActivity
 import app.scai.RealImageDecoder
 import app.scai.RealRegionDecoder
@@ -34,6 +35,7 @@ import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
+import org.junit.Assume.assumeTrue
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
@@ -57,6 +59,7 @@ class MovieFramesUiTest {
 
     /** The encoders of an ordinary phone: H.264 and H.265 up to 4K at 60 pictures per second. */
     @Before fun phone() {
+        assumeTrue("no libraries for this computer", HostVideo.ready)
         fun encoder(name: String, mime: String, profile: Int, level: Int) = MediaCodecInfoBuilder.newBuilder().setName(name).setIsEncoder(true).setIsHardwareAccelerated(true).setCapabilities(
             MediaCodecInfoBuilder.CodecCapabilitiesBuilder.newBuilder().setIsEncoder(true).setMediaFormat(MediaFormat().apply { setString(MediaFormat.KEY_MIME, mime) })
                 .setProfileLevels(arrayOf(CodecProfileLevel().apply { this.profile = profile; this.level = level })).setColorFormats(intArrayOf(MediaCodecInfo.CodecCapabilities.COLOR_FormatSurface)).build()).build()

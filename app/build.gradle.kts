@@ -143,4 +143,6 @@ tasks.withType<Test>().configureEach {
     systemProperty("robolectric.dependency.dir", robolectricDir.get().asFile.absolutePath)
     maxHeapSize = "3g"
     systemProperty("roborazzi.test.record", "true")
+    // SCAI's video decoders built for this computer, see HostVideo.kt. Without them the tests that need them are skipped.
+    providers.systemProperty("scai.video.libs").orNull?.let { systemProperty("scai.video.libs", it) }
 }

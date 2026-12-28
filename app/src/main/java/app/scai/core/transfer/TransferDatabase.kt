@@ -92,7 +92,12 @@ class TransferDatabase(context: Context) : SQLiteOpenHelper(context, "scai_libra
         put("created_at", r.createdAt); put("updated_at", r.updatedAt)
     }
 
-    @Synchronized fun insert(r: TransferRecord): TransferRecord = r.copy(id = writableDatabase.insert("transfers", null, values(r)))
+    /** A phone that is full to the last byte cannot take the entry: it then gets a number above all others and lasts until SCAI closes. */
+    @Synchronized fun insert(r: TransferRecord): TransferRecord {
+        val id = runCatching { writableDatabase.insert("transfers", null, values(r)) }.getOrDefault(-1L)
+        return r.copy(id = if (id >= 0) id else NOT_WRITTEN + unwritten++)
+    }
+    private var unwritten = 0L
 
     @Synchronized fun update(r: TransferRecord) {
         writableDatabase.update("transfers", values(r), "id=?", arrayOf(r.id.toString()))
@@ -239,5 +244,6 @@ class TransferDatabase(context: Context) : SQLiteOpenHelper(context, "scai_libra
     companion object {
         /** v1: Phase 02–12. v2: Phase 13 `hidden` column (P12-K3). */
         const val DB_VERSION = 2
+        const val NOT_WRITTEN = 1L shl 40
     }
 }

@@ -108,16 +108,21 @@ class TransferManager(
             // Partial files left by a previous run that was killed mid-transfer (never published). The clock that dates files
             // runs a few milliseconds behind, so a file of this run could look older than its start: leave the last seconds alone.
             runCatching { writer.cleanupOrphans(before = startedAt - 2_000) }.onFailure { ScaiLog.w(TAG, "Orphan cleanup failed", it) }
-            db.failInterrupted(before = startedAt, reason = INTERRUPTED)
-            // In-memory records are always newer than the stored history: a transfer that started
-            // while the history was loading must not be overwritten by its older database row.
-            db.recent(400).forEach { records.putIfAbsent(it.id, it) }
+            inList {
+                db.failInterrupted(before = startedAt, reason = INTERRUPTED)
+                // In-memory records are always newer than the stored history: a transfer that started
+                // while the history was loading must not be overwritten by its older database row.
+                db.recent(400).forEach { records.putIfAbsent(it.id, it) }
+            }
             emit(force = true)
             worker()
         }
     }
 
     // ------------------------------------------------------------------ state
+
+    /** SCAI's own list lies on the phone too. When not a byte is left there, copying goes on without it, and nothing closes the app. */
+    private fun inList(block: () -> Unit) { runCatching(block).onFailure { ScaiLog.w(TAG, "The list of transfers could not be written", it) } }
 
     /**
      * Records a state change. Every state change is published immediately; only byte-progress
@@ -127,7 +132,7 @@ class TransferManager(
     private fun put(r: TransferRecord, persist: Boolean = true) {
         val u = r.copy(updatedAt = System.currentTimeMillis())
         records[u.id] = u
-        if (persist) db.update(u)
+        if (persist) inList { db.update(u) }
         emit(force = true)
     }
 
@@ -611,12 +616,12 @@ class TransferManager(
     }
 
     fun clearFinished() {
-        db.clearFinished()
+        inList { db.clearFinished() }
         records.values.filter { it.state.isFinal && it.state != TransferState.FAILED }.forEach { records.remove(it.id) }
         emit(force = true)
     }
 
-    fun remove(id: Long) { db.delete(id); records.remove(id); emit(force = true) }
+    fun remove(id: Long) { inList { db.delete(id) }; records.remove(id); emit(force = true) }
 
     companion object {
         private const val TAG = "TransferManager"

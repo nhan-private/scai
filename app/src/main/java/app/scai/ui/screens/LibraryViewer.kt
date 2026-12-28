@@ -156,7 +156,7 @@ internal fun Viewer(vm: AppViewModel, items: List<LocalMedia>, start: Int, favor
                     GlassSurface(Modifier.safeDrawingPadding().padding(12.dp), radius = 30.dp, kind = GlassKind.Overlay, blur = false) {
                         Row(Modifier.padding(8.dp).fadeEnds(scroll).horizontalScroll(scroll), horizontalArrangement = Arrangement.spacedBy(9.dp)) {
                             GlassIconButton(Glyph.Share, t("Share"), { share(context, listOf(cur)) }, size = 44.dp)
-                            GlassIconButton(if (fav) Glyph.HeartFill else Glyph.Heart, t("Favourite"), { vm.graph.media.setFavorite(listOf(cur), !fav) }, size = 44.dp, active = fav, tone = Tone.Red)
+                            GlassIconButton(if (fav) Glyph.HeartFill else Glyph.Heart, t("Favourite"), { vm.graph.mediaControl.setFavorite(listOf(cur), !fav) }, size = 44.dp, active = fav, tone = Tone.Red)
                             GlassIconButton(Glyph.Info, t("File details"), { info = !info }, size = 44.dp, active = info)
                             if (cur.kind != MediaKind.VIDEO) {
                                 GlassIconButton(Glyph.Rotate, t("Turn the view"), { turns++ }, size = 44.dp)

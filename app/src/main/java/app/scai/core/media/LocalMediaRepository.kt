@@ -437,7 +437,7 @@ class LocalMediaRepository(
                 m.copy(name = name)
             }
         }
-        db.renameUri(m.key, renamed.key, name)
+        runCatching { db.renameUri(m.key, renamed.key, name) }.onFailure { ScaiLog.w("Library", "New name not noted: $name", it) }
         _items.value = _items.value.map { if (it.key == m.key) renamed else it }
         _favorites.value = db.favorites(); _albums.value = db.albums()
         RenameResult.Done(renamed)
@@ -540,7 +540,7 @@ class LocalMediaRepository(
     suspend fun forgetDeleted(items: Collection<LocalMedia>) = withContext(Dispatchers.IO) {
         if (items.isEmpty()) return@withContext
         val keys = items.mapTo(HashSet()) { it.key }
-        db.forgetUris(keys)
+        runCatching { db.forgetUris(keys) }.onFailure { ScaiLog.w("Library", "Deleted files not noted", it) }
         _items.value = _items.value.filterNot { it.key in keys }
         _favorites.value = db.favorites(); _albums.value = db.albums()
     }

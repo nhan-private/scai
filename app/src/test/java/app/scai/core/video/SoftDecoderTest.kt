@@ -8,6 +8,7 @@ import android.net.Uri
 import androidx.annotation.OptIn
 import androidx.media3.common.util.UnstableApi
 import androidx.test.core.app.ApplicationProvider
+import app.scai.HostVideo
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Assume.assumeTrue
@@ -35,7 +36,7 @@ class SoftDecoderTest {
     private val ctx: Application = ApplicationProvider.getApplicationContext()
     private fun file(name: String) = File(javaClass.getResource("/video/$name")!!.toURI())
 
-    @Before fun libraries() = assumeTrue("no libraries for this computer", System.getProperty("scai.video.libs") != null && SoftDecoder.available)
+    @Before fun libraries() = assumeTrue("no libraries for this computer", HostVideo.ready)
 
     private class Clip(val format: MediaFormat, val samples: List<Pair<Long, ByteArray>>) {
         fun int(key: String) = format.getInteger(key)

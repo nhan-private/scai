@@ -282,6 +282,8 @@ private fun PhoneLibrary(vm: AppViewModel, view: LibraryView, onView: (LibraryVi
     var viewerIndex by remember { mutableStateOf<Int?>(null) }
     var albumPicker by remember { mutableStateOf(false) }
     var newAlbum by remember { mutableStateOf(false) }
+    var deleteAlbum by remember { mutableStateOf(false) }
+    val album = albums.firstOrNull { it.id == view.album }
     var renaming by remember { mutableStateOf<LocalMedia?>(null) }
     var pendingRename by remember { mutableStateOf<Pair<LocalMedia, String>?>(null) }
     var confirmDelete by remember { mutableStateOf<List<LocalMedia>?>(null) }
@@ -362,6 +364,7 @@ private fun PhoneLibrary(vm: AppViewModel, view: LibraryView, onView: (LibraryVi
                         if (albums.isNotEmpty()) ChipRow {
                             GlassChip(t("All albums"), view.album == null, { onView(view.copy(album = null)) }, icon = Glyph.Folder)
                             albums.forEach { a -> GlassChip("${a.name} · ${a.uris.size}", view.album == a.id, { onView(view.copy(album = if (view.album == a.id) null else a.id)) }) }
+                            if (album != null) GlassChip(t("Delete album"), false, { deleteAlbum = true }, icon = Glyph.Trash)
                         }
                         if (view.all && access.now == MediaAccess.SELECTED) Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                             Text(t("SCAI sees only the photos and videos you chose."), style = ScaiType.caption, color = ScaiColors.TextSecondary, modifier = Modifier.weight(1f).padding(start = 4.dp))
@@ -411,19 +414,27 @@ private fun PhoneLibrary(vm: AppViewModel, view: LibraryView, onView: (LibraryVi
             GlassIconButton(Glyph.SelectAll, t("Select all"), { selected.clear(); selected.addAll(ordered.map { it.key }) })
             GlassIconButton(Glyph.Share, t("Share"), { if (!share(context, chosen)) vm.toast("Too many files to share at once. Choose fewer.", ToastKind.PROBLEM) })
             GlassIconButton(Glyph.Frame, if (chosen.isNotEmpty() && chosen.all { it.kind == MediaKind.VIDEO }) t("Video frame") else t("Photo frame"), { vm.graph.frames.open(chosen.map { it.uri }) })
-            GlassIconButton(Glyph.Heart, t("Favourite"), { vm.graph.media.setFavorite(chosen, !chosen.all { it.key in favorites }) })
+            GlassIconButton(Glyph.Heart, t("Favourite"), { vm.graph.mediaControl.setFavorite(chosen, !chosen.all { it.key in favorites }) })
             GlassIconButton(Glyph.FolderAdd, t("Add to album"), { albumPicker = true })
             if (chosen.any { it.location != MediaLocation.GALLERY }) GlassIconButton(Glyph.ImageAdd, t("Save to Gallery"), { vm.saveToGallery(chosen) { vm.refreshLibrary(view.all) }; selected.clear() })
             GlassIconButton(Glyph.Download, t("Copy to a folder"), { exportLauncher.launch(null) })
             if (chosen.size == 1) GlassIconButton(Glyph.Edit, t("Rename"), { renaming = chosen.first() })
         }
     }
-    if (albumPicker) OptionPicker(t("Add to album"), listOf("__new" to t("New album…")) + albums.map { it.id.toString() to it.name }, null, { k ->
+    if (albumPicker) OptionPicker(t("Add to album"), listOfNotNull("__new" to t("New album…"), album?.let { "__out" to t("Remove from “%s”", it.name) }) +
+        (albums - setOfNotNull(album)).map { it.id.toString() to it.name }, null, { k ->
         albumPicker = false
-        if (k == "__new") newAlbum = true else { vm.graph.media.addToAlbum(k.toLong(), items.filter { it.key in selected }); selected.clear() }
+        val chosen = items.filter { it.key in selected }
+        if (k == "__new") newAlbum = true else {
+            if (k != "__out") vm.graph.mediaControl.addToAlbum(k.toLong(), chosen) else if (album != null) vm.graph.mediaControl.removeFromAlbum(album.id, chosen)
+            selected.clear()
+        }
     }, { albumPicker = false })
+    if (deleteAlbum && album != null) ConfirmDialog(Glyph.Trash, t("Delete the album “%s”?", album.name), t("The files in it stay on this phone."), t("Delete album"), onDismiss = { deleteAlbum = false }, onConfirm = {
+        deleteAlbum = false; onView(view.copy(album = null)); vm.graph.mediaControl.deleteAlbum(album.id)
+    })
     if (newAlbum) NameDialog(t("New album"), "", t("Album name"), 60, confirm = t("Create album"), onDismiss = { newAlbum = false }, onDone = { name ->
-        newAlbum = false; vm.graph.media.createAlbum(name, items.filter { it.key in selected }); selected.clear()
+        newAlbum = false; vm.graph.mediaControl.createAlbum(name, items.filter { it.key in selected }); selected.clear()
     })
     renaming?.let { m ->
         NameDialog(t("Rename file"), m.name.substringBeforeLast('.'), t("File name"), LocalMediaRepository.MAX_NAME, confirm = t("Rename"),

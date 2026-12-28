@@ -1,5 +1,6 @@
 package app.scai.core.error
 
+import android.database.sqlite.SQLiteFullException
 import app.scai.core.camera.UnsupportedByCameraException
 import app.scai.core.log.ScaiLog
 import app.scai.core.ptp.PtpException
@@ -100,6 +101,7 @@ object ErrorMapper {
             is ConnectException, is EOFException, is SocketException -> err(ErrorCategory.CONNECTION_LOST, "Lost contact with the camera.")
             is IOException -> if (looksLikeLinkLoss(t.message)) err(ErrorCategory.CONNECTION_LOST, "Lost contact with the camera.")
                 else err(ErrorCategory.STORAGE, if (isPhoneFull(t.message)) PHONE_FULL else fallback)
+            is SQLiteFullException -> err(ErrorCategory.STORAGE, PHONE_FULL)
             is IllegalStateException -> if (looksLikeLinkLoss(t.message)) err(ErrorCategory.CONNECTION_LOST, "Lost contact with the camera.")
                 else err(ErrorCategory.UNKNOWN, fallback)
             else -> err(ErrorCategory.UNKNOWN, fallback)

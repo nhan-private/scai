@@ -241,7 +241,7 @@ class PresetController(
         }
     }
 
-    fun plan(preset: ShootingPreset): PresetPlan = Presets.plan(preset, store.properties.value, model(), blockedReason())
+    fun plan(preset: ShootingPreset): PresetPlan = Presets.plan(preset, store.state.value.properties, model(), blockedReason())
 
     /** Saves the camera's current values as a new preset. Returns null (and reports why) when there is nothing to save. */
     fun saveCurrent(name: String, kind: PresetKind): ShootingPreset? {
@@ -301,12 +301,12 @@ class PresetController(
             for (v in preset.values.sortedBy { Presets.order(it.propId) }) {
                 val stop = blockedReason()
                 if (stop != null) { out += ApplyItem(v, ApplyStatus.SKIPPED, stop); continue }
-                val item = Presets.planItem(v, store.properties.value)
+                val item = Presets.planItem(v, store.state.value.properties)
                 out += when (item.status) {
                     PlanStatus.ALREADY -> ApplyItem(v, ApplyStatus.ALREADY, null)
                     PlanStatus.READY -> {
                         try {
-                            val (prop, key) = Presets.find(v, store.properties.value) ?: throw UserFacingException(Presets.reasonOf(PlanStatus.NOT_REPORTED))
+                            val (prop, key) = Presets.find(v, store.state.value.properties) ?: throw UserFacingException(Presets.reasonOf(PlanStatus.NOT_REPORTED))
                             controls.setVerifiedExclusive(prop, key)
                             ApplyItem(v, ApplyStatus.APPLIED, null)
                         } catch (c: CancellationException) {

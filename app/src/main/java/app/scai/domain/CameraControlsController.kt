@@ -108,10 +108,10 @@ class CameraControlsController(
             s.stepProperty(p.id, p.code, delta)
             // Same rule as absolute changes: success only when the camera reports a different value.
             val moved = withTimeoutOrNull(verifyTimeoutMs) {
-                store.properties.first { list -> list.firstOrNull { it.code == p.code }?.let { it.currentKey != before } ?: false }
+                store.state.first { st -> st.propByCode(p.code)?.let { it.currentKey != before } ?: false }
             }
             if (moved == null) {
-                if (store.status.value.propertiesStale) throw NotAppliedException(CANNOT_CONFIRM)
+                if (store.state.value.status.propertiesStale) throw NotAppliedException(CANNOT_CONFIRM)
                 throw NotAppliedException("The camera stayed at ${p.valueLabel}.")
             }
         }
@@ -174,10 +174,10 @@ class CameraControlsController(
         ScaiLog.i(TAG, "Set ${p.label} (${p.code}) ${p.currentKey} → $key")
         s.setProperty(p.id, p.code, key)
         val applied = withTimeoutOrNull(timeoutMs) {
-            store.properties.first { list -> list.firstOrNull { it.code == p.code }?.currentKey == key }
+            store.state.first { it.propByCode(p.code)?.currentKey == key }
         }
         if (applied == null) {
-            if (store.status.value.propertiesStale) throw NotAppliedException(CANNOT_CONFIRM)
+            if (store.state.value.status.propertiesStale) throw NotAppliedException(CANNOT_CONFIRM)
             val now = store.state.value.propByCode(p.code)
             val wanted = p.options.firstOrNull { it.key == key }?.label ?: key
             throw NotAppliedException(now?.let { "The camera kept ${it.valueLabel} instead of $wanted." } ?: "The camera did not apply the change.")

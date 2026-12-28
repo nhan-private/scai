@@ -175,6 +175,15 @@ class Phase11WorkflowTest {
         assertEquals("491603", cam.properties.value.first { it.id == PropId.EXPOSURE_MODE }.currentKey)
     }
 
+    /** The lists for the screens follow the camera's state a moment later. A preset used in that moment must not find every setting missing. */
+    @Test fun aPresetUsedInTheMomentOfConnectingKnowsTheSettings() {
+        val saved = Presets.capture("One", PresetKind.PHOTO, listOf(iso()), "TEST")
+        repeat(400) { n ->
+            val (c, _) = presets(TestCameraSession(setOf(Capability.PROPERTY_CONTROL), listOf(iso())))
+            assertEquals("connection $n", PlanStatus.ALREADY, c.plan(saved).items.single().status)
+        }
+    }
+
     @Test fun presetsSurviveAppRestartAndCorruptEntriesAreDropped() {
         val f = tmp.newFile("p.json")
         val a = Presets.capture("One", PresetKind.PHOTO, listOf(modeProp(), iso()), "M1")

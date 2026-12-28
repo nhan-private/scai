@@ -60,6 +60,7 @@ class CameraStateStore(
         .stateIn(scope, SharingStarted.Eagerly, CameraState(link = link.value))
 
     val session: StateFlow<CameraSession?> get() = sessionFlow
+    // Parts of [state] for the screens. They follow it a moment later, so whoever decides something reads [state].
     val status: StateFlow<CameraStatus> = state.map { it.status }.stateIn(scope, SharingStarted.Eagerly, CameraStatus())
     val properties: StateFlow<List<CameraProp>> = state.map { it.properties }.stateIn(scope, SharingStarted.Eagerly, emptyList())
     val capabilities: StateFlow<Set<Capability>> = state.map { it.capabilities }.stateIn(scope, SharingStarted.Eagerly, emptySet())

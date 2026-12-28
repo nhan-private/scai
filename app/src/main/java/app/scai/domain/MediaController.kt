@@ -13,10 +13,12 @@ import app.scai.core.media.LocalMediaRepository
 import app.scai.core.media.RenameResult
 import app.scai.core.transfer.TransferManager
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /**
  * Media management: camera card browsing/import (through the verifying [TransferManager]) and the
@@ -64,7 +66,7 @@ class MediaController(
     }
 
     /** True when this card file was already saved and the saved copy still exists. */
-    suspend fun cardItemSaved(item: RemoteMediaItem): Boolean = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+    suspend fun cardItemSaved(item: RemoteMediaItem): Boolean = withContext(Dispatchers.IO) {
         val serial = store.session.value?.identity?.serial ?: return@withContext false
         transfers.wasSaved(serial, item)
     }
@@ -109,6 +111,15 @@ class MediaController(
         errors.guard("Rename") { onResult(library.rename(m, newBase)) }
     }
 
+    /** Favourites and albums are written one after another, away from the screen. What cannot be written (the phone is full) is said. */
+    private val notes = Dispatchers.IO.limitedParallelism(1)
+    private fun note(block: () -> Unit): Job = scope.launch(notes) { errors.guard("Library") { block() } }
+    fun setFavorite(items: Collection<LocalMedia>, favorite: Boolean): Job = note { library.setFavorite(items, favorite) }
+    fun addToAlbum(id: Long, items: Collection<LocalMedia>): Job = note { library.addToAlbum(id, items) }
+    fun createAlbum(name: String, items: Collection<LocalMedia>): Job = note { library.createAlbum(name, items) }
+    fun removeFromAlbum(id: Long, items: Collection<LocalMedia>): Job = note { library.removeFromAlbum(id, items) }
+    fun deleteAlbum(id: Long): Job = note { library.deleteAlbum(id) }
+
     fun storageReport() = library.storageReport().copy(cardThumbBytes = thumbCache.size().toLong())
 
     /**
@@ -116,7 +127,7 @@ class MediaController(
      * transfer folder. User media, LUTs, presets and settings are never touched. Reports bytes freed on disk.
      */
     fun clearCaches(onResult: (Long) -> Unit): Job = scope.launch {
-        val freed = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { library.clearCaches() }
+        val freed = withContext(Dispatchers.IO) { library.clearCaches() }
         thumbCache.evictAll()
         onResult(freed)
     }

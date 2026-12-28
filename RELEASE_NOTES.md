@@ -44,6 +44,9 @@ behind bars and panels through as far as letters on them stay readable.
 * Rows that scroll sideways could be shown empty (seen in tests with the row of exposure modes in Capture).
 * On low screens held sideways the full-screen button and the mode button lay over each other, and a note under the info bar or large text pressed
   the row of tools flat. Buttons now keep their size and the graphs get smaller instead.
+* A preset used in the first moment after connecting could find the camera's settings missing.
+* When not a byte is left on the phone, SCAI's own list of files no longer stops the copying, and marking a favourite no longer closes the app.
+* Albums can be deleted, and files taken out of them. The files themselves stay.
 * Cameras on Wi-Fi were called "SonyImagingDevice" instead of their name.
 * Action Cams in loop or interval recording were switched to an ordinary movie.
 * ZV-1F, α5000 and α5100 were described wrongly in SCAI's list of cameras.

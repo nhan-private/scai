@@ -4,9 +4,9 @@ import android.app.Application
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.net.Uri
+import app.scai.HostVideo
 import app.scai.core.error.UserFacingException
 import app.scai.core.video.MovieCheck
-import app.scai.core.video.SoftDecoder
 import app.scai.core.video.SonyMovie
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -34,7 +34,7 @@ class MovieLoaderTest {
     private fun open(f: File, name: String = f.name) = loader.open(Uri.fromFile(f), name)
 
     @Test fun `what the videos are made of`() {
-        assumeTrue(SoftDecoder.available)
+        assumeTrue("no libraries for this computer", HostVideo.ready)
         val a = open(clip("intra422.mov")); val m = a.movie!!; assertEquals(320, a.width); assertEquals(180, a.height)
         assertEquals(30000 / 1001.0, m.fps, 1e-6); assertEquals(12, m.pictures); assertEquals(400L, m.millis); assertEquals("video/avc", m.mime); assertTrue(m.tenBit && m.intra && m.soft && m.indexed); assertEquals(2, m.chroma)
         assertEquals("audio/raw", m.sound); assertEquals(1, m.channels); assertEquals(16, m.soundBits); assertEquals(768_000L, m.soundBitrate); assertFalse(m.hdr || m.camera)
@@ -45,7 +45,7 @@ class MovieLoaderTest {
     }
 
     @Test fun `the picture is the right one and stands upright`() {
-        assumeTrue(SoftDecoder.available)
+        assumeTrue("no libraries for this computer", HostVideo.ready)
         val u = open(clip("upright.mp4")); assertEquals(180, u.width); assertEquals(320, u.height); assertEquals(180, u.small.width); assertEquals(320, u.small.height)
         val should = BitmapFactory.decodeFile(clip("upright.mp4.png").path).copy(Bitmap.Config.ARGB_8888, false); val off = MovieCheck.difference(should, u.small)
         // Turned the wrong way round the difference would be much larger.
@@ -54,12 +54,12 @@ class MovieLoaderTest {
     }
 
     @Test fun `what the camera noted is found`() {
-        assumeTrue(SoftDecoder.available)
+        assumeTrue("no libraries for this computer", HostVideo.ready)
         val f = folder.newFile("C0001.MP4"); SonyMovie.make(clip("plain.mp4"), f, 12, inMoov = false); val p = open(f); assertTrue(p.movie!!.camera); assertEquals(806, p.info.iso); assertEquals("ILME-FX30", p.info.model)
     }
 
     @Test fun `HDR light becomes ordinary light`() {
-        assumeTrue(SoftDecoder.available)
+        assumeTrue("no libraries for this computer", HostVideo.ready)
         val b = open(clip("hlg.mp4")).small; val px = IntArray(b.width * b.height).also { b.getPixels(it, 0, b.width, 0, 0, b.width, b.height) }; val mean = px.map { (it shr 8 and 255) }.average(); println("HLG mean green $mean"); assertTrue("$mean", mean in 40.0..200.0)
     }
 
