@@ -111,8 +111,8 @@ class PhotoLoader(context: Context) {
     private class Whole(private val b: Bitmap) : FullPhoto {
         override fun draw(c: Canvas, to: RectF, crop: RectF) {
             val part = RectF((crop.left * b.width).roundToInt().toFloat(), (crop.top * b.height).roundToInt().toFloat(), (crop.right * b.width).roundToInt().toFloat(), (crop.bottom * b.height).roundToInt().toFloat())
-            c.save(); c.clipRect(to); c.concat(Matrix().apply { setRectToRect(part, to, Matrix.ScaleToFit.FILL) }); c.onWholePixels(max(b.width, b.height))
-            c.drawBitmap(b, 0f, 0f, PAINT); c.restore()
+            c.save(); c.clipRect(to); c.concat(Matrix().apply { setRectToRect(part, to, Matrix.ScaleToFit.FILL) })
+            c.drawBitmap(b, 0f, 0f, if (c.onWholePixels(max(b.width, b.height))) COPY else PAINT); c.restore()
         }
         override fun close() {}
     }
@@ -128,7 +128,7 @@ class PhotoLoader(context: Context) {
             // On the small screen of a drawn camera the photo needs only a part of its pixels.
             val drawn = max(to.width(), to.height()) * c.density1() / max(crop.width(), crop.height()) / max(w, h)
             var sample = 1; while (drawn * sample * 2 <= 1.02f) sample *= 2
-            c.save(); c.clipRect(to); c.concat(m); c.onWholePixels(max(w, h))
+            c.save(); c.clipRect(to); c.concat(m); val paint = if (c.onWholePixels(max(w, h)) && sample == 1) COPY else PAINT
             val step = max(256L, pixels.toLong() * sample / w * sample).toInt() / 16 * 16
             var y = 0
             while (y < h) {
@@ -137,7 +137,7 @@ class PhotoLoader(context: Context) {
                 val part = Rect(0, top, w, bottom)
                 val b = d.decodeRegion(part, BitmapFactory.Options().apply { inSampleSize = sample; inPreferredConfig = Bitmap.Config.ARGB_8888; inPreferredColorSpace = ColorSpace.get(ColorSpace.Named.SRGB) })
                     ?: throw UserFacingException(UNREADABLE)
-                c.save(); c.clipRect(0f, y.toFloat(), w.toFloat(), min(h, y + step).toFloat()); c.drawBitmap(b, null, RectF(part), PAINT); c.restore()
+                c.save(); c.clipRect(0f, y.toFloat(), w.toFloat(), min(h, y + step).toFloat()); c.drawBitmap(b, null, RectF(part), paint); c.restore()
                 b.recycle(); y += step
             }
             c.restore()
@@ -150,18 +150,21 @@ class PhotoLoader(context: Context) {
     companion object {
         /**
          * Where one pixel of the photo is one of the picture, also after a quarter turn, the last trace of rounding goes: the photo is copied
-         * then, not drawn anew. That is faster, and every pixel stays what it is. [long] is the longer side of the photo.
+         * then, not drawn anew. That is faster, and every pixel stays what it is. [long] is the longer side of the photo. True where it can be copied.
          */
-        private fun Canvas.onWholePixels(long: Int) {
+        private fun Canvas.onWholePixels(long: Int): Boolean {
             @Suppress("DEPRECATION") val now = matrix; val v = FloatArray(9).also(now::getValues)
             val whole = FloatArray(9) { v[it].roundToInt().toFloat() }; val moves = setOf(Matrix.MTRANS_X, Matrix.MTRANS_Y)
             val turnedOnly = whole.withIndex().all { (i, n) -> i in moves || abs(n) <= 1f } && abs(whole[Matrix.MSCALE_X]) + abs(whole[Matrix.MSKEW_X]) == 1f
-            if (turnedOnly && v.withIndex().all { (i, n) -> abs(n - whole[i]) < if (i in moves) .05f else .05f / long }) setMatrix(Matrix().apply { setValues(whole) })
+            val copied = turnedOnly && v.withIndex().all { (i, n) -> abs(n - whole[i]) < if (i in moves) .05f else .05f / long }
+            if (copied) setMatrix(Matrix().apply { setValues(whole) }); return copied
         }
 
         const val UNREADABLE = "SCAI cannot open this photo. The file may be damaged or in a format that this phone does not know."
         private const val STRIP = 6_000_000L
         private val PAINT = Paint(Paint.FILTER_BITMAP_FLAG or Paint.DITHER_FLAG)
+        /** For pixels that keep their size: smoothing and dithering would change nothing and cost most of the time. */
+        private val COPY = Paint().apply { isFilterBitmap = false; isDither = false; isAntiAlias = false }
         private val RAW_TYPES = setOf("image/x-sony-arw", "image/x-adobe-dng")
         fun isRaw(name: String) = name.substringAfterLast('.', "").lowercase() in setOf("arw", "sr2", "srf", "dng")
     }
