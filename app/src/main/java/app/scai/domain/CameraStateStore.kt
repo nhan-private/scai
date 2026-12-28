@@ -46,7 +46,7 @@ data class CameraState(
  */
 @OptIn(ExperimentalCoroutinesApi::class)
 class CameraStateStore(
-    link: StateFlow<LinkState>,
+    private val link: StateFlow<LinkState>,
     private val sessionFlow: StateFlow<CameraSession?>,
     scope: CoroutineScope,
 ) {
@@ -59,8 +59,16 @@ class CameraStateStore(
     ) { l, cam -> cam.copy(link = l) }
         .stateIn(scope, SharingStarted.Eagerly, CameraState(link = link.value))
 
+    /**
+     * The same, read from the session itself. [state] follows it a moment later, and its parts below another moment after that: right for
+     * the screens, but whoever decides something asks here.
+     */
+    fun now(): CameraState = when (val s = sessionFlow.value) {
+        null -> CameraState(link = link.value)
+        else -> CameraState(link.value, s, s.capabilities.value, s.status.value, s.properties.value)
+    }
+
     val session: StateFlow<CameraSession?> get() = sessionFlow
-    // Parts of [state] for the screens. They follow it a moment later, so whoever decides something reads [state].
     val status: StateFlow<CameraStatus> = state.map { it.status }.stateIn(scope, SharingStarted.Eagerly, CameraStatus())
     val properties: StateFlow<List<CameraProp>> = state.map { it.properties }.stateIn(scope, SharingStarted.Eagerly, emptyList())
     val capabilities: StateFlow<Set<Capability>> = state.map { it.capabilities }.stateIn(scope, SharingStarted.Eagerly, emptySet())

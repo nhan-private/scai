@@ -50,6 +50,7 @@ class TransferManagerTest {
         settings.updateTransfer { it.copy(destination = StorageDestination.SCAI_PRIVATE, formatFilter = FormatFilter.ALL) }
         writer = MediaWriter(ctx)
         writer.privateDir.listFiles()?.forEach { it.delete() }
+        TransferDatabase(ctx).writableDatabase // two that open a file which is not there yet would both create it; the app has only one
         tm = TransferManager(settings, TransferDatabase(ctx), writer, scope)
     }
 

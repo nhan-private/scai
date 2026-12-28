@@ -69,6 +69,18 @@ class VideoControllerTest {
         assertEquals(RecPhase.RECORDING, st.phase); assertTrue(!st.confirmed && !st.stateReported)
     }
 
+    /** What the camera's session says counts at once: the state for the screens comes a moment later and must not be written over it. */
+    @Test fun theStateIsRightAsSoonAsTheCommandEnds() {
+        repeat(300) { n ->
+            connect(TestCameraSession(setOf(Capability.MOVIE_RECORD)))
+            await { it.phase == RecPhase.IDLE }
+            runBlocking { video.start()!!.join() }
+            assertEquals("start $n", RecPhase.RECORDING, video.state.value.phase)
+            runBlocking { video.stop()!!.join() }
+            assertEquals("stop $n", RecPhase.IDLE, video.state.value.phase)
+        }
+    }
+
     private fun recordingSession(start: Long = 5000L) = TestCameraSession(setOf(Capability.MOVIE_RECORD)).apply {
         status.update { it.copy(recording = true, recordingConfirmed = true, recordingStateReported = true, recordingSinceMillis = start) }
     }

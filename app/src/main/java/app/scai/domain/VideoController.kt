@@ -66,11 +66,13 @@ class VideoController(
     @Volatile private var lastCameraKey: String? = null
 
     init {
-        scope.launch { store.state.collect { reconcile(it) } }
+        scope.launch { store.state.collect { reconcile() } }
     }
 
+    /** Asks for the newest state itself. When two threads each brought one along, the older could be written last: "not recording" while the camera records. */
     @Synchronized
-    private fun reconcile(st: CameraState) {
+    private fun reconcile() {
+        val st = store.now()
         val prev = _state.value
         val s = st.session
         if (s == null) {
@@ -150,7 +152,7 @@ class VideoController(
             busy = if (start) RecPhase.STARTING else RecPhase.STOPPING
             afterReconnect = null // the user acted on the camera; old notices no longer apply
         }
-        reconcile(store.state.value)
+        reconcile()
         return scope.launch {
             try {
                 errors.guard(if (start) "Start recording" else "Stop recording") {
@@ -165,7 +167,7 @@ class VideoController(
                 }
             } finally {
                 busy = null
-                reconcile(store.state.value)
+                reconcile()
             }
         }
     }

@@ -75,7 +75,7 @@ class ShootingModeController(
                 if (_pending.value !== choice) return@withLock
                 try {
                     errors.guard(ACTION) {
-                        if (store.state.value.status.recording) throw UserFacingException("Stop recording before you change the mode.", ErrorCategory.CAMERA_BUSY)
+                        if (store.now().status.recording) throw UserFacingException("Stop recording before you change the mode.", ErrorCategory.CAMERA_BUSY)
                         ScaiLog.i("Mode", "To ${choice.label} (${choice.tag})")
                         for (step in choice.steps) go(step)
                     }
@@ -95,10 +95,10 @@ class ShootingModeController(
 
     /** Waits until the camera takes a change of [id], and asks it to let the phone decide where that is what holds it up. */
     private suspend fun changeable(id: PropId) {
-        fun now(): CameraProp? = store.state.value.prop(id)
+        fun now(): CameraProp? = store.now().prop(id)
         val p = now() ?: throw UnsupportedByCameraException(ON_CAMERA)
         if (p.writable) return
-        DialPriority.of(store.state.value.properties)?.takeIf { !it.phoneDecides }?.let { d ->
+        DialPriority.of(store.now().properties)?.takeIf { !it.phoneDecides }?.let { d ->
             controls.setVerifiedExclusive(d.prop, d.target.key, verifyMs)
             _notices.tryEmit("SCAI now decides the camera's settings until you disconnect. To give them back, open Control.")
         }

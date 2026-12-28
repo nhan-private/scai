@@ -163,7 +163,7 @@ class LiveViewController(
      */
     private fun restart(force: Boolean = false) {
         val (want, s) = synchronized(lock) {
-            val st = store.state.value
+            val st = store.now()
             val want = demand > 0 && _source.value == MonitorSourceKind.CAMERA && st.has(Capability.LIVE_VIEW)
             if (!force && want && liveJob?.isActive == true && liveSession === st.session) return
             liveJob?.cancel(); liveJob = null; liveSession = null
@@ -179,7 +179,7 @@ class LiveViewController(
                 val shownBefore = pipeline.counters().displayed
                 try {
                     pipeline.runJpeg(s.liveView())
-                    if (store.state.value.session !== s) break // session closed: nothing to recover
+                    if (store.now().session !== s) break // session closed: nothing to recover
                     throw UserFacingException("The camera stopped sending the picture.", ErrorCategory.CONNECTION_LOST)
                 } catch (e: CancellationException) {
                     throw e
@@ -227,7 +227,7 @@ class LiveViewController(
     }
 
     private fun sample(prev: PipelineCounters? = null, now: PipelineCounters = pipeline.counters(), seconds: Float = 1f) {
-        val st = store.state.value
+        val st = store.now()
         val nowMs = System.currentTimeMillis()
         val lastFrameMs = now.lastDisplayedNanos.takeIf { it > 0 }?.let { nowMs - (System.nanoTime() - it) / 1_000_000 }
         if (photoArriving()) photoAtMs = nowMs

@@ -122,7 +122,7 @@ class TransferManager(
     // ------------------------------------------------------------------ state
 
     /** SCAI's own list lies on the phone too. When not a byte is left there, copying goes on without it, and nothing closes the app. */
-    private fun inList(block: () -> Unit) { runCatching(block).onFailure { ScaiLog.w(TAG, "The list of transfers could not be written", it) } }
+    private fun <T> inList(block: () -> T): T? = runCatching(block).onFailure { ScaiLog.w(TAG, "The list of transfers could not be used", it) }.getOrNull()
 
     /**
      * Records a state change. Every state change is published immediately; only byte-progress
@@ -202,7 +202,7 @@ class TransferManager(
             keptNote = "Saved anyway, because the camera kept no copy of this file."
             ScaiLog.w(TAG, "Keeping ${request.name} despite filter ($skipReason) — camera has no copy")
         }
-        db.findSaved(request.camera.serial, request.name, request.expectedSize, request.sourceId)?.takeIf { writer.exists(it.destUri) }?.let { prev ->
+        inList { db.findSaved(request.camera.serial, request.name, request.expectedSize, request.sourceId) }?.takeIf { writer.exists(it.destUri) }?.let { prev ->
             return Discard(db.insert(base.copy(state = TransferState.DUPLICATE, destUri = prev.destUri, destLabel = prev.destLabel,
                 error = "Already on this phone")).also { put(it, false) })
         }
@@ -367,7 +367,7 @@ class TransferManager(
                 throw UserFacingException(DAMAGED)
             }
             val hash = v.sha256()
-            db.findByHash(hash, record.id)?.takeIf { writer.exists(it.destUri) }?.let { prev ->
+            inList { db.findByHash(hash, record.id) }?.takeIf { writer.exists(it.destUri) }?.let { prev ->
                 target?.abort(); temp?.delete()
                 record = record.copy(state = TransferState.DUPLICATE, sha256 = hash, destUri = prev.destUri, destLabel = prev.destLabel, error = "The same file is already on this phone")
                 put(record); return record
@@ -443,7 +443,7 @@ class TransferManager(
 
     /** True when [item] from camera [serial] was saved before and the saved copy still exists. */
     fun wasSaved(serial: String, item: RemoteMediaItem): Boolean =
-        db.findSaved(serial, item.name, item.size, cardSourceId(item))?.let { writer.exists(it.destUri) } == true
+        inList { db.findSaved(serial, item.name, item.size, cardSourceId(item)) }?.let { writer.exists(it.destUri) } == true
 
     /** Queues files on the camera card for import. Returns the number queued (duplicates excluded). */
     fun enqueue(items: List<RemoteMediaItem>, origin: TransferOrigin): Int {
@@ -454,7 +454,7 @@ class TransferManager(
             val sourceId = cardSourceId(item)
             val (ok, why) = accepts(item.kind, item.name, s)
             if (!ok && origin != TransferOrigin.CARD_IMPORT) continue
-            val prev = db.findSaved(cam.serial, item.name, item.size, sourceId)
+            val prev = inList { db.findSaved(cam.serial, item.name, item.size, sourceId) }
             if (prev != null && writer.exists(prev.destUri)) {
                 if (origin == TransferOrigin.CARD_IMPORT) {
                     put(db.insert(TransferRecord(name = item.name, kind = item.kind, origin = origin, cameraModel = cam.model,

@@ -45,6 +45,7 @@ behind bars and panels through as far as letters on them stay readable.
 * On low screens held sideways the full-screen button and the mode button lay over each other, and a note under the info bar or large text pressed
   the row of tools flat. Buttons now keep their size and the graphs get smaller instead.
 * A preset used in the first moment after connecting could find the camera's settings missing.
+* The record button could go on showing the state from before a tap, until the camera's next report, when two reports came close together.
 * When not a byte is left on the phone, SCAI's own list of files no longer stops the copying, and marking a favourite no longer closes the app.
 * Albums can be deleted, and files taken out of them. The files themselves stay.
 * Cameras on Wi-Fi were called "SonyImagingDevice" instead of their name.

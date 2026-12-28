@@ -227,11 +227,11 @@ class PresetController(
 
     init { scope.launch(Dispatchers.IO) { _presets.value = presetStore.load() } }
 
-    private fun model(): String? = store.state.value.session?.identity?.model
+    private fun model(): String? = store.now().session?.identity?.model
 
     /** Why a preset cannot be applied right now, or null. */
     fun blockedReason(): String? {
-        val st = store.state.value
+        val st = store.now()
         return when {
             !st.connected -> "No camera connected"
             Capability.PROPERTY_CONTROL !in st.capabilities -> "Camera settings cannot be changed on this connection."
@@ -241,11 +241,11 @@ class PresetController(
         }
     }
 
-    fun plan(preset: ShootingPreset): PresetPlan = Presets.plan(preset, store.state.value.properties, model(), blockedReason())
+    fun plan(preset: ShootingPreset): PresetPlan = Presets.plan(preset, store.now().properties, model(), blockedReason())
 
     /** Saves the camera's current values as a new preset. Returns null (and reports why) when there is nothing to save. */
     fun saveCurrent(name: String, kind: PresetKind): ShootingPreset? {
-        val st = store.state.value
+        val st = store.now()
         val why = when {
             !st.connected -> "No camera connected"
             name.isBlank() -> "Enter a name"
@@ -301,12 +301,12 @@ class PresetController(
             for (v in preset.values.sortedBy { Presets.order(it.propId) }) {
                 val stop = blockedReason()
                 if (stop != null) { out += ApplyItem(v, ApplyStatus.SKIPPED, stop); continue }
-                val item = Presets.planItem(v, store.state.value.properties)
+                val item = Presets.planItem(v, store.now().properties)
                 out += when (item.status) {
                     PlanStatus.ALREADY -> ApplyItem(v, ApplyStatus.ALREADY, null)
                     PlanStatus.READY -> {
                         try {
-                            val (prop, key) = Presets.find(v, store.state.value.properties) ?: throw UserFacingException(Presets.reasonOf(PlanStatus.NOT_REPORTED))
+                            val (prop, key) = Presets.find(v, store.now().properties) ?: throw UserFacingException(Presets.reasonOf(PlanStatus.NOT_REPORTED))
                             controls.setVerifiedExclusive(prop, key)
                             ApplyItem(v, ApplyStatus.APPLIED, null)
                         } catch (c: CancellationException) {

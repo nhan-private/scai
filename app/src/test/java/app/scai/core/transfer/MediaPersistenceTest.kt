@@ -72,6 +72,7 @@ class MediaPersistenceTest {
         settings.updateTransfer { it.copy(destination = StorageDestination.SCAI_PRIVATE, autoTransfer = true, overUsb = true, overWifi = true) }
         writer = MediaWriter(ctx)
         writer.privateDir.listFiles()?.forEach { it.delete() }
+        TransferDatabase(ctx).writableDatabase // as in TransferManagerTest
     }
 
     @After fun tearDown() = scope.cancel()
