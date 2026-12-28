@@ -14,8 +14,11 @@ import app.scai.core.camera.TransferOrigin
 import app.scai.core.sony.SimulatedSonyCamera
 import app.scai.core.transfer.CameraSessionService
 import app.scai.core.transfer.TransferState
+import app.scai.domain.FrameSaving
+import app.scai.domain.FramesController
 import app.scai.forgetFileProviderPaths
 import app.scai.settings.StorageDestination
+import kotlinx.coroutines.flow.MutableStateFlow
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -28,7 +31,7 @@ import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 import java.time.Duration
 
-/** Android's question about notifications comes when there is something to tell: once a camera is connected, not over the first screen. */
+/** Android's question about notifications comes when there is something to tell: once a camera is connected or a framed video is being saved, not over the first screen. */
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 @Config(sdk = [35], qualifiers = "w411dp-h891dp-xxhdpi")
@@ -47,6 +50,16 @@ class NotificationPermissionTest {
         compose.waitForIdle(); Thread.sleep(500); compose.waitForIdle()
         assertEquals("asked over the first screen", emptyList<String>(), asked)
         compose.runOnIdle { graph.connection.attachForTest(ScriptedCamera.session()) }
+        waitFor("the question") { asked == listOf(Manifest.permission.POST_NOTIFICATIONS) }
+    }
+
+    /** Frames need no camera: without the question, someone who only frames videos would never be told that one is finished. A photo is saved at once and asks nothing. */
+    @Test fun askedWhenAFramedVideoIsBeingSaved() {
+        @Suppress("UNCHECKED_CAST") val saving = FramesController::class.java.getDeclaredField("_saving").apply { isAccessible = true }.get(graph.frames) as MutableStateFlow<FrameSaving>
+        compose.waitForIdle()
+        saving.value = FrameSaving.Working(0, 1); compose.waitForIdle(); Thread.sleep(300); shadowOf(Looper.getMainLooper()).idle(); compose.waitForIdle()
+        assertEquals("asked for a photo", emptyList<String>(), asked)
+        saving.value = FrameSaving.Working(0, 1, part = .02f)
         waitFor("the question") { asked == listOf(Manifest.permission.POST_NOTIFICATIONS) }
     }
 

@@ -91,7 +91,9 @@ HLG and PQ videos stay HDR when the phone can read and write them; otherwise the
 own: the decoder (`SoftCodec`, `SoftDecoder`), the drawing of the frame (`MovieEffect`, `MovieGl`), the choice of the encoder (`MoviePlan`,
 `Encoders`) and the camera data (`CameraData`). Before the file appears in the library, SCAI reads one picture back from it and compares it with the
 preview; a file that differs too much is thrown away and another way is tried (another encoder, SCAI's own decoder, 8 bits). Saving runs as a
-service in the foreground with a notification and can be stopped.
+service in the foreground (`MovieService`) with a notification: it goes on while another app is on the screen, and can be stopped. Android 13 and
+later ask about notifications when the first camera is connected or the first framed video is being saved. Without them the saving goes on just
+the same, only unseen.
 
 ## Limits
 

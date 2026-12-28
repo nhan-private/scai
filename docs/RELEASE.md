@@ -103,7 +103,8 @@ every launch. So a version is released only after these steps, in this order:
 | CAMERA | USB Streaming / HDMI capture devices appear to Android as external cameras | when choosing a video device |
 | RECORD_AUDIO | Audio meters from the camera's USB audio interface | **when turning Audio meters on** (fixed in this step) |
 | READ_MEDIA_IMAGES/VIDEO/VISUAL_USER_SELECTED; READ_EXTERNAL_STORAGE (maxSdk 32) | Showing photos SCAI did not save ("All on device") | only for that view. SCAI's own saves need no permission |
-| FOREGROUND_SERVICE(_CONNECTED_DEVICE), WAKE_LOCK, POST_NOTIFICATIONS | Keep the session and transfers alive with the screen off; show their notification | at start (notifications, Android 13+) |
+| FOREGROUND_SERVICE(_CONNECTED_DEVICE), WAKE_LOCK, POST_NOTIFICATIONS | Keep the session and transfers alive with the screen off; show their notification | notifications (Android 13+): with the first camera or the first framed video |
+| FOREGROUND_SERVICE_DATA_SYNC (up to Android 14), FOREGROUND_SERVICE_MEDIA_PROCESSING (from Android 15) | Finish a framed video while another app is on the screen | never asked |
 
 ## 2. Optimisation in this step
 

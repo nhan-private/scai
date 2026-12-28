@@ -103,6 +103,7 @@ import app.scai.core.camera.MediaKind
 import app.scai.core.connection.LinkState
 import app.scai.core.transfer.CameraSessionService
 import app.scai.core.transfer.TransferRecord
+import app.scai.domain.FrameSaving
 import app.scai.settings.ThemeMode
 import app.scai.ui.components.haptic
 import app.scai.ui.components.sharedTextSize
@@ -138,6 +139,8 @@ import app.scai.ui.theme.ScaiUi
 import app.scai.ui.theme.Tokens
 import app.scai.ui.theme.Tone
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withTimeoutOrNull
@@ -190,11 +193,13 @@ private fun ScaiContent(vm: AppViewModel, dark: Boolean, onLanguageChanged: () -
     val main = if (link is LinkState.Connected || link.recovering) Tab.MONITOR else Tab.CONNECT
     BackHandler(enabled = immersive || tab != main) { if (immersive) immersive = false else tab = main }
 
-    // Asked once a camera is connected: only then is there something to tell, such as files being saved in the background.
+    // Asked when there is something to tell for the first time: a camera is connected, whose files are saved in the background, or a framed video is being written.
     var notifAsked by rememberSaveable { mutableStateOf(false) }
     val notifLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { if (it) CameraSessionService.showAgain() }
-    LaunchedEffect(link is LinkState.Connected) {
-        if (link is LinkState.Connected && !notifAsked && Build.VERSION.SDK_INT >= 33) { notifAsked = true; notifLauncher.launch(Manifest.permission.POST_NOTIFICATIONS) }
+    LaunchedEffect(Unit) {
+        if (notifAsked || Build.VERSION.SDK_INT < 33) return@LaunchedEffect
+        combine(vm.link, vm.graph.frames.saving) { link, saving -> link is LinkState.Connected || (saving as? FrameSaving.Working)?.part != null }.first { it }
+        notifAsked = true; notifLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
     }
 
     // Live view stays on black in both appearances: a bright surround changes how exposure and colour are judged.

@@ -28,6 +28,8 @@ Action Cam. Cameras with a dial do not get it. [Table](docs/SHOOTING_MODES.md).
   model in one line, on the picture or on a light bar below it). Nine places for a mark on the picture.
 * The same frames for videos. *Straight* keeps size, frame rate, bitrate, sound and camera data; *Smaller* lets one choose bitrate, resolution and
   frame rate from 1 fps on. 4:2:2 10 bit, All-Intra and ProRes can be read too. [Formats and quality](docs/VIDEO_FRAMES.md).
+  Saving goes on while another app is on the screen. A notification shows how far it is and when it is finished; Android 13 and later ask
+  for it with the first camera or the first framed video.
 * In full size every pixel of the photo stays what it is: it is copied into the frame, not resampled.
 * Frames with a glass pane have a tab *Glass*: from milky over the design to clear, dark or light. The letters stay readable.
 

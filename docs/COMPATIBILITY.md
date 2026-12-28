@@ -125,15 +125,15 @@ and the camera's reported operations/properties at connect time instead of relyi
 
 | Item | Support |
 |---|---|
-| Android versions | 10 (API 29) – 16 (API 36) |
+| Android versions | 10 (API 29) and later; made for 16 (API 36). Which ones were tried is in the [test report](design/TEST_REPORT.md) |
 | Backdrop blur | Android 12+ (RenderEffect); Android 10–11 use near-opaque glass |
 | USB camera control | Requires USB host (OTG) support — reported in Diagnostics |
 | UVC / HDMI capture | Requires the phone to expose external cameras (`android.hardware.camera.external`); many phones do not — reported in Monitor → Video source and Diagnostics |
 | Wi-Fi camera | Android 10+ in-app network join (`WifiNetworkSpecifier`); process bound to the camera network |
 | Bluetooth LE remote | Android 10+; permissions: location (≤11) or Bluetooth scan/connect (12+) |
 | Storage | MediaStore (no storage permission needed for SCAI's own files), SAF folders (SD card / USB drive / cloud providers), private storage |
-| Notifications | Android 13+ asks for notification permission (foreground-service status) |
+| Notifications | Android 13+ asks for notification permission with the first camera or the first framed video (state of the session and of saving) |
 | Screens | Phones (portrait: floating bottom bar; landscape: floating side rail), tablets, foldables (adaptive grids, max content width) |
-| ABIs | Universal APK (no app native code) — arm64-v8a, armeabi-v7a, x86, x86_64 |
+| Processors | One APK for all: arm64-v8a, armeabi-v7a, x86_64. On 32-bit x86, which hardly any phone with Android 10 has, SCAI runs without its own video decoder (native code since 0.8.0) |
 
 Not yet tested on physical devices from specific manufacturers.
