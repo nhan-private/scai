@@ -82,10 +82,12 @@ class ShootingController(
         burstLock.withLock {
             errors.guard("Burst") {
                 if (start) {
-                    if (burstSession == null) {
+                    if (burstSession == null || burstSession !== store.session.value) {
                         val s = store.requireCapability(Capability.CONTINUOUS_SHOOTING, "Burst shooting")
                         s.startContinuous()
                         burstSession = s; _bursting.value = true
+                        // The connection can end while the camera is still taking the press; nobody else would notice.
+                        if (store.session.value !== s) { burstSession = null; _bursting.value = false }
                     }
                 } else {
                     val s = burstSession

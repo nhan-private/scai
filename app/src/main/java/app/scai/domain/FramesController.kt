@@ -276,10 +276,11 @@ class FramesController(private val context: Context, private val settings: Setti
     private inner class Pacer(private val done: Int, private val all: Int) : (Float) -> Unit {
         private var from = 0L; private var told = -1f
         override fun invoke(part: Float) {
-            val now = System.nanoTime(); if (from == 0L || part < told) { from = now; told = -1f }
+            val at = System.nanoTime(); if (from == 0L || part < told) { from = at; told = -1f }
             if (part - told < .002f && part < 1f) return
-            val gone = (now - from) / 1e9; told = part
-            _saving.value = FrameSaving.Working(done, all, part, if (gone > 4 && part > .02f) (gone * (1 - part) / part).roundToInt() else null)
+            val gone = (at - from) / 1e9; told = part
+            val now = FrameSaving.Working(done, all, part, if (gone > 4 && part > .02f) (gone * (1 - part) / part).roundToInt() else null)
+            _saving.update { if (it is FrameSaving.Working) now else it } // the encoder may still speak while the saving is being stopped
         }
     }
 

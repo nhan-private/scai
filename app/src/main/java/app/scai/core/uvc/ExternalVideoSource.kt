@@ -13,6 +13,7 @@ import android.hardware.camera2.params.SessionConfiguration
 import android.media.ImageReader
 import android.os.Handler
 import android.os.HandlerThread
+import android.os.Looper
 import app.scai.core.log.ScaiLog
 import android.util.Size
 import android.view.Surface
@@ -20,7 +21,7 @@ import app.scai.core.live.ArgbFrame
 import app.scai.settings.SignalFormat
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
-import java.util.concurrent.Executor
+import kotlinx.coroutines.flow.update
 
 data class VideoSourceInfo(val id: String, val facing: Int, val label: String) {
     val external get() = facing == CameraCharacteristics.LENS_FACING_EXTERNAL
@@ -84,64 +85,54 @@ class ExternalVideoSource(private val context: Context) {
         }.getOrDefault(emptyList())
     }
 
+    /** Rises with every opening and closing. What a device reports later than that is about the past. */
+    @Volatile private var turn = 0
+    private val main = Handler(Looper.getMainLooper())
+
+    /** Called on the main thread, as [close] is; the device answers there too, so an answer never meets a page that is just being left. */
     @SuppressLint("MissingPermission")
     fun open(id: String, preview: SurfaceTexture?, processingWidth: Int, onFrame: (ArgbFrame) -> Unit) {
         close()
-        sink = onFrame
+        val mine = turn
+        sink = onFrame; frames = 0; t0 = 0L
         val t = HandlerThread("scai-uvc").apply { start() }
-        thread = t; handler = Handler(t.looper)
-        val chars = manager.getCameraCharacteristics(id)
-        val map = chars.get(CameraCharacteristics.SCALER_STREAM_CONFIGURATION_MAP)
-            ?: run { _state.value = VideoSourceState(error = "This video device offers no format SCAI can use."); return }
-        val previewSizes = map.getOutputSizes(SurfaceTexture::class.java).orEmpty()
-        val yuvSizes = map.getOutputSizes(ImageFormat.YUV_420_888).orEmpty()
-        val previewSize = previewSizes.filter { it.width <= 3840 }.maxByOrNull { it.width * it.height } ?: previewSizes.firstOrNull()
-        val aspect = previewSize?.let { it.width.toFloat() / it.height } ?: (16f / 9f)
-        val analysis = yuvSizes.filter { kotlin.math.abs(it.width.toFloat() / it.height - aspect) < 0.05f && it.width <= processingWidth }
-            .maxByOrNull { it.width } ?: yuvSizes.minByOrNull { kotlin.math.abs(it.width - processingWidth) }
-        if (analysis == null) { _state.value = VideoSourceState(error = "This video device offers no format SCAI can use."); return }
-        val r = ImageReader.newInstance(analysis.width, analysis.height, ImageFormat.YUV_420_888, 3)
-        r.setOnImageAvailableListener({ rd -> rd.acquireLatestImage()?.use { img -> convert(img, previewSize ?: analysis) } }, handler)
-        reader = r
-        _state.value = VideoSourceState(activeId = id, previewSize = previewSize, analysisSize = analysis)
+        val h = Handler(t.looper); thread = t; handler = h
         try {
+            val map = manager.getCameraCharacteristics(id).get(CameraCharacteristics.SCALER_STREAM_CONFIGURATION_MAP)
+            val previewSizes = map?.getOutputSizes(SurfaceTexture::class.java).orEmpty()
+            val yuvSizes = map?.getOutputSizes(ImageFormat.YUV_420_888).orEmpty()
+            val previewSize = previewSizes.filter { it.width <= 3840 }.maxByOrNull { it.width * it.height } ?: previewSizes.firstOrNull()
+            val aspect = previewSize?.let { it.width.toFloat() / it.height } ?: (16f / 9f)
+            val analysis = yuvSizes.filter { kotlin.math.abs(it.width.toFloat() / it.height - aspect) < 0.05f && it.width <= processingWidth }
+                .maxByOrNull { it.width } ?: yuvSizes.minByOrNull { kotlin.math.abs(it.width - processingWidth) }
+            if (analysis == null) { _state.value = VideoSourceState(error = "This video device offers no format SCAI can use."); return }
+            val r = ImageReader.newInstance(analysis.width, analysis.height, ImageFormat.YUV_420_888, 3)
+            r.setOnImageAvailableListener({ rd ->
+                if (turn == mine) runCatching { rd.acquireLatestImage()?.use { img -> convert(img, previewSize ?: analysis) } }.onFailure { ScaiLog.d("ExternalVideo", "Picture dropped", it) }
+            }, h)
+            reader = r
+            _state.value = VideoSourceState(activeId = id, previewSize = previewSize, analysisSize = analysis)
             manager.openCamera(id, object : CameraDevice.StateCallback() {
                 override fun onOpened(d: CameraDevice) {
+                    if (turn != mine) { d.close(); return } // the page was left before the device was ready
                     device = d
-                    val surfaces = mutableListOf(r.surface)
-                    var previewSurface: Surface? = null
-                    if (preview != null && previewSize != null) {
-                        preview.setDefaultBufferSize(previewSize.width, previewSize.height)
-                        previewSurface = Surface(preview); surfaces += previewSurface
-                    }
-                    val exec = Executor { handler?.post(it) }
-                    val cfg = SessionConfiguration(SessionConfiguration.SESSION_REGULAR, surfaces.map { OutputConfiguration(it) }, exec,
-                        object : CameraCaptureSession.StateCallback() {
-                            override fun onConfigured(s: CameraCaptureSession) {
-                                session = s
-                                val req = d.createCaptureRequest(CameraDevice.TEMPLATE_PREVIEW).apply { surfaces.forEach { addTarget(it) } }
-                                runCatching { s.setRepeatingRequest(req.build(), null, handler) }
-                                    .onFailure { ScaiLog.w("ExternalVideo", "Preview request", it); _state.value = _state.value.copy(error = NOT_STARTED) }
-                            }
-                            override fun onConfigureFailed(s: CameraCaptureSession) {
-                                _state.value = _state.value.copy(error = "SCAI cannot use this video format. Change the resolution or the frame rate on the camera or the HDMI capture device.")
-                            }
-                        })
-                    d.createCaptureSession(cfg)
+                    runCatching { show(d, r, preview, previewSize, h, mine) }.onFailure { failed(it) }
                 }
                 override fun onDisconnected(d: CameraDevice) {
-                    d.close(); device = null
-                    _state.value = _state.value.copy(disconnected = true, error = "The video device disconnected.")
+                    d.close(); if (turn != mine) return
+                    device = null
+                    _state.update { it.copy(disconnected = true, error = "The video device disconnected.") }
                 }
                 override fun onError(d: CameraDevice, error: Int) {
-                    d.close(); device = null
-                    _state.value = _state.value.copy(error = when (error) {
+                    d.close(); if (turn != mine) return
+                    device = null
+                    _state.update { it.copy(error = when (error) {
                         ERROR_CAMERA_IN_USE, ERROR_MAX_CAMERAS_IN_USE -> "Another app is using this video device."
                         ERROR_CAMERA_DISABLED -> "This phone does not allow apps to use a camera."
                         else -> "The video device reported error $error."
-                    })
+                    }) }
                 }
-            }, handler)
+            }, main)
         } catch (e: SecurityException) {
             _state.value = VideoSourceState(error = "Allow camera access so that SCAI can receive video.")
         } catch (e: Exception) {
@@ -149,6 +140,28 @@ class ExternalVideoSource(private val context: Context) {
             _state.value = VideoSourceState(error = NOT_STARTED)
         }
     }
+
+    /** Asks the open device for its pictures. Every step fails when the device is unplugged or the page is gone in this moment. */
+    private fun show(d: CameraDevice, r: ImageReader, preview: SurfaceTexture?, size: Size?, h: Handler, mine: Int) {
+        val surfaces = mutableListOf(r.surface)
+        if (preview != null && size != null) { preview.setDefaultBufferSize(size.width, size.height); surfaces += Surface(preview) }
+        d.createCaptureSession(SessionConfiguration(SessionConfiguration.SESSION_REGULAR, surfaces.map { OutputConfiguration(it) }, { main.post(it) },
+            object : CameraCaptureSession.StateCallback() {
+                override fun onConfigured(s: CameraCaptureSession) {
+                    if (turn != mine) { runCatching { s.close() }; return }
+                    session = s
+                    runCatching {
+                        val req = d.createCaptureRequest(CameraDevice.TEMPLATE_PREVIEW).apply { surfaces.forEach { addTarget(it) } }
+                        s.setRepeatingRequest(req.build(), null, h)
+                    }.onFailure { failed(it) }
+                }
+                override fun onConfigureFailed(s: CameraCaptureSession) {
+                    if (turn == mine) _state.update { it.copy(error = "SCAI cannot use this video format. Change the resolution or the frame rate on the camera or the HDMI capture device.") }
+                }
+            }))
+    }
+
+    private fun failed(e: Throwable) { ScaiLog.w("ExternalVideo", "Pictures not started", e); _state.update { it.copy(error = NOT_STARTED) } }
 
     /** YUV_420_888 → ARGB with the selected matrix and range. */
     private fun convert(img: android.media.Image, source: Size) {
@@ -192,16 +205,19 @@ class ExternalVideoSource(private val context: Context) {
         val now = System.nanoTime()
         if (t0 == 0L) t0 = now
         if (now - t0 > 1_000_000_000L) {
-            _state.value = _state.value.copy(fps = frames * 1e9f / (now - t0)); frames = 0; t0 = now
+            val fps = frames * 1e9f / (now - t0); frames = 0; t0 = now
+            _state.update { if (it.activeId == null) it else it.copy(fps = fps) }
         }
     }
 
     private data class Coeff(val legal: Boolean, val kr: Int, val kgU: Int, val kgV: Int, val kb: Int)
 
     fun close() {
+        turn++
         runCatching { session?.close() }; session = null
         runCatching { device?.close() }; device = null
-        runCatching { reader?.close() }; reader = null
+        // Closed where its pictures are read: one that is being read just now must not lose its memory.
+        reader?.let { r -> if (handler?.post { runCatching { r.close() } } != true) runCatching { r.close() } }; reader = null
         thread?.quitSafely(); thread = null; handler = null
         sink = null
         _state.value = VideoSourceState()

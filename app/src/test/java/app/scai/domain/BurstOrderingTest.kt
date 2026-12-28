@@ -18,6 +18,7 @@ import kotlinx.coroutines.withTimeout
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -48,6 +49,21 @@ class BurstOrderingTest {
             assertEquals("iteration $i", listOf("burst press", "burst pressed", "burst release"), cam.calls.toList())
             assertFalse(shooting.bursting.value)
         }
+    }
+
+    @Test fun aConnectionThatEndsDuringThePressLeavesNothingHeld() {
+        fun cam() = TestCameraSession(setOf(Capability.STILL_CAPTURE, Capability.CONTINUOUS_SHOOTING)).apply { continuousDelayMs = 60 }
+        val first = cam(); val second = cam(); val session = MutableStateFlow<CameraSession?>(first)
+        val shooting = ShootingController(CameraStateStore(MutableStateFlow<LinkState>(LinkState.Connected(first)), session, scope),
+            SettingsRepository(ApplicationProvider.getApplicationContext<Application>()), ErrorReporter(), scope)
+        val press = shooting.continuous(true)
+        Thread.sleep(20); session.value = null // unplugged while the camera is still taking the press
+        runBlocking { press.join() }
+        assertFalse(shooting.bursting.value)
+        session.value = second
+        runBlocking { shooting.continuous(true).join() }
+        assertEquals("burst pressed", second.calls.last())
+        assertTrue(shooting.bursting.value)
     }
 
     @Test fun releaseIsSentEvenIfTheCameraStoppedReportingBurst() {

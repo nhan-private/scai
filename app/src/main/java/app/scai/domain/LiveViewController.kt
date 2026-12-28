@@ -1,6 +1,7 @@
 package app.scai.domain
 
 import android.graphics.SurfaceTexture
+import app.scai.core.camera.CameraSession
 import app.scai.core.camera.Capability
 import app.scai.core.error.ErrorCategory
 import app.scai.core.error.ErrorMapper
@@ -15,7 +16,9 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -129,15 +132,22 @@ class LiveViewController(
 
     private val lock = Any()
     private var demand = 0
-    private var liveJob: Job? = null
-    private var liveSession: app.scai.core.camera.CameraSession? = null
+    /** The live view that is running or has failed; null while none is wanted or possible. */
+    private var current: Run? = null
     private var uvcJob: Job? = null
     private var monitorJob: Job? = null
-    @Volatile private var startedAtMs = 0L
-    @Volatile private var attempt = 0
-    @Volatile private var recovering = false
-    @Volatile private var failedMessage: String? = null
     @Volatile private var photoAtMs: Long? = null
+
+    /**
+     * One start of live view. Its attempts and its failure belong to it, so one that is just being ended cannot say anything about the one after it.
+     */
+    private class Run(val session: CameraSession) {
+        val startedAtMs = System.currentTimeMillis()
+        @Volatile var attempt = 0
+        @Volatile var recovering = false
+        @Volatile var failed: String? = null
+        var job: Job? = null
+    }
 
     init {
         scope.launch {
@@ -154,87 +164,92 @@ class LiveViewController(
         if (stop) { stopCamera(); pipeline.release(); sample() }
     }
 
-    private fun stopCamera() = synchronized(lock) { liveJob?.cancel(); liveJob = null; liveSession = null }
+    private fun stopCamera() = synchronized(lock) { current?.job?.cancel(); current = null }
 
     /**
      * Starts live view if it is wanted and not already running for the current session.
      * Repeated triggers (screen opened while connecting, unchanged capabilities) keep the running
-     * stream; [force] restarts it (manual retry).
+     * stream; [force] restarts it (manual retry). All under the lock: a page that opens in the same
+     * moment as the camera connects must not start a second stream beside the first.
      */
     private fun restart(force: Boolean = false) {
-        val (want, s) = synchronized(lock) {
+        synchronized(lock) {
             val st = store.now()
             val want = demand > 0 && _source.value == MonitorSourceKind.CAMERA && st.has(Capability.LIVE_VIEW)
-            if (!force && want && liveJob?.isActive == true && liveSession === st.session) return
-            liveJob?.cancel(); liveJob = null; liveSession = null
-            want to st.session
+            val old = current
+            if (!force && want && old?.job?.isActive == true && old.session === st.session) return
+            old?.job?.cancel(); current = null
+            // No session: never keep showing the last camera image as if it were live.
+            if (st.session == null) { if (_source.value == MonitorSourceKind.CAMERA) pipeline.clear(); return }
+            if (want) Run(st.session).let { r -> current = r; r.job = scope.launch(Dispatchers.Default) { follow(r) } }
         }
-        // No session: never keep showing the last camera image as if it were live.
-        if (s == null) { pipeline.clear(); return }
-        if (!want) return
-        startedAtMs = System.currentTimeMillis()
-        attempt = 0; recovering = false; failedMessage = null
-        val job = scope.launch(Dispatchers.Default) {
-            while (isActive) {
-                val shownBefore = pipeline.counters().displayed
-                try {
-                    pipeline.runJpeg(s.liveView())
-                    if (store.now().session !== s) break // session closed: nothing to recover
-                    throw UserFacingException("The camera stopped sending the picture.", ErrorCategory.CONNECTION_LOST)
-                } catch (e: CancellationException) {
-                    throw e
-                } catch (e: Exception) {
-                    // A stream that delivered frames after a recovery counts as healthy again: a later,
-                    // unrelated interruption starts a fresh series of attempts (Phase 06 fix; before,
-                    // five interruptions spread over a long session ended live view for good).
-                    if (pipeline.counters().displayed - shownBefore >= RECOVERED_FRAMES) attempt = 0
-                    attempt++
-                    ScaiLog.w(TAG, "Live view interrupted (attempt $attempt/$MAX_ATTEMPTS)", e)
-                    if (attempt >= MAX_ATTEMPTS) {
-                        recovering = false
-                        failedMessage = ErrorMapper.map(e, fallback = ErrorMapper.PICTURE).message
-                        errors.report(e, "Live View", TAG, ErrorMapper.PICTURE)
-                        break
-                    }
-                    recovering = true
-                    delay(800L * attempt)
-                    recovering = false
+    }
+
+    /** Shows the camera's pictures until the session ends, the picture is no longer wanted, or it failed too often. */
+    private suspend fun follow(r: Run) = coroutineScope {
+        while (isActive) {
+            val shownBefore = pipeline.counters().displayed
+            try {
+                pipeline.runJpeg(r.session.liveView())
+                if (store.now().session !== r.session) { // session closed: nothing to recover, nothing to show
+                    synchronized(lock) { if (current === r) pipeline.clear() }
+                    break
                 }
+                throw UserFacingException("The camera stopped sending the picture.", ErrorCategory.CONNECTION_LOST)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                ensureActive() // ended meanwhile: not a failure
+                // A stream that delivered frames after a recovery counts as healthy again: a later,
+                // unrelated interruption starts a fresh series of attempts (Phase 06 fix; before,
+                // five interruptions spread over a long session ended live view for good).
+                if (pipeline.counters().displayed - shownBefore >= RECOVERED_FRAMES) r.attempt = 0
+                r.attempt++
+                ScaiLog.w(TAG, "Live view interrupted (attempt ${r.attempt}/$MAX_ATTEMPTS)", e)
+                if (r.attempt >= MAX_ATTEMPTS) {
+                    r.failed = ErrorMapper.map(e, fallback = ErrorMapper.PICTURE).message
+                    errors.report(e, "Live View", TAG, ErrorMapper.PICTURE)
+                    break
+                }
+                r.recovering = true
+                delay(800L * r.attempt)
+                r.recovering = false
             }
         }
-        synchronized(lock) { liveJob = job; liveSession = s }
     }
 
     /** Manually restarts a failed live view. */
     fun retry() = restart(force = true)
 
     private fun ensureMonitor() {
-        if (monitorJob?.isActive == true) return
-        monitorJob = scope.launch {
-            var prev = pipeline.counters(); var prevAt = System.nanoTime()
-            // A new monitoring session: battery, temperature and CPU are compared with this moment.
-            health?.let { h -> runCatching { h.reset(); h.track() } }
-            var ticks = 0L
-            while (isActive) {
-                delay(SAMPLE_MS)
-                val now = pipeline.counters(); val at = System.nanoTime()
-                sample(prev, now, (at - prevAt) / 1e9f)
-                prev = now; prevAt = at
-                if (++ticks % HEALTH_EVERY == 0L) health?.let { h -> runCatching { h.track() } }
-                if (holders == 0 && _source.value == MonitorSourceKind.CAMERA) break
-            }
+        synchronized(lock) { if (monitorJob?.isActive != true) monitorJob = scope.launch { watch() } }
+    }
+
+    private suspend fun watch() {
+        var prev = pipeline.counters(); var prevAt = System.nanoTime()
+        // A new monitoring session: battery, temperature and CPU are compared with this moment.
+        health?.let { h -> runCatching { h.reset(); h.track() } }
+        var ticks = 0L
+        while (true) {
+            delay(SAMPLE_MS)
+            val now = pipeline.counters(); val at = System.nanoTime()
+            sample(prev, now, (at - prevAt) / 1e9f)
+            prev = now; prevAt = at
+            if (++ticks % HEALTH_EVERY == 0L) health?.let { h -> runCatching { h.track() } }
+            // Decided together with [ensureMonitor], so that a page opening in this moment gets a new one.
+            synchronized(lock) { if (demand == 0 && _source.value == MonitorSourceKind.CAMERA) { monitorJob = null; return } }
         }
     }
 
-    private fun sample(prev: PipelineCounters? = null, now: PipelineCounters = pipeline.counters(), seconds: Float = 1f) {
-        val st = store.now()
+    private fun sample(prev: PipelineCounters? = null, now: PipelineCounters = pipeline.counters(), seconds: Float = 1f) = synchronized(lock) {
+        val st = store.now(); val r = current
         val nowMs = System.currentTimeMillis()
         val lastFrameMs = now.lastDisplayedNanos.takeIf { it > 0 }?.let { nowMs - (System.nanoTime() - it) / 1_000_000 }
         if (photoArriving()) photoAtMs = nowMs
         val phase = LiveViewHealth.phase(
             wanted = holders > 0, connected = st.session != null, supported = st.has(Capability.LIVE_VIEW),
-            external = _source.value == MonitorSourceKind.VIDEO_DEVICE, nowMs = nowMs, startedAtMs = startedAtMs,
-            lastFrameAtMs = lastFrameMs, recovering = recovering, failed = failedMessage != null, photoAtMs = photoAtMs,
+            external = _source.value == MonitorSourceKind.VIDEO_DEVICE, nowMs = nowMs, startedAtMs = r?.startedAtMs ?: nowMs,
+            lastFrameAtMs = lastFrameMs, recovering = r?.recovering == true, failed = r?.failed != null, photoAtMs = photoAtMs,
         )
         val dRecv = if (prev != null) (now.received - prev.received).coerceAtLeast(0) else 0
         val dShown = if (prev != null) (now.displayed - prev.displayed).coerceAtLeast(0) else 0
@@ -250,8 +265,8 @@ class LiveViewController(
                 (now.lastDisplayedNanos - f.receivedNanos) / 1e6f else 0f,
             frameWidth = f?.sourceWidth ?: 0, frameHeight = f?.sourceHeight ?: 0,
             frameAgeMillis = lastFrameMs?.let { nowMs - it } ?: 0,
-            recoveryAttempt = attempt,
-            message = failedMessage,
+            recoveryAttempt = r?.attempt ?: 0,
+            message = r?.failed,
         )
         if (phase != lastPhase) { ScaiLog.i(TAG, "Live view ${lastPhase ?: "-"} → $phase"); lastPhase = phase }
     }
@@ -259,8 +274,8 @@ class LiveViewController(
 
     fun setSource(kind: MonitorSourceKind) {
         _source.value = kind
-        pipeline.clear()
-        if (kind == MonitorSourceKind.CAMERA) { closeVideoDevice(); restart() } else stopCamera()
+        stopCamera(); closeVideoDevice(); pipeline.clear() // in this order: a picture of the former source may still be in the making
+        if (kind == MonitorSourceKind.CAMERA) restart()
     }
 
     fun openVideoDevice(id: String, surface: SurfaceTexture?) {

@@ -106,6 +106,42 @@ class LiveViewPipelineTest {
         assertEquals("never on the main thread", 0L, pipeline.counters().mainThreadFrames)
     }
 
+    /** The page and the connection each start live view. In the same moment that must not become two streams beside each other, of which one never ends. */
+    @Test fun aPageThatOpensWhileTheCameraConnectsStartsOneStream() {
+        val open = AtomicInteger(); val most = AtomicInteger()
+        repeat(400) { n ->
+            val cam = TestCameraSession(setOf(Capability.LIVE_VIEW), liveFrames = {
+                flow { most.accumulateAndGet(open.incrementAndGet(), ::maxOf); try { awaitCancellation() } finally { open.decrementAndGet() } }
+            })
+            val together = java.util.concurrent.CyclicBarrier(2)
+            val page = kotlin.concurrent.thread {
+                together.await(); val at = System.nanoTime() + n % 40 * 10_000L; while (System.nanoTime() < at) Thread.onSpinWait()
+                controller.acquire()
+            }
+            together.await(); connect(cam); page.join()
+            waitFor { open.get() > 0 }
+            controller.release()
+            session.value = null; link.value = LinkState.Idle
+            runCatching { waitFor(2000) { open.get() == 0 } }.onFailure { throw AssertionError("a stream goes on after the page is closed, try $n") }
+        }
+        assertEquals("streams at the same time", 1, most.get())
+    }
+
+    /** What a stream that is being replaced still has to say is about the past. */
+    @Test fun startingAgainForgetsTheFailure() {
+        val bytes = jpeg(); val broken = java.util.concurrent.atomic.AtomicBoolean(true)
+        connect(TestCameraSession(setOf(Capability.LIVE_VIEW), liveFrames = {
+            flow { if (broken.get()) throw java.io.IOException("read failed"); while (true) { emit(LiveFrame(bytes, 0, bytes.size, System.nanoTime())); delay(30) } }
+        }))
+        controller.acquire()
+        waitFor { controller.status.value.phase == LiveViewPhase.RECOVERING }
+        broken.set(false); controller.retry()
+        waitFor { controller.status.value.phase == LiveViewPhase.LIVE }
+        assertEquals(0, controller.status.value.recoveryAttempt); assertNull(controller.status.value.message)
+        controller.release()
+        assertEquals("said at once", LiveViewPhase.OFF, controller.status.value.phase)
+    }
+
     @Test fun newestFrameWinsAndMemoryStaysBounded() {
         val frames = (0 until 4).map { jpeg(shade = 40 + it * 40) }
         val emitted = AtomicInteger()

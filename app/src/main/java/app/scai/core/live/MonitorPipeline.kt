@@ -17,6 +17,7 @@ import app.scai.settings.SettingsRepository
 import app.scai.settings.ScopesSource
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -24,6 +25,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.buffer
 import kotlinx.coroutines.isActive
+import kotlinx.coroutines.job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.withLock
 
@@ -170,7 +172,14 @@ class MonitorPipeline(
     private val paint = Paint(Paint.FILTER_BITMAP_FLAG)
     private val argbInput = Channel<ArgbFrame>(Channel.CONFLATED)
 
+    /** Call it after the stream has been cancelled: then a picture that is still in the making is not shown any more either. */
     fun clear() { synchronized(using) { _frames.value = null } }
+
+    /** Held while a picture is made. When one stream follows another, both may be at work for a moment, and they share the buffers. */
+    private val work = Any()
+    /** The stream whose picture is being made. */
+    private var stream: Job? = null
+    private inline fun make(of: Job, picture: () -> Unit) = synchronized(work) { if (of.isActive) { stream = of; picture() } }
 
     /** Clears the display and frees the bitmap pools (live view stopped). */
     fun release() {
@@ -187,7 +196,7 @@ class MonitorPipeline(
      */
     suspend fun runJpeg(source: Flow<LiveFrame>) = coroutineScope {
         val mailbox = Channel<LiveFrame>(Channel.CONFLATED) { dropped -> dropped.release(); mailboxDrops.incrementAndGet() }
-        val scopes = launch(Dispatchers.Default) { scopeLoop() }
+        val scopes = launch(Dispatchers.Default) { scopeLoop() }; val me = coroutineContext.job
         launch {
             // buffer(0): no hidden queue between the camera loop and the mailbox (flowOn would add one).
             try { source.buffer(0).collect { received.incrementAndGet(); mailbox.send(it) } } finally { mailbox.close() }
@@ -196,7 +205,7 @@ class MonitorPipeline(
             for (f in mailbox) {
                 if (isMainThread()) mainThread.incrementAndGet()
                 try {
-                    runCatching { processJpeg(f) }.onFailure { corrupt.incrementAndGet(); ScaiLog.d(TAG, "Frame dropped", it) }
+                    runCatching { make(me) { processJpeg(f) } }.onFailure { corrupt.incrementAndGet(); ScaiLog.d(TAG, "Frame dropped", it) }
                 } finally { f.release() }
             }
         } finally {
@@ -240,11 +249,11 @@ class MonitorPipeline(
     fun submitArgb(frame: ArgbFrame) { argbInput.trySend(frame) }
 
     fun startArgbWorker(scope: CoroutineScope) = scope.launch(Dispatchers.Default) {
-        val scopes = launch { scopeLoop() }
+        val scopes = launch { scopeLoop() }; val me = coroutineContext.job
         try {
             while (isActive) {
                 val f = argbInput.receive()
-                runCatching { processArgb(f) }.onFailure { ScaiLog.d(TAG, "UVC frame dropped", it) }
+                runCatching { make(me) { processArgb(f) } }.onFailure { ScaiLog.d(TAG, "UVC frame dropped", it) }
             }
         } finally { scopes.cancel() }
     }
@@ -416,7 +425,7 @@ class MonitorPipeline(
     val scopeAllocations: Long get() = scopeAnalyzer.allocations.get()
 
     private fun publish(f: MonitorFrame) {
-        synchronized(using) { _frames.value = f }
+        synchronized(using) { if (stream?.isActive == false) return; _frames.value = f }
         displayed.incrementAndGet()
         lastDisplayedNanos = System.nanoTime()
     }

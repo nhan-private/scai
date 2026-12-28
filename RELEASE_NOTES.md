@@ -46,6 +46,13 @@ behind bars and panels through as far as letters on them stay readable.
   the row of tools flat. Buttons now keep their size and the graphs get smaller instead.
 * A preset used in the first moment after connecting could find the camera's settings missing.
 * The record button could go on showing the state from before a tap, until the camera's next report, when two reports came close together.
+* When the Monitor page opened in the very moment the camera connected, Live View could be started twice. The second stream went on after the page
+  was closed: the camera had to send every picture twice, and the phone went on working. (Found by a test; not known how often it happens on a phone.)
+* The last picture could come back onto the screen after the camera had gone or the source had been changed.
+* On cameras controlled over Wi-Fi with Sony's older remote API, a page that closed could switch off the Live View of the page that opened.
+* The files of a card that is read slowly were shown even when another camera had been connected in the meantime.
+* Burst no longer shows as held when the connection ends during the press.
+* The page for a USB video device (HDMI capture) could close the app when it was left at once, or when the device was unplugged while it started.
 * When not a byte is left on the phone, SCAI's own list of files no longer stops the copying, and marking a favourite no longer closes the app.
 * Albums can be deleted, and files taken out of them. The files themselves stay.
 * Cameras on Wi-Fi were called "SonyImagingDevice" instead of their name.

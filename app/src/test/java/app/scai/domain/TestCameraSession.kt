@@ -8,6 +8,7 @@ import app.scai.core.camera.Capability
 import app.scai.core.camera.ConnectionKind
 import app.scai.core.camera.LiveFrame
 import app.scai.core.camera.PropId
+import app.scai.core.camera.RemoteMediaItem
 import app.scai.core.camera.SessionEvent
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
@@ -69,6 +70,9 @@ class TestCameraSession(
     override suspend fun stopContinuous() { calls += "burst release" }
     override suspend fun startRecording() { calls += "rec start"; status.update { it.copy(recording = true) } }
     override suspend fun stopRecording() { calls += "rec stop"; status.update { it.copy(recording = false) } }
+    /** What the card holds, and how long the camera takes to say so. */
+    var card: suspend () -> List<RemoteMediaItem> = { emptyList() }
+    override suspend fun listMedia() = card()
     override suspend fun touchFocus(x: Float, y: Float) { calls += "touch $x,$y" }
     override suspend fun driveFocus(step: Int) { calls += "drive $step" }
     override suspend fun focusMagnifier(action: app.scai.core.camera.MagnifierAction) { calls += "magnifier $action" }

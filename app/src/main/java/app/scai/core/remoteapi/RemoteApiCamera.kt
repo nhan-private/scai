@@ -496,9 +496,15 @@ class RemoteApiCamera(
 
     override fun liveViewCounters(): app.scai.core.live.LiveViewCounters? = liveViewMetrics.counters()
 
+    /** The camera has one live view. A stream that ends when the next one has begun already must not switch it off. */
+    private val liveSwitch = Any()
+    private var liveTurn = 0
+
     override fun liveView(): Flow<LiveFrame> = flow {
-        val url = runCatching { client.camera("startLiveviewWithSize", "L").getString(0) }
-            .recoverCatching { client.camera("startLiveview").getString(0) }.getOrThrow()
+        val (mine, url) = synchronized(liveSwitch) {
+            ++liveTurn to runCatching { client.camera("startLiveviewWithSize", "L").getString(0) }
+                .recoverCatching { client.camera("startLiveview").getString(0) }.getOrThrow()
+        }
         // Focus/face frames are optional; cameras without the method simply send none.
         if ("setLiveviewFrameInfo" in apis) runCatching { client.camera("setLiveviewFrameInfo", JSONObject().put("frameInfo", true)) }
         val c = client.open(url)
@@ -543,7 +549,7 @@ class RemoteApiCamera(
             }
         } finally {
             c.disconnect()
-            runCatching { client.camera("stopLiveview") }
+            synchronized(liveSwitch) { if (liveTurn == mine) runCatching { client.camera("stopLiveview") } }
         }
     }.flowOn(Dispatchers.IO)
 

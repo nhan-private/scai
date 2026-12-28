@@ -7,8 +7,11 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.buffer
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import org.json.JSONArray
@@ -22,6 +25,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
+import java.util.concurrent.atomic.AtomicInteger
 
 class RemoteApiSimulationTest {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
@@ -33,6 +37,9 @@ class RemoteApiSimulationTest {
         val liveFrame = SimulatedSonyCamera.fakeJpeg(4000)
         val calls = mutableListOf<String>()
         var postviewSize = "2M"
+        /** The live view goes on until the app hangs up, as on a camera. */
+        @Volatile var endless = false
+        fun sent(method: String) = synchronized(calls) { calls.count { it == method } }
         val server = MiniHttpServer { path, body, out -> route(path, body, out) }
         val base get() = "http://127.0.0.1:${server.port}"
 
@@ -66,7 +73,7 @@ class RemoteApiSimulationTest {
                     out.send(JSONObject().put("result", result).put("id", req.getInt("id")).toString().toByteArray())
                 }
                 path.startsWith("/postview") -> out.send(jpeg, "image/jpeg")
-                path.startsWith("/liveview") -> out.stream { o -> repeat(5) { s -> o.write(packet(s, liveFrame)); o.flush() } }
+                path.startsWith("/liveview") -> out.stream { o -> var s = 0; while (endless || s < 5) { o.write(packet(s++, liveFrame)); o.flush(); if (endless) Thread.sleep(10) } }
             }
         }
 
@@ -120,6 +127,29 @@ class RemoteApiSimulationTest {
                 assertEquals(listOf(start, stop), sent)
                 runBlocking { cam.close() }
             }
+    }
+
+    /** One page closes while the next one opens: the stream that is just ending must not switch off the live view of the new one. */
+    @Test fun aStreamThatEndsLeavesTheNextOneAlone() {
+        Sim(originalPostview = true).use { sim ->
+            sim.endless = true
+            val cam = RemoteApiCamera(RemoteApiClient("${sim.base}/sony", null), null, RecordingReceiver(), scope)
+            runBlocking {
+                cam.start()
+                val a = AtomicInteger(); val b = AtomicInteger()
+                suspend fun until(what: () -> Boolean) = withTimeout(10_000) { while (!what()) delay(5) }
+                val first = scope.launch { cam.liveView().collect { a.incrementAndGet(); it.release() } }
+                until { a.get() > 2 }
+                val second = scope.launch { cam.liveView().collect { b.incrementAndGet(); it.release() } }
+                until { b.get() > 0 }
+                first.cancelAndJoin()
+                assertEquals("switched off by the first", 0, sim.sent("stopLiveview"))
+                val now = b.get(); until { b.get() > now + 3 }
+                second.cancelAndJoin()
+                assertEquals(1, sim.sent("stopLiveview"))
+                cam.close()
+            }
+        }
     }
 
     @Test fun liveViewStreamYieldsFrames() {

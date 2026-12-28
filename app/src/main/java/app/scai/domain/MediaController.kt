@@ -1,6 +1,7 @@
 package app.scai.domain
 
 import android.app.PendingIntent
+import app.scai.core.camera.CameraSession
 import app.scai.core.camera.Capability
 import app.scai.core.camera.RemoteMediaItem
 import app.scai.core.camera.TransferOrigin
@@ -16,7 +17,12 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -31,23 +37,23 @@ class MediaController(
     private val errors: ErrorReporter,
     private val scope: CoroutineScope,
 ) {
-    private val _cardItems = MutableStateFlow<List<RemoteMediaItem>>(emptyList())
-    val cardItems: StateFlow<List<RemoteMediaItem>> = _cardItems
-    private val _cardLoading = MutableStateFlow(false)
-    val cardLoading: StateFlow<Boolean> = _cardLoading
-
-    init {
-        // Card listings belong to one session; never show another camera's files.
-        scope.launch { store.session.collect { _cardItems.value = emptyList() } }
-    }
+    /** The files of a card, together with the session that listed them. */
+    private class Card(val of: CameraSession?, val items: List<RemoteMediaItem>)
+    private val card = MutableStateFlow(Card(null, emptyList()))
+    /** The files on the card of the camera that is connected now; never those of another one. */
+    val cardItems: StateFlow<List<RemoteMediaItem>> = combine(store.session, card) { s, c -> if (c.of === s) c.items else emptyList() }.stateIn(scope, SharingStarted.Eagerly, emptyList())
+    private val loads = MutableStateFlow(0)
+    val cardLoading: StateFlow<Boolean> = loads.map { it > 0 }.stateIn(scope, SharingStarted.Eagerly, false)
 
     fun loadCard(): Job = scope.launch {
-        _cardLoading.value = true
+        loads.update { it + 1 }
         try {
             errors.guard("Memory card") {
-                _cardItems.value = store.requireCapability(Capability.CONTENT_BROWSE, "Card browsing").listMedia()
+                val s = store.requireCapability(Capability.CONTENT_BROWSE, "Card browsing"); val list = s.listMedia()
+                // Reading a full card takes a while: by now another camera may be connected, and its card be listed.
+                card.update { if (store.session.value === s) Card(s, list) else it }
             }
-        } finally { _cardLoading.value = false }
+        } finally { loads.update { it - 1 } }
     }
 
     /** Card thumbnails are cached per camera so scrolling does not re-read them over USB/Wi-Fi. */
@@ -87,7 +93,7 @@ class MediaController(
             val s = store.requireCapability(Capability.CONTENT_DELETE, "Deleting files on the camera")
             for (item in items) {
                 runCatching { s.deleteMedia(item) }
-                    .onSuccess { deleted += item.name; _cardItems.value = _cardItems.value.filterNot { it.id == item.id } }
+                    .onSuccess { deleted += item.name; card.update { c -> if (c.of === s) Card(s, c.items.filterNot { it.id == item.id }) else c } }
                     .onFailure { ScaiLog.w("Media", "Delete ${item.name}", it); failed += "${item.name}: ${ErrorMapper.map(it).message}" }
             }
         }

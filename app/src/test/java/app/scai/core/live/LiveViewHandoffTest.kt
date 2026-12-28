@@ -8,9 +8,13 @@ import androidx.test.core.app.ApplicationProvider
 import app.scai.core.analysis.ScopeData
 import app.scai.core.camera.LiveFrame
 import app.scai.settings.SettingsRepository
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
@@ -53,6 +57,21 @@ class LiveViewHandoffTest {
             assertEquals("frames released", n, count.size)
             count.forEach { (id, c) -> assertEquals("frame $id released ${c.get()}×", 1, c.get()) }
         }
+    }
+
+    /** The camera goes, or the page closes, while a picture is being made: it must not come onto the screen afterwards and stay there. */
+    @Test fun aPictureInTheMakingIsNotShownAfterItsStreamHasEnded() {
+        val settings = SettingsRepository(ctx).apply { updateMonitor { it.copy(tools = 0, scopes = 0) } }
+        val begun = java.util.concurrent.CountDownLatch(1); val goOn = java.util.concurrent.CountDownLatch(1)
+        val p = MonitorPipeline(settings) { begun.countDown(); goOn.await(); null }
+        val r = Releases(); val bytes = jpeg()
+        runBlocking {
+            val job = launch(Dispatchers.Default) { p.runJpeg(flow { emit(r.frame(0, bytes)); awaitCancellation() }) }
+            withContext(Dispatchers.IO) { begun.await() }
+            job.cancel(); p.clear(); goOn.countDown(); job.join()
+        }
+        assertNull(p.frames.value); assertEquals(0L, p.counters().displayed)
+        r.assertEachOnce(1)
     }
 
     @Test fun everyFrameIsReleasedExactlyOnceDecodedOrDropped() {

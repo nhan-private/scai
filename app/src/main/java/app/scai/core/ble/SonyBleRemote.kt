@@ -22,6 +22,7 @@ import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
@@ -83,7 +84,7 @@ class SonyBleRemote(private val context: Context) {
             _found.value = (_found.value.filter { it.address != cam.address } + cam).sortedByDescending { it.rssi }
         }
         override fun onScanFailed(errorCode: Int) {
-            _status.value = _status.value.copy(state = BleState.ERROR, message = "Scanning did not start (error $errorCode). Turn Bluetooth off and on, then scan again.")
+            _status.update { it.copy(state = BleState.ERROR, message = "Scanning did not start (error $errorCode). Turn Bluetooth off and on, then scan again.") }
         }
     }
 
@@ -100,12 +101,12 @@ class SonyBleRemote(private val context: Context) {
                 _status.value = BleRemoteStatus(BleState.ERROR, message = ErrorMapper.map(it, fallback = "Scanning did not start. Turn Bluetooth off and on, then scan again.").message)
                 return
             }
-        _status.value = _status.value.copy(state = BleState.SCANNING, message = null)
+        _status.update { it.copy(state = BleState.SCANNING, message = null) }
     }
 
     fun stopScan() {
         runCatching { adapter?.bluetoothLeScanner?.stopScan(scanCallback) }
-        if (_status.value.state == BleState.SCANNING) _status.value = _status.value.copy(state = BleState.IDLE)
+        if (_status.value.state == BleState.SCANNING) _status.update { it.copy(state = BleState.IDLE) }
     }
 
     private fun bondedSonyCameras(): List<BleCamera> = runCatching {
@@ -123,7 +124,7 @@ class SonyBleRemote(private val context: Context) {
             } else if (newState == BluetoothProfile.STATE_DISCONNECTED) {
                 command = null
                 servicesReady?.complete(false)
-                _status.value = _status.value.copy(state = BleState.IDLE, message = "The Bluetooth remote disconnected.")
+                _status.update { it.copy(state = BleState.IDLE, message = "The Bluetooth remote disconnected.") }
                 g.close()
                 if (gatt == g) gatt = null
             }
@@ -168,11 +169,13 @@ class SonyBleRemote(private val context: Context) {
     private fun notify(v: ByteArray) {
         if (v.size < 3 || v[0] != 0x02.toByte()) return
         val active = v[2] == 0x20.toByte()
-        _status.value = when (v[1]) {
-            0x3F.toByte() -> _status.value.copy(focusAcquired = active)
-            0xA0.toByte() -> _status.value.copy(shutterActive = active)
-            0xD5.toByte() -> _status.value.copy(recording = active)
-            else -> _status.value
+        _status.update {
+            when (v[1]) {
+                0x3F.toByte() -> it.copy(focusAcquired = active)
+                0xA0.toByte() -> it.copy(shutterActive = active)
+                0xD5.toByte() -> it.copy(recording = active)
+                else -> it
+            }
         }
     }
 
@@ -183,11 +186,11 @@ class SonyBleRemote(private val context: Context) {
         val cam = _found.value.firstOrNull { it.address == address } ?: BleCamera(address, device.name ?: address, 0, false)
         _status.value = BleRemoteStatus(BleState.CONNECTING, cam)
         if (device.bondState != BluetoothDevice.BOND_BONDED) {
-            _status.value = _status.value.copy(state = BleState.BONDING, message = "Confirm pairing on the camera if it asks.")
+            _status.update { it.copy(state = BleState.BONDING, message = "Confirm pairing on the camera if it asks.") }
             device.createBond()
             withTimeoutOrNull(30_000) { while (device.bondState != BluetoothDevice.BOND_BONDED) delay(300) }
                 ?: run {
-                    _status.value = _status.value.copy(state = BleState.ERROR, message = "Pairing did not finish. On the camera, turn on Bluetooth Rmt Ctrl, then choose Pairing.")
+                    _status.update { it.copy(state = BleState.ERROR, message = "Pairing did not finish. On the camera, turn on Bluetooth Rmt Ctrl, then choose Pairing.") }
                     return false
                 }
         }
@@ -235,7 +238,7 @@ class SonyBleRemote(private val context: Context) {
     private suspend fun readWifiCredentials() {
         val ssid = read(WIFI_SERVICE, WIFI_SSID)?.let { String(it, Charsets.US_ASCII).trim('\u0000', ' ') }?.takeIf { it.startsWith("DIRECT-") }
         val pass = if (ssid != null) read(WIFI_SERVICE, WIFI_PASS)?.let { String(it, Charsets.US_ASCII).trim('\u0000', ' ') } else null
-        if (ssid != null) _status.value = _status.value.copy(wifiSsid = ssid, wifiPassphrase = pass?.takeIf { it.length >= 8 })
+        if (ssid != null) _status.update { it.copy(wifiSsid = ssid, wifiPassphrase = pass?.takeIf { it.length >= 8 }) }
         ScaiLog.i(TAG, "Wi-Fi handoff available: ${ssid != null}")
     }
 

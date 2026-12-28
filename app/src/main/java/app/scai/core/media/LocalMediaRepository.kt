@@ -27,6 +27,7 @@ import app.scai.settings.SettingsRepository
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.util.Locale
@@ -438,7 +439,7 @@ class LocalMediaRepository(
             }
         }
         runCatching { db.renameUri(m.key, renamed.key, name) }.onFailure { ScaiLog.w("Library", "New name not noted: $name", it) }
-        _items.value = _items.value.map { if (it.key == m.key) renamed else it }
+        _items.update { l -> l.map { if (it.key == m.key) renamed else it } }
         _favorites.value = db.favorites(); _albums.value = db.albums()
         RenameResult.Done(renamed)
     }
@@ -541,7 +542,7 @@ class LocalMediaRepository(
         if (items.isEmpty()) return@withContext
         val keys = items.mapTo(HashSet()) { it.key }
         runCatching { db.forgetUris(keys) }.onFailure { ScaiLog.w("Library", "Deleted files not noted", it) }
-        _items.value = _items.value.filterNot { it.key in keys }
+        _items.update { l -> l.filterNot { it.key in keys } }
         _favorites.value = db.favorites(); _albums.value = db.albums()
     }
 
