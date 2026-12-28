@@ -451,6 +451,7 @@ internal object Vi {
         "On the camera, set the USB connection mode to MTP, then connect again. In PC Remote mode SCAI only receives new photos." to
             "Trên máy ảnh, đổi chế độ USB sang MTP rồi kết nối lại. Ở chế độ PC Remote, SCAI chỉ nhận ảnh mới chụp.",
         "Reading the memory card…" to "Đang đọc thẻ nhớ…",
+        "The card has not been read yet" to "Chưa đọc được thẻ nhớ",
         "1 file on the card" to "1 tệp trên thẻ nhớ",
         "%d files on the card" to "%d tệp trên thẻ nhớ",
         "%1\$d of %2\$d files on the card" to "%1\$d trên %2\$d tệp trong thẻ nhớ",

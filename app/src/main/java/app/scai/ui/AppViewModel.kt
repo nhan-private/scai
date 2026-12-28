@@ -116,7 +116,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     val recording = graph.video.state
 
     // ------------------------------------------------------------ camera card & library
-    val cardItems: StateFlow<List<RemoteMediaItem>> = media.cardItems
+    /** Null as long as the card was not read. */
+    val cardItems: StateFlow<List<RemoteMediaItem>?> = media.cardItems
     val cardLoading: StateFlow<Boolean> = media.cardLoading
     fun loadCard() { media.loadCard() }
     suspend fun cardThumb(item: RemoteMediaItem): ByteArray? = media.cardThumb(item)

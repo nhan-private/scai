@@ -20,11 +20,13 @@ import kotlinx.coroutines.withTimeout
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import java.io.IOException
 
 /** The files of a card are those of the camera that is connected now, whatever a slower answer brings. */
 @RunWith(RobolectricTestRunner::class)
@@ -38,7 +40,7 @@ class MediaControllerTest {
 
     private fun file(name: String) = RemoteMediaItem(name, name, 10L, null, MediaKind.PHOTO)
     private fun camera(card: suspend () -> List<RemoteMediaItem>) = TestCameraSession(setOf(Capability.CONTENT_BROWSE)).also { it.card = card }
-    private fun shows(vararg names: String) = runBlocking { withTimeout(3000) { media.cardItems.first { l -> l.map { it.name } == names.toList() } } }
+    private fun shows(vararg names: String) = runBlocking { withTimeout(3000) { media.cardItems.first { l -> l.orEmpty().map { it.name } == names.toList() } } }
 
     @Test fun aListThatComesAfterTheNextCameraIsNotShown() {
         val slow = CompletableDeferred<List<RemoteMediaItem>>()
@@ -54,11 +56,25 @@ class MediaControllerTest {
         assertFalse(runBlocking { withTimeout(3000) { media.cardLoading.first { !it } } })
     }
 
+    /** "The camera reports no photos" may be said only of a camera that was asked and answered. */
+    @Test fun aCardThatWasNotReadIsNotAnEmptyOne() {
+        fun card(read: Boolean) = runBlocking { withTimeout(3000) { media.cardItems.first { (it != null) == read } } }
+        var card: () -> List<RemoteMediaItem> = { throw IOException("the camera is busy") }
+        session.value = camera { card() }
+        card(false)
+        runBlocking { media.loadCard().join() }
+        assertNull("the camera did not answer", media.cardItems.value)
+        card = { emptyList() }
+        runBlocking { media.loadCard().join() }
+        assertEquals(emptyList<RemoteMediaItem>(), card(true))
+        session.value = null; card(false)
+    }
+
     @Test fun theListGoesWithTheCamera() {
         repeat(200) { n ->
             session.value = camera { listOf(file("$n.JPG")) }
             runBlocking { media.loadCard().join() }
-            shows("$n.JPG"); Thread.sleep(1); assertEquals("$n.JPG", media.cardItems.value.single().name)
+            shows("$n.JPG"); Thread.sleep(1); assertEquals("$n.JPG", media.cardItems.value!!.single().name)
             session.value = null; shows()
         }
     }

@@ -20,10 +20,18 @@ import androidx.compose.ui.test.longClick
 import androidx.test.core.app.ApplicationProvider
 import app.scai.MainActivity
 import app.scai.ScaiApplication
+import app.scai.core.camera.Capability
+import app.scai.core.camera.MediaKind
+import app.scai.core.camera.RemoteMediaItem
 import app.scai.core.media.MediaAccess
 import app.scai.core.transfer.MediaWriter
+import app.scai.domain.TestCameraSession
 import androidx.exifinterface.media.ExifInterface
 import com.github.takahirom.roborazzi.captureRoboImage
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -35,6 +43,8 @@ import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 import java.io.File
+import java.io.IOException
+import java.util.concurrent.CountDownLatch
 
 /**
  * Phase 12: the real Library screen (MainActivity + app graph) with files written into SCAI's
@@ -154,6 +164,56 @@ class LibraryUiTest {
         compose.onAllNodes(hasText(tr("vi", "Choose more"))).onFirst().performClick(); compose.waitForIdle()
         val asked = shadowOf(compose.activity).lastRequestedPermission
         assertEquals(MediaAccess.permissions(35), asked.requestedPermissions.toList())
+    }
+
+    private fun shown(text: String) = compose.onAllNodes(hasText(text)).fetchSemanticsNodes().isNotEmpty()
+
+    /**
+     * Seen in an emulator: the page said "Nothing found" about files that it had just read, because they were still being sorted and
+     * grouped. Here nothing can be sorted for a while, so what a fast phone shows for one or two pictures stays on the screen.
+     */
+    @Test fun filesThatWereJustReadAreNotMissing() {
+        forgetFileProviderPaths(); MediaWriter.privateDir(app).listFiles()?.forEach { it.delete() }
+        app.graph.settings.setLanguage("en"); compose.waitForIdle()
+        compose.tab("Library", "en").performClick()
+        compose.waitUntil(5_000) { shown("No photos or videos yet") }
+        seed()
+        val go = CountDownLatch(1); val others = CoroutineScope(Dispatchers.Default)
+        try {
+            repeat(256) { others.launch { go.await() } }
+            runBlocking { app.graph.media.refresh(false) }
+            Thread.sleep(300); compose.waitForIdle(); compose.mainClock.advanceTimeBy(300); compose.waitForIdle()
+            assertFalse("no search was made", shown("Nothing found"))
+            assertFalse("there are files now", shown("No photos or videos yet"))
+            assertTrue(shown("Loading your photos and videos…"))
+        } finally { go.countDown() }
+        compose.waitUntil(5_000) { compose.onAllNodes(hasContentDescription("DSC00001.JPG")).fetchSemanticsNodes().isNotEmpty() }
+        assertFalse(shown("Loading your photos and videos…"))
+        compose.onNode(hasSetTextAction()).performTextInput("no such name")
+        compose.waitUntil(5_000) { shown("Nothing found") }
+    }
+
+    /** Only the camera's answer makes its memory card empty, not a reading that failed or has not begun. */
+    @Test fun theCardIsEmptyOnlyWhenTheCameraSaysSo() {
+        var answer: suspend () -> List<RemoteMediaItem> = { throw IOException("the camera is busy") }
+        app.graph.settings.setLanguage("en")
+        compose.runOnIdle { app.graph.connection.attachForTest(TestCameraSession(setOf(Capability.CONTENT_BROWSE)).also { it.card = { answer() } }) }
+        compose.waitUntil(5_000) { app.graph.connection.session.value != null }
+        compose.tab("Library", "en").performClick(); compose.waitForIdle()
+        compose.onAllNodes(hasText("Camera")).onFirst().performClick()
+        compose.waitUntil(5_000) { shown("The card has not been read yet") }
+        shot("library_card_not_read")
+        assertFalse(shown("No files on the card") || shown("0 files on the card"))
+        answer = { emptyList() }
+        button("Read the card again").performClick()
+        compose.waitUntil(5_000) { shown("No files on the card") }
+        assertFalse(shown("The card has not been read yet"))
+        answer = { listOf(RemoteMediaItem("1", "DSC07001.JPG", 10L, null, MediaKind.PHOTO)) }
+        button("Read the card again").performClick()
+        compose.waitUntil(5_000) { shown("1 file on the card") }
+        assertFalse(shown("No files on the card"))
+        compose.onNode(hasSetTextAction()).performTextInput("no such name")
+        compose.waitUntil(5_000) { shown("Nothing found") }
     }
 
     @Test fun libraryEnglish() = run("en")

@@ -271,6 +271,23 @@ internal fun dayTitle(lang: String, millis: Long, format: DateFormat, now: Long 
         else -> format.format(Date(millis)).replaceFirstChar { it.uppercase() }
     }
 
+/** What the page shows: the files that fit, in groups. [ofNothing]: they were chosen from an empty list. */
+internal class LibraryResult(val sections: List<MediaSection<LocalMedia>>, val ofNothing: Boolean)
+
+/** What stands in place of the files when none is shown. */
+internal enum class EmptyLibrary { LOADING, NO_FILES, NO_MATCH }
+
+/**
+ * The files are chosen beside the drawing, so [result] can still be that of the list before. Only what it was made from says why it holds
+ * nothing: an empty list is no failed search, and files that have just been read are not missing. Null: nothing to say yet.
+ */
+internal fun emptyLibrary(result: LibraryResult?, noFiles: Boolean, loading: Boolean): EmptyLibrary? = when {
+    result != null && !result.ofNothing -> EmptyLibrary.NO_MATCH
+    result != null && noFiles && !loading -> EmptyLibrary.NO_FILES
+    result != null || noFiles -> EmptyLibrary.LOADING
+    else -> null
+}
+
 @Composable
 private fun PhoneLibrary(vm: AppViewModel, view: LibraryView, onView: (LibraryView) -> Unit, bottom: Dp) {
     val context = LocalContext.current
@@ -333,18 +350,18 @@ private fun PhoneLibrary(vm: AppViewModel, view: LibraryView, onView: (LibraryVi
     val lang = LocalLanguage.current
     // Filtering, sorting and grouping work on the metadata list only (no file is opened) and run
     // off the main thread; the previous result stays on screen until the new one is ready.
-    var sections by remember { mutableStateOf(emptyList<MediaSection<LocalMedia>>()) }
-    var computed by remember { mutableStateOf(false) }
+    var result by remember { mutableStateOf<LibraryResult?>(null) }
     LaunchedEffect(items, filter, view.sort, view.grouping, favorites, view.album, albums, lang) {
         val albumUris = view.album?.let { id -> albums.firstOrNull { it.id == id }?.uris?.toSet() }
-        sections = withContext(Dispatchers.Default) {
+        val sections = withContext(Dispatchers.Default) {
             // Section dates follow SCAI's language setting, not only the phone's. One formatter per run: they are not thread-safe.
             val day = DateFormat.getDateInstance(DateFormat.FULL, I18n.locale(lang))
             val list = MediaQuery.run(items, filter, view.sort, favorites).let { l -> if (albumUris == null) l else l.filter { it.key in albumUris } }
             MediaQuery.group(list, view.grouping) { dayTitle(lang, it, day) }
         }
-        computed = true
+        result = LibraryResult(sections, ofNothing = items.isEmpty())
     }
+    val sections = result?.sections.orEmpty()
     val ordered = remember(sections) { sections.flatMap { it.items } }
     val indexOf = remember(ordered) { ordered.withIndex().associate { (i, m) -> m.key to i } }
     val selecting = selected.isNotEmpty()
@@ -376,14 +393,15 @@ private fun PhoneLibrary(vm: AppViewModel, view: LibraryView, onView: (LibraryVi
                             StatusPill(t("Only %s left on this phone. Large files may not fit.", fileSize(stats.freeBytes)), ScaiColors.Warn, icon = Glyph.Warning)
                     }
                 }
-                if (loading && items.isEmpty()) item(span = { GridItemSpan(maxLineSpan) }, key = "loading") {
+                val message = if (ordered.isEmpty()) emptyLibrary(result, items.isEmpty(), loading) else null
+                if (message == EmptyLibrary.LOADING) item(span = { GridItemSpan(maxLineSpan) }, key = "loading") {
                     Row(Modifier.padding(24.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                         Spinner(size = 22.dp)
                         Text(t("Loading your photos and videos…"), style = ScaiType.body, color = ScaiColors.TextSecondary)
                     }
                 }
-                if (ordered.isEmpty() && !loading && computed) item(span = { GridItemSpan(maxLineSpan) }, key = "empty") {
-                    if (items.isEmpty()) EmptyState(Glyph.Library, t("No photos or videos yet"), t("Photos you take or copy with SCAI appear here once they are saved and checked."), tone = Tone.Orange) {
+                if (message == EmptyLibrary.NO_FILES || message == EmptyLibrary.NO_MATCH) item(span = { GridItemSpan(maxLineSpan) }, key = "empty") {
+                    if (message == EmptyLibrary.NO_FILES) EmptyState(Glyph.Library, t("No photos or videos yet"), t("Photos you take or copy with SCAI appear here once they are saved and checked."), tone = Tone.Orange) {
                         if (!view.all) GlassButton(t("Show everything on this phone"), { if (access.now != MediaAccess.NONE) onView(view.copy(all = true)) else access.ask() }, icon = Glyph.Phone)
                     } else EmptyState(Glyph.Search, t("Nothing found"), t("No file fits the search and the filters."), tone = Tone.Neutral) {
                         GlassButton(t("Show all files"), { onView(view.cleared().copy(collection = MediaCollection.ALL, album = null, query = "")) }, icon = Glyph.Restore)

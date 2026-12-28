@@ -17,13 +17,17 @@ import app.scai.core.transfer.TransferRecord
 import app.scai.core.transfer.TransferState
 import app.scai.core.video.MovieCheck
 import app.scai.settings.SettingsRepository
+import kotlinx.coroutines.async
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import org.junit.After
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Assume.assumeTrue
 import org.junit.Before
@@ -32,6 +36,8 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
+import org.robolectric.shadows.ShadowMediaMetadataRetriever
+import org.robolectric.shadows.util.DataSource
 import java.io.File
 import java.security.MessageDigest
 
@@ -165,6 +171,19 @@ class LibraryRepositoryTest {
         val f = File(dir, "C0001.MOV").apply { writeBytes(LibraryRepositoryTest::class.java.getResource("/video/intra422.mov")!!.readBytes()) }; repo.refresh(false)
         val m = repo.items.value.single(); assertEquals(MediaKind.VIDEO, m.kind); val should = MovieLoader(ctx).open(Uri.fromFile(f), f.name).small
         for (b in listOf(repo.thumbnail(m), repo.poster(m), repo.thumbnail(m.uri.buildUpon().fragment("again").build(), MediaKind.VIDEO))) { val off = MovieCheck.difference(should, b!!); println("${b.width} × ${b.height}: $off"); assertTrue("$off", off < 8) }
+    }
+
+    /** Seen in an emulator: Android's reader gave up on the frame of a private video, and its tile stayed without a picture. */
+    @Test fun aFrameThatAndroidFindsLateIsShownAllTheSame() = runBlocking {
+        val f = File(dir, "C0001.MP4").apply { writeBytes(ByteArray(2000)) }
+        repo.refresh(false)
+        val m = repo.items.value.single(); val late = Bitmap.createBitmap(32, 18, Bitmap.Config.ARGB_8888)
+        val picture = async { repo.thumbnail(m, 320) }
+        delay(200); assertTrue("the first answer was: nothing", picture.isActive)
+        ShadowMediaMetadataRetriever.addScaledFrame(DataSource.toDataSource(ctx, m.uri), -1, 320, 320, late)
+        assertSame(late, withTimeout(5000) { picture.await() })
+        assertSame("kept for the next time", late, repo.cachedThumb(m.key))
+        assertTrue(f.exists())
     }
 
     @Test fun clearCacheNeverTouchesMediaOrRunningTransfers() = runBlocking {

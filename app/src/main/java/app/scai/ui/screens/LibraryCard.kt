@@ -86,7 +86,8 @@ import kotlinx.coroutines.withContext
 @Composable
 internal fun CameraCard(vm: AppViewModel, bottom: Dp, onConnect: () -> Unit) {
     val caps by vm.caps.collectAsState()
-    val items by vm.cardItems.collectAsState()
+    val files by vm.cardItems.collectAsState()
+    val items = files.orEmpty()
     val loading by vm.cardLoading.collectAsState()
     val session by vm.session.collectAsState()
     if (Capability.CONTENT_BROWSE !in caps) {
@@ -128,6 +129,7 @@ internal fun CameraCard(vm: AppViewModel, bottom: Dp, onConnect: () -> Unit) {
                             if (loading) Spinner()
                             Text(when {
                                 loading -> t("Reading the memory card…")
+                                files == null -> t("The card has not been read yet")
                                 visible.size == items.size -> if (items.size == 1) t("1 file on the card") else t("%d files on the card", items.size)
                                 else -> t("%1\$d of %2\$d files on the card", visible.size, items.size)
                             }, style = ScaiType.caption, color = ScaiColors.TextSecondary, modifier = Modifier.weight(1f))
@@ -136,7 +138,7 @@ internal fun CameraCard(vm: AppViewModel, bottom: Dp, onConnect: () -> Unit) {
                         }
                     }
                 }
-                if (!loading && visible.isEmpty()) item(span = { GridItemSpan(maxLineSpan) }, key = "empty") {
+                if (!loading && files != null && visible.isEmpty()) item(span = { GridItemSpan(maxLineSpan) }, key = "empty") {
                     if (items.isEmpty()) EmptyState(Glyph.Card, t("No files on the card"), t("The camera reports no photos or movies on its memory card."), tone = Tone.Orange)
                     else EmptyState(Glyph.Search, t("Nothing found"), t("No file on the card fits the search."), tone = Tone.Neutral)
                 }

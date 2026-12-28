@@ -40,8 +40,8 @@ class MediaController(
     /** The files of a card, together with the session that listed them. */
     private class Card(val of: CameraSession?, val items: List<RemoteMediaItem>)
     private val card = MutableStateFlow(Card(null, emptyList()))
-    /** The files on the card of the camera that is connected now; never those of another one. */
-    val cardItems: StateFlow<List<RemoteMediaItem>> = combine(store.session, card) { s, c -> if (c.of === s) c.items else emptyList() }.stateIn(scope, SharingStarted.Eagerly, emptyList())
+    /** The files on the card of the camera that is connected now, never those of another one. Null as long as its card was not read. */
+    val cardItems: StateFlow<List<RemoteMediaItem>?> = combine(store.session, card) { s, c -> if (s != null && c.of === s) c.items else null }.stateIn(scope, SharingStarted.Eagerly, null)
     private val loads = MutableStateFlow(0)
     val cardLoading: StateFlow<Boolean> = loads.map { it > 0 }.stateIn(scope, SharingStarted.Eagerly, false)
 

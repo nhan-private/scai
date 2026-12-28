@@ -26,9 +26,12 @@ import app.scai.core.transfer.TransferManager
 import app.scai.core.video.MovieStill
 import app.scai.settings.SettingsRepository
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.util.Locale
@@ -117,7 +120,9 @@ class LocalMediaRepository(
     val favorites: StateFlow<Set<String>> = _favorites
     private val _albums = MutableStateFlow<List<TransferDatabase.Album>>(emptyList())
     val albums: StateFlow<List<TransferDatabase.Album>> = _albums
-    private val _loading = MutableStateFlow(false)
+    // True from the start: until the list was read once, an empty one says nothing about the phone.
+    private val _loading = MutableStateFlow(true)
+    /** The list is being read, or nobody has read it yet. */
     val loading: StateFlow<Boolean> = _loading
     // At most 1/8 of the app's heap (48 MB cap): a fixed 48 MB was a third of a small device's heap.
     private val thumbs = object : LruCache<String, Bitmap>(minOf(48L * 1024 * 1024, Runtime.getRuntime().maxMemory() / 8).toInt()) {
@@ -250,10 +255,22 @@ class LocalMediaRepository(
         MovieStill.poster(context, m.uri, m.name, 1280) ?: runCatching { resolver.loadThumbnail(m.uri, Size(1280, 1280), null) }.getOrNull() ?: videoFrame(m.uri, 1280)
     }
 
-    /** A frame of a video that Android keeps no picture of, for example one in SCAI's private library. */
-    private fun videoFrame(uri: Uri, px: Int): Bitmap? = runCatching {
-        MediaMetadataRetriever().use { r -> r.setDataSource(context, uri); r.getScaledFrameAtTime(-1, MediaMetadataRetriever.OPTION_CLOSEST_SYNC, px, px) }
-    }.getOrNull()
+    /** A page of the library asks for a dozen frames at once, and each of them holds one of the phone's decoders. */
+    private val frames = Semaphore(2)
+
+    /**
+     * A frame of a video that Android keeps no picture of, for example one in SCAI's private library. On a busy phone Android's reader
+     * gives up when the decoder is late, so it is asked again a little later.
+     */
+    private suspend fun videoFrame(uri: Uri, px: Int): Bitmap? {
+        for (wait in FRAME_WAITS) {
+            delay(wait)
+            frames.withPermit {
+                runCatching { MediaMetadataRetriever().use { r -> r.setDataSource(context, uri); r.getScaledFrameAtTime(-1, MediaMetadataRetriever.OPTION_CLOSEST_SYNC, px, px) } }.getOrNull()
+            }?.let { return it }
+        }
+        return null
+    }
 
     /** Thumbnail for a saved file by URI (capture confirmation, last-capture button); RAW uses its embedded preview. */
     suspend fun thumbnail(uri: Uri, kind: MediaKind?, px: Int = 200): Bitmap? = withContext(Dispatchers.IO) {
@@ -558,6 +575,8 @@ class LocalMediaRepository(
     companion object {
         /** Android 16 accepts at most this many files in one delete request (MediaStore.createDeleteRequest). */
         const val MAX_DELETE_REQUEST = 2000
+        /** Milliseconds before each attempt to get the frame of a video. */
+        private val FRAME_WAITS = longArrayOf(0, 400, 1500)
 
         /**
          * The embedded JPEG preview of a RAW file, turned upright with the file's EXIF orientation

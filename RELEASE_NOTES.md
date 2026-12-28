@@ -63,6 +63,9 @@ behind bars and panels through as far as letters on them stay readable.
 * The last picture could come back onto the screen after the camera had gone or the source had been changed.
 * On cameras controlled over Wi-Fi with Sony's older remote API, a page that closed could switch off the Live View of the page that opened.
 * The files of a card that is read slowly were shown even when another camera had been connected in the meantime.
+* On opening, the library could say "Nothing found" for a moment although nothing had been searched: it judged the files it had just read by the
+  empty list before them. A memory card that could not be read was called empty. Now SCAI says so only when the camera has answered.
+* A video in SCAI's private library could stay without a small picture when the phone was busy. SCAI now asks Android for it again.
 * Burst no longer shows as held when the connection ends during the press.
 * The page for a USB video device (HDMI capture) could close the app when it was left at once, or when the device was unplugged while it started.
 * When not a byte is left on the phone, SCAI's own list of files no longer stops the copying, and marking a favourite no longer closes the app.
