@@ -39,6 +39,8 @@ internal class MoviePlan(
     companion object {
         private const val AVC = MediaFormat.MIMETYPE_VIDEO_AVC; private const val HEVC = MediaFormat.MIMETYPE_VIDEO_HEVC
         const val SOUND = 256_000
+        /** Media3 keeps this many bytes free at the start of a file, for the list of its pictures. */
+        const val HEAD = 400_000L
         private val WRITABLE = setOf("audio/mp4a-latm", "audio/3gpp", "audio/amr-wb", "audio/opus", "audio/vorbis")
 
         /** Null when the phone has no encoder that can do it. */
@@ -81,7 +83,7 @@ internal class MoviePlan(
                 if (m.sound != null && sound == Sound.NONE) add(Note.SILENT)
             }
             val heard = when (sound) { Sound.NONE -> 0L; Sound.AAC -> SOUND.toLong(); else -> m.soundBitrate }
-            return MoviePlan(e, fit, fit.f / full, bitrate, fps, intra, sound, hdr, deep, (bitrate + heard) * m.millis / 8000, notes, straight)
+            return MoviePlan(e, fit, fit.f / full, bitrate, fps, intra, sound, hdr, deep, (bitrate + heard) * m.millis / 8000 + HEAD, notes, straight)
         }
 
         /** The frame with [f] pixels per unit, or with fewer if the encoder does not take so many. */

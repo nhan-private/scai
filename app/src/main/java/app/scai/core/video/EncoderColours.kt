@@ -14,6 +14,7 @@ import androidx.media3.common.util.GlUtil
 import androidx.media3.common.util.UnstableApi
 import app.scai.core.log.ScaiLog
 import java.nio.ByteBuffer
+import java.util.concurrent.atomic.AtomicReference
 import kotlin.concurrent.thread
 import kotlin.math.abs
 
@@ -25,24 +26,29 @@ import kotlin.math.abs
  */
 @OptIn(UnstableApi::class)
 internal object EncoderColours {
-    private const val PATIENCE = 6000L
-    private val known = HashMap<String, Boolean>()
+    /** For each of the two tries. A phone needs a fraction of a second; an overloaded one that encodes on its processor has taken twelve. */
+    private const val PATIENCE = 20_000L
+    private val known = HashMap<String, Pair<Boolean?, Boolean?>>()
 
-    /** Whether the encoder [name] uses BT.601 although [format] asks for BT.709; [deep] for ten bits. False when that cannot be found out. */
-    fun byOldRule(name: String, format: MediaFormat, deep: Boolean): Boolean {
+    /** Whether the encoder [name] uses BT.601 although [format] asks for BT.709; [deep] for ten bits. False when that cannot be found out. With [careful] both tries must say so. */
+    fun byOldRule(name: String, format: MediaFormat, deep: Boolean, careful: Boolean = false): Boolean {
         if (!SoftDecoder.available) return false
         val key = listOf(name, format.getInteger(MediaFormat.KEY_WIDTH), format.getInteger(MediaFormat.KEY_HEIGHT), deep).joinToString()
-        synchronized(known) { known[key] }?.let { return it }
-        var old = false
-        // On a thread of its own: the one that asks may be in the middle of drawing the video.
-        val work = thread(name = "encoder-colours", isDaemon = true) {
-            old = runCatching { isOld(green(name, format, deep)) && isOld(green(name, MediaFormat(format).also(::note), deep)) }
-                .onFailure { ScaiLog.w("Video", "Colours of $name: ${it.javaClass.simpleName}: ${it.message}") }.getOrDefault(false)
-        }
-        work.join(PATIENCE * 2)
-        val sure = !work.isAlive && old; synchronized(known) { known[key] = sure }
-        return sure
+        val (first, second) = synchronized(known) { known[key] } ?: tries(name, format, deep).also { synchronized(known) { known[key] = it } }
+        return verdict(first, second, careful)
     }
+
+    /** What the encoder does as asked for, and whether it still does so when the file is marked as BT.601. Null for a try that was not ready in time. */
+    private fun tries(name: String, format: MediaFormat, deep: Boolean): Pair<Boolean?, Boolean?> {
+        val first = AtomicReference<Boolean?>(null); val second = AtomicReference<Boolean?>(null)
+        fun one(f: MediaFormat) = runCatching { green(name, f, deep)?.let(::isOld) }.getOrElse { ScaiLog.w("Video", "Colours of $name: ${it.javaClass.simpleName}: ${it.message}"); false }
+        // On a thread of its own: the one that asks may be in the middle of drawing the video.
+        thread(name = "encoder-colours", isDaemon = true) { first.set(one(format)); if (first.get() == true) second.set(one(MediaFormat(format).also(::note))) }.join(PATIENCE * 2)
+        return first.get() to second.get()
+    }
+
+    /** The first try says how the encoder counts, the second one that the other mark changes nothing. If only that is not ready in time, the first one decides, unless one has to be [careful]. */
+    fun verdict(first: Boolean?, second: Boolean?, careful: Boolean) = first == true && (second == true || second == null && !careful)
 
     /** Marks a video as BT.601. The variant for 625 lines has practically the same red, green and blue as BT.709; only the rule is another one. */
     fun note(m: MediaFormat) {

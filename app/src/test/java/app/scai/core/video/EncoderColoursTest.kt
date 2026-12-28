@@ -48,6 +48,12 @@ class EncoderColoursTest {
         for (v in listOf(null, floatArrayOf(159f, 48f, 30f), floatArrayOf(16f, 128f, 128f), floatArrayOf(182f, 30f, 12f))) assertFalse(EncoderColours.isOld(v))
     }
 
+    @Test fun `a second try that is not ready in time does not hide what the first one found`() {
+        assertTrue(EncoderColours.verdict(true, true, false)); assertTrue(EncoderColours.verdict(true, true, true)); assertTrue("on an overloaded phone", EncoderColours.verdict(true, null, false))
+        assertFalse("the plainest way of saving takes no risk", EncoderColours.verdict(true, null, true)); assertFalse("the mark changes how it counts", EncoderColours.verdict(true, false, false))
+        for (second in listOf(null, true, false)) for (first in listOf(null, false)) assertFalse(EncoderColours.verdict(first, second, false))
+    }
+
     @Test fun `the note for the old rule`() {
         val m = MediaFormat.createVideoFormat("video/avc", 1920, 1080).apply { setInteger(MediaFormat.KEY_COLOR_STANDARD, MediaFormat.COLOR_STANDARD_BT709) }; EncoderColours.note(m)
         assertEquals(MediaFormat.COLOR_STANDARD_BT601_PAL, m.getInteger(MediaFormat.KEY_COLOR_STANDARD)); assertEquals(MediaFormat.COLOR_RANGE_LIMITED, m.getInteger(MediaFormat.KEY_COLOR_RANGE)); assertEquals(MediaFormat.COLOR_TRANSFER_SDR_VIDEO, m.getInteger(MediaFormat.KEY_COLOR_TRANSFER))

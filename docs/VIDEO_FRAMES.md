@@ -48,7 +48,8 @@ frame rate, bitrate from “lower” over “recommended” to “higher”, 10 
 From red, green and blue an encoder works out brightness and two colours by a rule, and the file names the rule: BT.709 for HD and everything after it,
 BT.601 for older video. SCAI asks for BT.709. Android 10's own software encoder uses BT.601 all the same and still notes BT.709, which turned a green of
 216 into 182 in every player. So before SCAI's own decoder hands over the first picture, the phone's encoder gets three green pictures, SCAI reads the
-numbers back, and if they follow BT.601 the file says BT.601 (`EncoderColours`). When the phone's decoder reads the video nothing is changed: in the
+numbers back, and if they follow BT.601 the file says BT.601 (`EncoderColours`). A second try makes sure that this mark does not change how the encoder
+counts; if it takes longer than 20 seconds, the first one decides. When the phone's decoder reads the video nothing is changed: in the
 same emulator it errs in the same way, and both cancel each other out. Whether any real phone has this fault is not known; no report was found.
 
 ### Camera data

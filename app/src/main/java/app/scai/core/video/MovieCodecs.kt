@@ -84,7 +84,7 @@ internal class MovieEncoders(private val context: Context, private val order: Or
         // Not in real time: as well as the encoder can, however long it takes.
         if (!o.plain) m.setInteger(MediaFormat.KEY_PRIORITY, 1)
         // The colours that SCAI's own decoder hands over are right, so the file must say how this encoder counts them. A phone's decoder may err in the same way as its encoder, which evens out.
-        if (o.soft && !o.hdr && EncoderColours.byOldRule(o.encoder.name, m, o.deep)) EncoderColours.note(m)
+        if (o.soft && !o.hdr && EncoderColours.byOldRule(o.encoder.name, m, o.deep, careful = o.plain)) EncoderColours.note(m)
         ScaiLog.i("Video", "Encoder ${o.encoder.name}: ${f.width}x${f.height} ${o.bitrate / 1000} kbps ${"%.3f".format(o.fps)} fps${if (o.intra) " all-intra" else ""}${if (o.hdr) " HDR" else if (o.deep) " 10-bit" else ""}${if (o.plain) " (plain)" else ""}")
         return DefaultCodec(context, f, m, o.encoder.name, false, null)
     }
