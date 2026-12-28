@@ -186,17 +186,12 @@ data class CameraStatus(
     val cameraState: String? = null,
     /** Sony's remote protocols do not expose body temperature; kept for future protocols. */
     val temperatureLabel: String? = null,
-    val liveViewWidth: Int = 0,
-    val liveViewHeight: Int = 0,
-    val liveViewFps: Float = 0f,
     val lastError: String? = null,
     /**
      * True when the latest attempt to read the camera's settings failed: the property values shown
      * are the last ones read and may no longer match the camera. Cleared by the next good read.
      */
     val propertiesStale: Boolean = false,
-    /** Wall-clock time of the last successful settings read; null before the first one. */
-    val propertiesReadAtMillis: Long? = null,
 )
 
 enum class MediaKind { PHOTO, RAW, VIDEO, OTHER;

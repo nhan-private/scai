@@ -331,7 +331,7 @@ class SonyPtpCamera(
             throw e
         }
         lastReadStartNs = started
-        _status.update { it.copy(propertiesStale = false, propertiesReadAtMillis = System.currentTimeMillis()) }
+        _status.update { it.copy(propertiesStale = false) } // a read that found nothing new tells the app nothing
         publishProperties()
     }
 
@@ -911,8 +911,6 @@ class SonyPtpCamera(
      * The camera decides the frame rate; SCAI only decides when to ask again.
      */
     override fun liveView(): Flow<LiveFrame> = flow {
-        var frames = 0
-        var windowStart = System.nanoTime()
         val scheduler = PtpPullScheduler()
         var lastFingerprint = 0L
         var lastEmitNs = 0L
@@ -979,12 +977,6 @@ class SonyPtpCamera(
                     handedOn = true
                     emit(LiveFrame(b, rg.first, rg.last - rg.first + 1, now, onRelease = sink::release))
                     lastEmitNs = now
-                    frames++
-                    if (now - windowStart > 1_000_000_000L) {
-                        val fps = frames * 1e9f / (now - windowStart)
-                        _status.update { it.copy(liveViewFps = fps) }
-                        frames = 0; windowStart = now
-                    }
                 }
                 // A static picture must not look like a stall: re-show the same frame now and then.
                 ReplyClass.FRAME_DUP -> if (now - lastEmitNs > PtpPullScheduler.DUP_KEEPALIVE_NS) {

@@ -174,7 +174,7 @@ class RemoteApiCamera(
                 val r = client.camera("getEvent", true, version = eventVersion, timeoutMs = 70_000)
                 ingest(r)
                 errors = 0
-                _status.update { it.copy(propertiesStale = false, propertiesReadAtMillis = System.currentTimeMillis()) }
+                _status.update { it.copy(propertiesStale = false) }
             } catch (_: SocketTimeoutException) {
             } catch (e: RemoteApiException) {
                 // 40402 = "already polling"; 1 = not available now. Back off briefly.
@@ -511,7 +511,6 @@ class RemoteApiCamera(
         c.connectTimeout = 5000; c.readTimeout = 8000
         try {
             val parser = LiveviewStreamParser(c.inputStream.buffered(256 * 1024))
-            var frames = 0; var t0 = System.nanoTime()
             var focusFrames = emptyList<app.scai.core.camera.FocusFrame>()
             var focusAt = 0L
             // Phase 06: JPEG payloads are read into reused arrays; the pipeline releases each after decoding.
@@ -539,13 +538,6 @@ class RemoteApiCamera(
                     handedOn = true
                     emit(LiveFrame(p.data, 0, p.size, System.nanoTime(), ff, onRelease = lease::release))
                 } finally { if (!handedOn) lease.release() }
-                frames++
-                val now = System.nanoTime()
-                if (now - t0 > 1_000_000_000L) {
-                    val fps = frames * 1e9f / (now - t0)
-                    _status.update { it.copy(liveViewFps = fps) }
-                    frames = 0; t0 = now
-                }
             }
         } finally {
             c.disconnect()

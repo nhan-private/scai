@@ -110,10 +110,28 @@ class CameraControlEngineSimTest {
     @Test fun failedSettingsReadMarksValuesAsOutOfDateUntilTheNextGoodRead() = SimulatedSonyCamera(photoProps = true).use { sim ->
         val cam = connect(sim, pollMs = 150)
         assertFalse(cam.status.value.propertiesStale)
-        assertTrue(cam.status.value.propertiesReadAtMillis != null)
         sim.failPropertyReads.set(2)
         runBlocking { withTimeout(3000) { cam.status.first { it.propertiesStale } } }
         runBlocking { withTimeout(3000) { cam.status.first { !it.propertiesStale } } }
+        runBlocking { cam.close() }
+    }
+
+    /** Every page of the app follows the status and the settings: what has not changed must not wake them. */
+    @Test fun aReadThatFindsNothingNewAndARunningPictureTellTheAppNothing() = SimulatedSonyCamera(photoProps = true).use { sim ->
+        sim.liveUniqueFrames = true; sim.liveNewFrameEveryMs = 33
+        val cam = connect(sim, pollMs = 50)
+        runBlocking { delay(500) }
+        val statuses = java.util.concurrent.atomic.AtomicInteger(); val lists = java.util.concurrent.atomic.AtomicInteger(); val pictures = java.util.concurrent.atomic.AtomicInteger()
+        val jobs = listOf(scope.launch { cam.status.collect { statuses.incrementAndGet() } }, scope.launch { cam.properties.collect { lists.incrementAndGet() } },
+            scope.launch { cam.liveView().collect { pictures.incrementAndGet(); it.release() } })
+        val p0 = sim.propertyPolls.get()
+        sim.propertyEventEveryMs = 100 // the body announces changes all the time, but nothing is different
+        runBlocking { delay(3000) }
+        sim.propertyEventEveryMs = 0
+        jobs.forEach { it.cancel() }
+        assertTrue("reads: ${sim.propertyPolls.get() - p0}, pictures: $pictures", sim.propertyPolls.get() - p0 >= 5 && pictures.get() > 40)
+        assertEquals("the status, once at the beginning", 1, statuses.get())
+        assertEquals("the settings, once at the beginning", 1, lists.get())
         runBlocking { cam.close() }
     }
 

@@ -201,9 +201,15 @@ fun MonitorScreen(vm: AppViewModel, immersive: Boolean, onImmersive: (Boolean) -
 @Composable
 private fun Monitor(vm: AppViewModel, window: IntSize, immersive: Boolean, onImmersive: (Boolean) -> Unit, bars: PaddingValues, onOpenLibrary: () -> Unit, onConnect: () -> Unit) {
     HoldLiveView(vm)
-    // Frames are read only where they are drawn (draw phase / scopes), so a new frame does not
-    // recompose the whole screen.
+    // What changes all the time is read only where it is drawn or written, so that it does not build the page anew: the pictures, the
+    // numbers of the live view (twice a second) and the values that the camera reports (up to three times a second).
     val frameState = rememberLivePicture(vm)
+    val live = vm.liveViewStatus.collectAsState()
+    val phase by remember { derivedStateOf { live.value.phase } }
+    val old by remember { derivedStateOf { live.value.frameAgeMillis > LiveViewHealth.STALL_MS } }
+    val props = vm.props.collectAsState()
+    // Modes that record get the video control set (no stills-only settings such as drive).
+    val rolls by remember { derivedStateOf { ModeKind.current(props.value)?.rolls == true } }
     val settings by vm.settings.collectAsState()
     val m = settings.monitor
     val session by vm.session.collectAsState()
@@ -211,7 +217,6 @@ private fun Monitor(vm: AppViewModel, window: IntSize, immersive: Boolean, onImm
     val caps by vm.caps.collectAsState()
     val link by vm.link.collectAsState()
     val source by vm.monitorSource.collectAsState()
-    val live by vm.liveViewStatus.collectAsState()
     val videoState by vm.graph.videoSource.state.collectAsState()
     var toolsOpen by remember { mutableStateOf(false) }
     var adjusting by remember { mutableStateOf<PhotoSetting?>(null) }
@@ -221,9 +226,6 @@ private fun Monitor(vm: AppViewModel, window: IntSize, immersive: Boolean, onImm
     val pending by vm.controlPending.collectAsState()
     val feedback by vm.controlFeedback.collectAsState()
     val capturing by vm.capturing.collectAsState()
-    val props by vm.props.collectAsState()
-    // Modes that record get the video control set (no stills-only settings such as drive).
-    val rolls = ModeKind.current(props)?.rolls == true
     val controls = if (rolls) videoControls else photoControls
     val fromCamera = source == MonitorSourceKind.CAMERA
     /** Only for cameras without a mode dial. */
@@ -294,9 +296,9 @@ private fun Monitor(vm: AppViewModel, window: IntSize, immersive: Boolean, onImm
     var afTarget by remember { mutableStateOf<Pair<Float, Float>?>(null) }
     val hasImage by remember { derivedStateOf { frameState.value?.image != null } }
     val lum by remember { derivedStateOf { ((((frameState.value?.scopes?.meanLuma ?: 60.0) / 255.0) * 20).roundToInt() / 20f) } }
-    val stale = fromCamera && live.phase in setOf(LiveViewPhase.STALLED, LiveViewPhase.RECOVERING, LiveViewPhase.FAILED)
+    val stale = fromCamera && phase in setOf(LiveViewPhase.STALLED, LiveViewPhase.RECOVERING, LiveViewPhase.FAILED)
     // A photo that arrives over the same link holds up the picture: one line says so, and there is nothing to start again.
-    val paused = fromCamera && live.phase == LiveViewPhase.PAUSED
+    val paused = fromCamera && phase == LiveViewPhase.PAUSED
     val set: ((MonitorSettings) -> MonitorSettings) -> Unit = { vm.graph.settings.updateMonitor(it) }
 
     val capture = rememberCaptureKeys(vm, caps, capturing, rolls, onOpenLibrary)
@@ -308,7 +310,7 @@ private fun Monitor(vm: AppViewModel, window: IntSize, immersive: Boolean, onImm
         Modifier.fillMaxSize().background(Color.Black).onGloballyPositioned { val b = it.boundsInRoot(); hostTop = b.top; hostBottom = b.bottom; hostWidth = b.width },
         luminance = lum,
         backdrop = {
-            LiveViewLayer(vm, frameState, m, source, zoom, pan, afTarget, status.focus, stale || paused && live.frameAgeMillis > LiveViewHealth.STALL_MS,
+            LiveViewLayer(vm, frameState, m, source, zoom, pan, afTarget, status.focus, stale || paused && old,
                 onTap = { u, v ->
                     // A tap first dismisses an open panel (no accidental AF while adjusting).
                     if (!closePanels() && Capability.TOUCH_AF in caps && fromCamera && hasImage) { afTarget = u to v; vm.touchFocus(u, v) }
@@ -511,7 +513,8 @@ private fun ImmersiveSystemBars(on: Boolean) {
 
 /** The picture on screen is no longer live: says why, and offers a restart where one can help. */
 @Composable
-private fun LiveViewBanner(live: LiveViewStatus, modifier: Modifier, onRetry: () -> Unit) {
+private fun LiveViewBanner(state: State<LiveViewStatus>, modifier: Modifier, onRetry: () -> Unit) {
+    val live = state.value
     // A screen reader says it when it comes up or means something new, not again with every second that passes.
     val news by produceState(true, live.phase, live.recoveryAttempt) { value = true; delay(900); value = false }
     GlassSurface(modifier.widthIn(max = 520.dp).fillMaxWidth(), radius = 20.dp, kind = GlassKind.Panel) {
@@ -764,7 +767,7 @@ private fun rememberCaptureKeys(vm: AppViewModel, caps: Set<Capability>, capturi
 
 @Composable
 private fun InfoBar(
-    vm: AppViewModel, frameState: State<MonitorFrame?>, live: LiveViewStatus, status: CameraStatus, model: String?, kind: ConnectionKind?,
+    vm: AppViewModel, frameState: State<MonitorFrame?>, live: State<LiveViewStatus>, status: CameraStatus, model: String?, kind: ConnectionKind?,
     source: MonitorSourceKind, deviceFps: Float, overPicture: Boolean, wide: Boolean, modifier: Modifier,
 ) {
     val rec by vm.recording.collectAsState()
@@ -780,16 +783,20 @@ private fun InfoBar(
             }
             if (device) {
                 if (deviceFps > 0) Text("${deviceFps.roundToInt()} fps", style = ScaiType.mono, color = ScaiColors.TextSecondary)
-            } else if (live.frameWidth > 0) {
-                // Phones upright: frame rate only, so battery and card stay visible; the size is in the connection details.
-                Text((if (wide) "${live.frameWidth} × ${live.frameHeight} · " else "") + "${live.fps.roundToInt()} fps", style = ScaiType.mono, color = if (live.phase == LiveViewPhase.LIVE) ScaiColors.TextSecondary else ScaiColors.Warn)
-            }
+            } else FrameRate(live, wide)
             status.batteryPercent?.let { Reading(Glyph.Battery, "$it%", t("Camera battery"), if (it < 15) ScaiColors.Bad else ScaiColors.Good) }
             cardLeft(status)?.let { (n, unit) -> Reading(Glyph.Card, t(unit, n), t("Left on the memory card"), ScaiColors.TextSecondary) }
             if (settings.monitor.exposureMeter) EvReadout(frameState)
             status.temperatureLabel?.let { Reading(Glyph.Temperature, t(it), t("Camera temperature"), ScaiColors.Warn) }
         }
     }
+}
+
+/** By itself, because it changes twice a second. Phones upright: the rate only, so battery and card stay visible; the size is in the connection details. */
+@Composable
+private fun FrameRate(state: State<LiveViewStatus>, wide: Boolean) {
+    val live = state.value
+    if (live.frameWidth > 0) Text((if (wide) "${live.frameWidth} × ${live.frameHeight} · " else "") + "${live.fps.roundToInt()} fps", style = ScaiType.mono, color = if (live.phase == LiveViewPhase.LIVE) ScaiColors.TextSecondary else ScaiColors.Warn)
 }
 
 @Composable
@@ -802,7 +809,8 @@ private fun Reading(icon: Glyph, value: String, name: String, tint: Color) = Row
 
 /** No picture: says why, and offers what helps. */
 @Composable
-private fun MonitorEmpty(vm: AppViewModel, link: LinkState, live: LiveViewStatus, kind: ConnectionKind?, wide: Boolean, onConnect: () -> Unit, onSource: () -> Unit) {
+private fun MonitorEmpty(vm: AppViewModel, link: LinkState, state: State<LiveViewStatus>, kind: ConnectionKind?, wide: Boolean, onConnect: () -> Unit, onSource: () -> Unit) {
+    val live = state.value
     val connected = link is LinkState.Connected
     val restart: @Composable () -> Unit = { GlassButton(t("Start again"), { vm.retryLiveView() }, icon = Glyph.Refresh, kind = ButtonKind.Primary) }
     val scroll = rememberScrollState()
