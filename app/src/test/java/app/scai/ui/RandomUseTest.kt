@@ -33,6 +33,7 @@ import app.scai.forgetFileProviderPaths
 import app.scai.settings.StorageDestination
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
@@ -137,7 +138,11 @@ class RandomUseTest {
             if (frames.draft.value == null) open(r)
             controls().randomOrNull(r)?.let { use(it, r) }; settle(if (i % 10 == 0) 500 else 60)
             // Whatever was chosen has to give a picture.
-            if (i % 8 == 0) frames.draft.value?.let { d -> val b = runBlocking { frames.renderer.preview(frames.photo(d.photo), d.style, 360, 360) }; check(b.width > 20 && b.height > 20) { "a picture of ${b.width} × ${b.height}" } }
+            if (i % 8 == 0) frames.draft.value?.let { d ->
+                // On another thread while the main one goes on: the editor may still be opening the photo and needs the main thread for that.
+                val f = frames; val made = CoroutineScope(Dispatchers.Default).async { f.renderer.preview(f.photo(d.photo), d.style, 360, 360) }; val until = System.nanoTime() + 60_000_000_000
+                while (!made.isCompleted) { check(System.nanoTime() < until) { "no picture after a minute" }; settle(20) }
+                val b = runBlocking { made.await() }; check(b.width > 20 && b.height > 20) { "a picture of ${b.width} × ${b.height}" } }
             if (r.nextInt(60) == 0) turn(r)
         }
     }

@@ -26,7 +26,7 @@ What could not be kept is written into the dialog before saving, and again below
 | | Straight (Xuất thẳng) | Smaller (Nén) |
 |---|---|---|
 | Size | as recorded plus the border | as recorded, 4K, 1440p, 1080p or 720p; never enlarged |
-| Format | as recorded; H.265 instead of H.264 when that keeps more (size, bitrate or 10 bits) | H.265 or H.264, chosen |
+| Format | as recorded; H.265 instead of H.264 when that keeps more (size, bitrate or 10 bits) | H.265 or H.264, chosen; H.264 all the same when the phone writes H.265 only in a much smaller size |
 | Bitrate | as recorded | chosen with a slider or typed in Mbps; a recommendation; the size of the file is shown while choosing |
 | Frame rate | as recorded | 1 fps up to that of the recording, chosen with a slider, chips or typed. More would only repeat pictures |
 | All-Intra | stays when the phone reaches the bitrate, with constant bitrate | no |
@@ -42,6 +42,14 @@ frame rate, bitrate from “lower” over “recommended” to “higher”, 10 
 [CapCut](https://www.capcut.com/help/video-quality-change-after-exporting),
 [Premiere Elements](https://helpx.adobe.com/premiere-elements/using/export-settings.html) and
 [Blackmagic Camera](https://www.blackmagicdesign.com/products/blackmagiccamera/techspecs).
+
+### Colours
+
+From red, green and blue an encoder works out brightness and two colours by a rule, and the file names the rule: BT.709 for HD and everything after it,
+BT.601 for older video. SCAI asks for BT.709. Android 10's own software encoder uses BT.601 all the same and still notes BT.709, which turned a green of
+216 into 182 in every player. So before SCAI's own decoder hands over the first picture, the phone's encoder gets three green pictures, SCAI reads the
+numbers back, and if they follow BT.601 the file says BT.601 (`EncoderColours`). When the phone's decoder reads the video nothing is changed: in the
+same emulator it errs in the same way, and both cancel each other out. Whether any real phone has this fault is not known; no report was found.
 
 ### Camera data
 
@@ -71,7 +79,8 @@ included as separate files that can be replaced. Android's own software decoder 
 ([libavc](https://github.com/ittiam-systems/libavc)). Sony says about these formats: “The playback environment for [4:2:2 10 bit] is limited.”
 ([help guide of the FX30](https://helpguide.sony.net/ilc/2220/v1/en/contents/TP1000868278.html)).
 
-While a frame is being chosen, such a video is shown as a still picture; it can be saved, but not played inside the frame.
+While a frame is being chosen, such a video is shown as a still picture; it can be saved, but not played inside the frame. A video that is playing in
+its frame stops, sound included, as soon as another app comes to the front.
 
 The still picture of the other videos comes from Android's frame reader. It has none when the phone has no decoder for the video, and gives up on a
 busy phone. Then SCAI's decoder reads the picture, in the editor and in the library. Which decoder reads the whole video is decided by Android's list

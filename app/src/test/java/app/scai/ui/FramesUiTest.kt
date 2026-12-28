@@ -1,7 +1,5 @@
 package app.scai.ui
 
-import org.junit.Assert.assertFalse
-import app.scai.core.frames.Slot
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.LinearGradient
@@ -10,12 +8,12 @@ import android.graphics.Shader
 import android.net.Uri
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasScrollToNodeAction
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isDialog
-import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.onFirst
@@ -35,17 +33,23 @@ import app.scai.ScaiApplication
 import app.scai.core.frames.Field
 import app.scai.core.frames.GearDatabase
 import app.scai.core.frames.GearPicture
+import app.scai.core.frames.GearShelf
 import app.scai.core.frames.Letters
 import app.scai.core.frames.Maker
 import app.scai.core.frames.PhotoInfo
-import app.scai.core.frames.GearShelf
+import app.scai.core.frames.Slot
 import app.scai.core.transfer.MediaWriter
 import app.scai.forgetFileProviderPaths
 import app.scai.settings.StorageDestination
 import app.scai.settings.ThemeMode
 import app.scai.ui.screens.DetailText
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -71,6 +75,11 @@ class FramesUiTest {
     @After fun unplug() = GearShelf.close()
 
     private fun s(text: String) = tr(lang, text)
+    /** What the editor shows, drawn anew. On another thread while the main one goes on: the editor may still be opening the photo and needs the main thread for that, so the two would wait for each other. */
+    private fun picture(): Bitmap {
+        val f = frames; val d = f.draft.value!!; val b = CoroutineScope(Dispatchers.Default).async { f.renderer.preview(f.photo(d.photo), d.style, 700, 700) }
+        compose.waitUntil(30_000) { Thread.sleep(20); compose.waitForIdle(); b.isCompleted }; return runBlocking { b.await() }
+    }
     private fun settle(ms: Long = 400) { Thread.sleep(ms); compose.waitForIdle(); compose.mainClock.advanceTimeBy(700); compose.waitForIdle() }
     private fun shown(text: String) = compose.onAllNodes(hasText(s(text), substring = true)).fetchSemanticsNodes().isNotEmpty()
     private fun has(description: String) = compose.onAllNodes(hasContentDescription(description)).fetchSemanticsNodes().isNotEmpty()
@@ -173,12 +182,12 @@ class FramesUiTest {
 
     @Test fun wordsOfAFrameCanBeChanged() {
         openEditor("vi", 1, "graduation_script"); shot("editor_words_before_vi")
-        val before = frames.renderer.preview(kotlinx.coroutines.runBlocking { frames.photo(frames.draft.value!!.photo) }, frames.draft.value!!.style, 700, 700)
+        val before = picture()
         tap("Settings shown"); assertTrue("the words stand in the list", shown("Tốt nghiệp")); shot("editor_words_list_vi")
         compose.onAllNodes(hasText("Tốt nghiệp", substring = true)).onLast().also { runCatching { it.performScrollTo() } }.performClick(); settle()
         compose.onAllNodes(hasSetTextAction()).onLast().performTextReplacement("Kỷ yếu 12A1"); settle(200); tap("Apply"); settle(900)
         assertEquals("Kỷ yếu 12A1", frames.draft.value!!.style.texts[Slot.TITLE]); shot("editor_words_after_vi")
-        val after = frames.renderer.preview(kotlinx.coroutines.runBlocking { frames.photo(frames.draft.value!!.photo) }, frames.draft.value!!.style, 700, 700)
+        val after = picture()
         assertFalse("the picture shows the new words", before.sameAs(after))
         // Empty words leave the picture.
         compose.onAllNodes(hasText("Kỷ yếu 12A1", substring = true)).onLast().also { runCatching { it.performScrollTo() } }.performClick(); settle()
@@ -201,7 +210,6 @@ class FramesUiTest {
         lang = "vi"; seed(1); val f = File(MediaWriter.privateDir(app), "DSC01001.JPG")
         ExifInterface(f).run { setAttribute(ExifInterface.TAG_MODEL, "ILCE-7M3"); setAttribute(ExifInterface.TAG_LENS_MODEL, "FE 50mm F1.8"); setAttribute(ExifInterface.TAG_F_NUMBER, "1.8"); setAttribute(ExifInterface.TAG_FOCAL_LENGTH, "50/1"); saveAttributes() }
         val original = f.readBytes(); app.graph.settings.setLanguage(lang); settle(); frames.open(listOf(Uri.fromFile(f)), "gear_pair"); compose.waitUntil(10_000) { frames.draft.value != null }; settle(1800)
-        fun picture() = kotlinx.coroutines.runBlocking { frames.renderer.preview(frames.photo(frames.draft.value!!.photo), frames.draft.value!!.style, 700, 700) }
         val before = picture(); tap("Device"); settle(900); shot("device_before_vi"); assertTrue(shown("α7 III"))
         button(s("Choose the camera")); compose.onAllNodes(hasSetTextAction()).onLast().performTextReplacement("a1 ii"); settle(400); shot("device_search_vi"); compose.onAllNodes(hasText("α1 II")).onLast().performClick(); pictured("ILCE-1M2"); shot("device_camera_vi")
         tap("Lens"); settle(900); button(s("Choose the lens")); compose.onAllNodes(hasSetTextAction()).onLast().performTextReplacement("50-150"); settle(400); compose.onAllNodes(hasText("FE 50-150mm F2 GM")).onLast().performClick(); settle(1500)
