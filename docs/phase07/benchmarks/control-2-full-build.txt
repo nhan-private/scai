@@ -1,0 +1,5 @@
+CAMERA CONTROL DURING LIVE VIEW (current code) — simulator, host JVM; NOT a camera measurement
+Camera: new live-view frame every 33 ms; 10 consecutive ISO changes, each awaited until the camera reports it
+C1 property-table read instant : fps idle 23.0 · during commands 25.9 · command p50 88 ms · max 98 ms · table reads/command 1.0 · applied 10/10
+C2 property-table read 100 ms  : fps idle 25.5 · during commands 15.8 · command p50 189 ms · max 205 ms · table reads/command 1.1 · applied 10/10
+C3 C2 + camera event 30 ms after each change : fps idle 27.0 · during commands 15.3 · command p50 188 ms · max 198 ms · table reads/command 1.0 · applied 10/10

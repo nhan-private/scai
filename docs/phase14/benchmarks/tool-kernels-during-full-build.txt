@@ -1,0 +1,22 @@
+MONITORING KERNELS, ONE THREAD, 960×638, median of 60 after 40 warm-up runs (host JVM, not a phone)
+Edge pixels at peaking sensitivity 0.5: 2782 of 612480 (0.5 %)
+  luma plane                                  0.19 ms
+  zebra 95 % (writes every pixel)             0.32 ms
+  overlay clear (fill 0)                      0.09 ms
+  highlight/shadow warning                    0.27 ms
+  false colour                                0.24 ms
+  peaking, unfiltered (render)                9.05 ms
+  peaking pass 1 (mask)                      26.56 ms
+  peaking pass 2 (draw, noise filter)         0.34 ms
+  sharpening 50 %                            14.80 ms
+  LUT 33³, intensity 100 %                   26.00 ms
+  LUT 33³, intensity 60 %                    35.75 ms
+  arraycopy (reference)                       0.16 ms
+  analyze: zebra, 1 thread                    0.66 ms
+  analyze: zebra, 2 bands                     1.62 ms
+  analyze: peaking (noise filter on), 1 thread   23.08 ms
+  analyze: peaking (noise filter on), 2 bands   19.29 ms
+  analyze: peaking (noise filter off), 1 thread   23.85 ms
+  analyze: peaking (noise filter off), 2 bands   18.37 ms
+  analyze: zebra + peaking + false colour + warning, 1 thread   29.96 ms
+  analyze: zebra + peaking + false colour + warning, 2 bands   16.03 ms

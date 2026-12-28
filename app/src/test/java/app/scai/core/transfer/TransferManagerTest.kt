@@ -1,5 +1,6 @@
 package app.scai.core.transfer
 
+import app.scai.forgetFileProviderPaths
 import android.app.Application
 import androidx.test.core.app.ApplicationProvider
 import app.scai.core.camera.CameraIdentity
@@ -10,6 +11,7 @@ import app.scai.core.sony.SimulatedSonyCamera
 import app.scai.settings.FormatFilter
 import app.scai.settings.SettingsRepository
 import app.scai.settings.StorageDestination
+import app.scai.settings.TransferSize
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -41,18 +43,14 @@ class TransferManagerTest {
     private val cam = CameraIdentity("Sony", "ILCE-7M4", "3.00", "SER1")
 
     @Before fun setUp() {
-        // FileProvider caches path roots statically per authority; Robolectric gives every test a new
-        // data directory, so reset the cache (on a device there is only one data directory).
-        runCatching {
-            val f = androidx.core.content.FileProvider::class.java.getDeclaredField("sCache").apply { isAccessible = true }
-            (f.get(null) as MutableMap<*, *>).clear()
-        }
+        forgetFileProviderPaths()
         val ctx = ApplicationProvider.getApplicationContext<Application>()
         scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
         settings = SettingsRepository(ctx)
         settings.updateTransfer { it.copy(destination = StorageDestination.SCAI_PRIVATE, formatFilter = FormatFilter.ALL) }
         writer = MediaWriter(ctx)
         writer.privateDir.listFiles()?.forEach { it.delete() }
+        TransferDatabase(ctx).writableDatabase // two that open a file which is not there yet would both create it; the app has only one
         tm = TransferManager(settings, TransferDatabase(ctx), writer, scope)
     }
 
@@ -82,9 +80,19 @@ class TransferManagerTest {
         val jpeg = SimulatedSonyCamera.fakeJpeg(100_000)
         val r = send("DSC00002.JPG", jpeg.copyOf(60_000), expected = 100_000)
         assertEquals(TransferState.FAILED, r.state)
-        assertTrue(r.error!!.contains("Incomplete"))
+        assertTrue(r.error!!.startsWith(TransferManager.INCOMPLETE))
         waitFor { writer.privateDir.listFiles()!!.isEmpty() }
         assertTrue(writer.privateDir.listFiles()!!.isEmpty())
+    }
+
+    /** The camera gave no exact size (4 GB or more), and the movie ends before its own structure does. */
+    @Test fun movieThatEndsTooEarlyIsNeverMarkedSaved() {
+        fun box(type: String, body: Int) = java.nio.ByteBuffer.allocate(8 + body).putInt(8 + body).put(type.toByteArray()).array()
+        val movie = box("ftyp", 20) + box("mdat", 90_000) + box("moov", 700)
+        val cut = send("C0010.MP4", movie.copyOf(80_000), expected = 0)
+        assertEquals(TransferState.FAILED, cut.state); assertEquals(TransferManager.INCOMPLETE, cut.error)
+        assertEquals("nothing is left behind", 0, writer.privateDir.listFiles()?.count { it.name.startsWith("C0010") } ?: 0)
+        assertEquals(TransferState.SAVED, send("C0011.MP4", movie, expected = 0).state)
     }
 
     @Test fun truncatedJpegFailsFormatCheck() {
@@ -121,5 +129,87 @@ class TransferManagerTest {
         val r = send("DSC00040.ARW", arw)
         assertEquals(TransferState.SAVED, r.state)
         assertArrayEquals(arw, File(writer.privateDir, "DSC00040.ARW").readBytes())
+    }
+
+    // ---- B1: never discard the only copy of a capture -------------------------------------
+
+    private fun sendOnlyCopy(name: String, bytes: ByteArray, origin: TransferOrigin = TransferOrigin.REMOTE_CAPTURE): TransferRecord {
+        val h = tm.open(IncomingFile(name, bytes.size.toLong(), MediaKind.fromName(name), origin, cam, "ptp:$name", onlyCopy = true))
+        assertTrue("a file the camera did not keep must be kept", h.keep)
+        h.output.write(bytes)
+        h.complete(bytes.size.toLong())
+        return tm.items.value.first { it.name == name }
+    }
+
+    @Test fun onlyCopyRawIsKeptDespiteJpegOnlyFilter() {
+        settings.updateTransfer { it.copy(formatFilter = FormatFilter.JPEG_ONLY) }
+        val arw = SimulatedSonyCamera.fakeArw(90_000)
+        val r = sendOnlyCopy("DSC00050.ARW", arw)
+        assertEquals(r.error, TransferState.SAVED, r.state)
+        assertTrue(r.error!!.contains("kept no copy"))
+        assertArrayEquals(arw, File(writer.privateDir, "DSC00050.ARW").readBytes())
+    }
+
+    @Test fun onlyCopyIsKeptWhenAutoTransferIsOff() {
+        settings.updateTransfer { it.copy(autoTransfer = false) }
+        val r = sendOnlyCopy("DSC00051.JPG", SimulatedSonyCamera.fakeJpeg(40_000), TransferOrigin.AUTO_IMPORT)
+        assertEquals(TransferState.SAVED, r.state)
+    }
+
+    @Test fun onlyCopyRawIsKeptAsOriginalInOptimizedPreviewMode() {
+        settings.updateTransfer { it.copy(size = TransferSize.OPTIMIZED_PREVIEW) }
+        val arw = SimulatedSonyCamera.fakeArw(60_000)
+        val r = sendOnlyCopy("DSC00052.ARW", arw)
+        assertEquals(TransferState.SAVED, r.state)
+        assertFalse(r.preview)
+        assertArrayEquals(arw, File(writer.privateDir, "DSC00052.ARW").readBytes())
+    }
+
+    @Test fun filteredFileWithCardCopyIsStillSkipped() {
+        settings.updateTransfer { it.copy(formatFilter = FormatFilter.JPEG_ONLY) }
+        val h = tm.open(IncomingFile("DSC00053.ARW", 1000, MediaKind.RAW, TransferOrigin.REMOTE_CAPTURE, cam, "y", onlyCopy = false))
+        assertFalse(h.keep)
+    }
+
+    // ---- startup races (history load vs. a transfer that starts immediately) -----------------
+
+    @Test fun startupCleanupOnlyFailsTransfersFromPreviousRuns() {
+        val db = TransferDatabase(ApplicationProvider.getApplicationContext<Application>())
+        fun rec(name: String, created: Long) = db.insert(TransferRecord(name = name, kind = MediaKind.PHOTO, origin = TransferOrigin.REMOTE_CAPTURE,
+            cameraModel = "m", cameraSerial = "s", sourceId = name, expectedSize = 1, state = TransferState.RECEIVING, createdAt = created))
+        val old = rec("OLD.JPG", 1_000)
+        val current = rec("NOW.JPG", System.currentTimeMillis() + 60_000)
+        db.failInterrupted(before = System.currentTimeMillis())
+        val rows = db.recent(400).associateBy { it.id }
+        assertEquals(TransferState.FAILED, rows.getValue(old.id).state)
+        assertEquals(TransferState.RECEIVING, rows.getValue(current.id).state)
+    }
+
+    /** The clock that dates files is a little behind the clock of the app; a file being written at the start must survive. */
+    @Test fun partialFilesOfThisRunAreNotCleanedUpAtTheStart() {
+        val now = System.currentTimeMillis()
+        val fresh = File(writer.privateDir, ".FRESH.JPG.part").apply { writeBytes(ByteArray(10)); setLastModified(now - 10) }
+        val old = File(writer.privateDir, ".OLD.JPG.part").apply { writeBytes(ByteArray(10)); setLastModified(now - 60_000) }
+        TransferManager(settings, TransferDatabase(ApplicationProvider.getApplicationContext<Application>()), writer, scope)
+        val end = now + 5000
+        while (old.exists() && System.currentTimeMillis() < end) Thread.sleep(10)
+        assertFalse("a file of an earlier run is removed", old.exists())
+        assertTrue("a file of this run stays", fresh.exists())
+    }
+
+    @Test fun transferStartedDuringStartupIsNotOverwrittenByHistory() {
+        val ctx = ApplicationProvider.getApplicationContext<Application>()
+        repeat(15) { i ->
+            val manager = TransferManager(settings, TransferDatabase(ctx), writer, scope)
+            val name = "RACE%03d.JPG".format(i)
+            val size = 20_000 + i // unique content: identical bytes would (correctly) be a duplicate
+            val h = manager.open(IncomingFile(name, size.toLong(), MediaKind.PHOTO, TransferOrigin.REMOTE_CAPTURE, cam, "ptp:$name"))
+            h.output.write(SimulatedSonyCamera.fakeJpeg(size)); h.complete(size.toLong())
+            fun state() = manager.items.value.first { it.name == name }.state
+            val end = System.currentTimeMillis() + 5000 // saving takes longer on a busy computer
+            while (state() != TransferState.SAVED && System.currentTimeMillis() < end) Thread.sleep(10)
+            Thread.sleep(150) // let the history load finish
+            assertEquals("iteration $i", TransferState.SAVED, state())
+        }
     }
 }

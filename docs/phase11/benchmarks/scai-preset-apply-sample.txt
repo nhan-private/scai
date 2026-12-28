@@ -1,0 +1,15 @@
+ALREADY Exposure mode -> M 
+APPLIED White balance -> Auto 
+ALREADY Focus mode -> AF-S 
+APPLIED ISO -> 400 
+ALREADY Shutter speed -> 1/125 
+ALREADY Aperture -> F4.0 
+ALREADY Exposure compensation -> ±0.0 
+ALREADY Metering -> Multi 
+ALREADY DRO / Auto HDR -> Off 
+ALREADY Colour temperature -> 5500K 
+ALREADY WB shift (A–B) -> 0 
+ALREADY WB shift (G–M) -> 0 
+ALREADY Focus area -> Wide 
+ALREADY Drive mode -> Single 
+complete=true

@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Sony's Camera Remote API is plain HTTP on the camera's own Wi-Fi (no HTTPS exists). Cleartext is
+  therefore permitted, and SCAI's code limits it to IP literals on the local network
+  (app.scai.core.net.LocalAddress). SCAI has no internet service. Only system CAs are trusted.
+-->
+<network-security-config>
+    <base-config cleartextTrafficPermitted="true">
+        <trust-anchors>
+            <certificates src="system" />
+        </trust-anchors>
+    </base-config>
+</network-security-config>

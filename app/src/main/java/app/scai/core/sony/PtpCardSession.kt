@@ -1,6 +1,5 @@
 package app.scai.core.sony
 
-import android.util.Log
 import app.scai.core.camera.CameraIdentity
 import app.scai.core.camera.CameraProp
 import app.scai.core.camera.CameraSession
@@ -13,7 +12,13 @@ import app.scai.core.camera.PropId
 import app.scai.core.camera.RemoteMediaItem
 import app.scai.core.camera.SessionEvent
 import app.scai.core.camera.UnsupportedByCameraException
+import app.scai.core.error.ErrorCategory
+import app.scai.core.error.UserFacingException
+import app.scai.core.log.ScaiLog
+import app.scai.core.ptp.PtpException
 import app.scai.core.ptp.PtpObjectInfo
+import app.scai.core.ptp.PtpOp
+import app.scai.core.ptp.PtpRc
 import app.scai.core.ptp.PtpSession
 import app.scai.core.ptp.StreamSink
 import kotlinx.coroutines.CoroutineScope
@@ -62,6 +67,8 @@ class PtpCardSession(
     suspend fun start() {
         val info = session.open()
         identity = CameraIdentity(info.manufacturer.ifBlank { "Sony" }, info.model, info.deviceVersion, info.serialNumber)
+        // Deleting is offered only when the camera itself lists DeleteObject for this session.
+        if (info.supports(PtpOp.DeleteObject)) _caps.update { it + Capability.CONTENT_DELETE }
         refreshStorage()
         knownHandles = session.exclusive { allHandles() }.toSet()
         job = scope.launch(Dispatchers.IO) { watchLoop() }
@@ -90,20 +97,26 @@ class PtpCardSession(
         var errors = 0
         while (scope.isActive && !closed) {
             delay(3000)
-            if (!autoImportEnabled()) continue
             try {
+                if (!autoImportEnabled()) {
+                    // Heartbeat: detect a lost link even when nothing is being imported.
+                    session.exclusive { storageIds() }
+                    errors = 0
+                    continue
+                }
                 val now = session.exclusive { allHandles() }
                 val added = now.filter { it !in knownHandles }
                 knownHandles = now.toSet()
                 for (h in added) {
-                    val item = runCatching { session.exclusive { toItem(h, objectInfo(h)) } }.getOrNull() ?: continue
+                    val item = runCatching { session.exclusive { toItem(h, objectInfoWithSize(h)) } }.getOrNull() ?: continue
                     if (item.kind != MediaKind.OTHER) _events.tryEmit(SessionEvent.NewRemoteMedia(item))
                 }
                 if (added.isNotEmpty()) refreshStorage()
                 errors = 0
             } catch (e: Exception) {
+                ScaiLog.w("PtpCardSession", "Card watch failed (${errors + 1}/3)", e)
                 if (++errors >= 3) {
-                    _events.tryEmit(SessionEvent.Disconnected("Lost connection: ${e.message}"))
+                    _events.tryEmit(SessionEvent.Disconnected("Lost contact with the camera"))
                     break
                 }
             }
@@ -127,7 +140,7 @@ class PtpCardSession(
     override suspend fun listMedia(): List<RemoteMediaItem> = session.exclusive {
         val out = ArrayList<RemoteMediaItem>()
         for (h in allHandles()) {
-            val info = infoCache[h] ?: runCatching { objectInfo(h) }.getOrNull() ?: continue
+            val info = infoCache[h] ?: runCatching { objectInfoWithSize(h) }.getOrNull() ?: continue
             if (info.isFolder) continue
             val item = toItem(h, info)
             if (item.kind != MediaKind.OTHER) out += item
@@ -147,8 +160,38 @@ class PtpCardSession(
             sink.written
         }
 
+    /**
+     * Deletes one file on the card. Guards against deleting the wrong file: object handles are
+     * only valid for this session, so the file is looked up again and must still have the same
+     * name and size. Success is reported only when the camera no longer knows the handle.
+     */
+    override suspend fun deleteMedia(item: RemoteMediaItem) {
+        if (Capability.CONTENT_DELETE !in _caps.value) throw UnsupportedByCameraException("The camera does not offer this on the current connection.")
+        val handle = item.id.toLongOrNull() ?: throw UserFacingException("This file is not on the memory card.", ErrorCategory.CAMERA_REFUSED)
+        session.exclusive {
+            val info = runCatching { objectInfoWithSize(handle) }.getOrNull()
+                ?: throw UserFacingException("The file is no longer on the memory card.", ErrorCategory.CAMERA_REFUSED)
+            if (info.filename != item.name || (item.size > 0 && info.compressedSize != item.size)) {
+                throw UserFacingException("The memory card has changed. Read it again, then try once more.", ErrorCategory.CAMERA_REFUSED)
+            }
+            if (info.protection != 0) throw UserFacingException("The file is protected. Remove the protection on the camera first.", ErrorCategory.CAMERA_REFUSED)
+            val r = tx(PtpOp.DeleteObject, handle, 0L)
+            if (!r.ok) throw PtpException("The camera refused to delete the file (${PtpRc.name(r.code)}).", r.code)
+            val after = runCatching { objectInfo(handle) }
+            if (after.isSuccess) throw UserFacingException("The file is still on the memory card, although the camera said it was deleted.", ErrorCategory.NOT_APPLIED)
+            // Only "no such object" confirms the deletion; a broken link or another error does not.
+            val code = (after.exceptionOrNull() as? PtpException)?.responseCode
+            if (code != PtpRc.InvalidObjectHandle) {
+                throw UserFacingException("SCAI could not confirm that the file was deleted. Read the card again to check.", ErrorCategory.NOT_APPLIED)
+            }
+        }
+        infoCache.remove(handle)
+        knownHandles = knownHandles - handle
+        refreshStorage()
+    }
+
     private val unsupported get() = UnsupportedByCameraException(
-        "The camera is in MTP (file transfer) mode. Select \"PC Remote\" as the camera's USB connection mode for remote control."
+        "The camera is in MTP mode. To control it, set its USB mode to PC Remote."
     )
 
     override fun liveView(): Flow<LiveFrame> = emptyFlow()
@@ -160,6 +203,18 @@ class PtpCardSession(
     override suspend fun stopRecording() = throw unsupported
     override suspend fun touchFocus(x: Float, y: Float) = throw unsupported
     override suspend fun driveFocus(step: Int) = throw unsupported
+
+    override val capabilityEvidence: Map<Capability, String>
+        get() = if (Capability.CONTENT_DELETE in _caps.value) mapOf(Capability.CONTENT_DELETE to "DeviceInfo lists DeleteObject (0x100B)") else emptyMap()
+
+    /** DeviceInfo operations, so an export shows exactly what this camera offers in MTP mode. */
+    override fun diagnostics(): String = runCatching {
+        val ops = session.deviceInfo.operations.sorted().joinToString(" ") { "0x%04X".format(it) }
+        "MTP DeviceInfo operations: $ops\nDeleteObject offered: ${if (session.deviceInfo.supports(PtpOp.DeleteObject)) "yes" else "no"}\n"
+    }.getOrDefault("")
+
+    override val linkInfo: String? get() = session.transport.linkInfo
+    override val linkSpeed: app.scai.core.ptp.LinkSpeed get() = session.transport.linkSpeed
 
     override suspend fun close() {
         closed = true
@@ -173,7 +228,7 @@ class PtpCardSession(
             if (s.length < 15) return null
             return runCatching {
                 SimpleDateFormat("yyyyMMdd'T'HHmmss", Locale.US).parse(s.substring(0, 15))?.time
-            }.onFailure { Log.d("PtpCardSession", "Bad date $s") }.getOrNull()
+            }.onFailure { ScaiLog.d("PtpCardSession", "Bad date $s") }.getOrNull()
         }
     }
 }

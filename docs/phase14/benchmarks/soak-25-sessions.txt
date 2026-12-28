@@ -1,0 +1,5 @@
+LONG-SESSION SOAK (Phase 14) — 25 connect / live view / disconnect cycles, PTP/IP simulator, host JVM
+threads 40 → 40 · open files 271 → 271 · heap after GC 95.9 → 96.0 MB (every 5 cycles: 95.9 96.0 96.0 96.0 96.0)
+frames shown per session (first frame + 0.6 s): 15 14 15 16 16 15 16 15 15 16 16 16 16 16 15 16 16 16 16 16 16 16 16 17 16
+connect + session open: median 6 ms, max 20 ms · live view start → first frame shown: median 24 ms, max 47 ms
+pipeline counters: PipelineCounters(received=431, displayed=427, corrupt=0, lastDisplayedNanos=2074308394889, bitmapAllocations=405, mainThreadFrames=0, mailboxDrops=4, scopeRuns=421, scopeSkips=0, lastScopeMillis=4.745242) · analysis allocations 2

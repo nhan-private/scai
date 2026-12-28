@@ -1,0 +1,26 @@
+MONITORING TOOLS BENCHMARK (Phase 09) — SCAI's MonitorPipeline with real JPEG decode, host JVM
+NOT a phone or camera measurement. Source: in-process 1024×680 JPEG frames (4 variants, ~84 KB).
+Host: 4 cores. Processing width: 960 px (app default). CPU/alloc = pipeline threads.
+Paced = new frame every 33 ms (30 fps source). Max = frames offered as fast as the pipeline takes them.
+proc = decode + tools on the frame thread for the frames displayed (scopes run on their own worker: 'scope ms').
+
+scenario                                                                         |    fps  p50ms  p95ms |   proc    p95 |  CPU%   MB/s |   GC |   scopes | max fps
+B0  no tools                                                                     |   30.0    3.7    5.7 |    3.5    5.1 |    13    0.1 |    2 |   0/0    |  285.9
+S1  zebra 95 %                                                                   |   29.7    7.4   10.7 |    7.5   10.1 |    25    0.1 |    0 |   0/0    |  141.0
+S2  focus peaking (noise filter on)                                              |   30.0    8.9   14.1 |    9.1   13.7 |    34    0.1 |    0 |   0/0    |   90.7
+S3  focus peaking (noise filter off)                                             |   29.7    9.5   13.3 |    9.5   12.9 |    34    0.1 |    0 |   0/0    |   96.7
+S4  false colour                                                                 |   30.0    7.3   10.2 |    7.4    9.8 |    24    0.1 |    0 |   0/0    |  120.8
+S5  highlight & shadow warning                                                   |   30.0    7.4    9.7 |    7.4    9.4 |    25    0.1 |    0 |   0/0    |  135.9
+S6  luma histogram                                                               |   30.0    5.3    7.8 |    5.3    7.5 |    21    0.1 |    0 | 120/0    |  178.3
+S7  RGB histogram                                                                |   30.0    5.4    7.8 |    5.5    7.5 |    23    0.1 |    0 | 120/0    |  191.4
+S8  waveform (luma)                                                              |   30.0    5.8    7.7 |    5.7    7.4 |    25    0.1 |    0 | 120/0    |  187.9
+S9  waveform (RGB parade)                                                        |   29.7    5.6    7.2 |    5.6    7.0 |    32    0.1 |    0 | 120/0    |  192.5
+S10 vectorscope                                                                  |   30.0    5.3    7.6 |    5.6    7.3 |    21    0.1 |    0 | 120/0    |  205.1
+S11 exposure meter                                                               |   30.0    5.7    7.4 |    5.6    7.2 |    22    0.1 |    0 | 120/0    |  214.7
+S12 display sharpening 50 %                                                      |   30.0    9.9   13.8 |   10.3   13.5 |    42    0.1 |    0 |   0/0    |   88.7
+S13 S-Log3 → Rec.709 view                                                        |   30.0    6.6    9.0 |    6.9    8.7 |    21    0.1 |    0 |   0/0    |  127.9
+M1  peaking + zebra + histogram                                                  |   30.0   10.8   13.4 |   10.6   13.2 |    44    0.1 |    0 | 120/0    |   95.5
+M2  peaking + zebra + warning + false colour + histogram + RGB + waveform        |   29.7   12.2   16.7 |   12.5   16.5 |    60    0.1 |    0 | 119/0    |   75.5
+H1  everything: all overlays + all scopes (parade) + exposure + sharpening + S-Log3 |   30.0   29.9   64.0 |   29.5   37.4 |   140    0.1 |    0 | 119/0    |   35.6
+
+scopes = scope analyses run / frames whose scopes were skipped because the worker was busy (paced run).

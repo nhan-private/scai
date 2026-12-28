@@ -15,13 +15,17 @@ import android.bluetooth.le.ScanResult
 import android.bluetooth.le.ScanSettings
 import android.content.Context
 import android.os.Build
-import android.util.Log
+import app.scai.core.error.ErrorMapper
+import app.scai.core.log.ScaiLog
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import java.util.UUID
 
@@ -41,13 +45,16 @@ data class BleRemoteStatus(
 )
 
 /**
- * Sony Bluetooth LE remote ("Bluetooth Rmt Ctrl" on the camera; a7 III generation and newer,
- * ZV and recent RX models). Provides shutter, half-press AF, record toggle and focus/zoom drive.
- * Bluetooth cannot carry live view or images; use Wi-Fi or USB for those.
+ * EXPERIMENTAL Sony Bluetooth LE remote. Sony documents that cameras such as the FX30 accept a
+ * "Bluetooth compatible remote commander" (MENU → Network → Bluetooth → Bluetooth Function On,
+ * Bluetooth Rmt Ctrl On, Pairing), but does not publish the commander protocol. The GATT
+ * service (8000FF00-FF00-FFFF-FFFF-FFFFFFFFFFFF, command FF01, notify FF02) and command bytes
+ * used here come from public community reverse-engineering of Sony's remote commanders, so every
+ * command is unverified until tested on the camera. Bluetooth carries no live view, images or
+ * settings; it is a remote button only.
  *
- * Protocol details are from public reverse-engineering of Sony's remote service (service
- * 8000FF00-FF00-FFFF-FFFF-FFFFFFFFFFFF, command characteristic FF01, notify FF02). The camera
- * must be put into pairing mode from its own Bluetooth menu the first time.
+ * Not used: the Wi-Fi credential "handoff" (service 8000CC00) is a smartphone-app mechanism that
+ * Sony does not document for remote commanders, so SCAI does not rely on it.
  */
 @SuppressLint("MissingPermission")
 class SonyBleRemote(private val context: Context) {
@@ -77,25 +84,29 @@ class SonyBleRemote(private val context: Context) {
             _found.value = (_found.value.filter { it.address != cam.address } + cam).sortedByDescending { it.rssi }
         }
         override fun onScanFailed(errorCode: Int) {
-            _status.value = _status.value.copy(state = BleState.ERROR, message = "Bluetooth scan failed ($errorCode)")
+            _status.update { it.copy(state = BleState.ERROR, message = "Scanning did not start (error $errorCode). Turn Bluetooth off and on, then scan again.") }
         }
     }
 
     fun startScan() {
         val scanner = adapter?.bluetoothLeScanner ?: run {
-            _status.value = BleRemoteStatus(BleState.ERROR, message = "Bluetooth is off or unavailable"); return
+            _status.value = BleRemoteStatus(BleState.ERROR, message = "Turn on Bluetooth on this phone first."); return
         }
         _found.value = bondedSonyCameras()
         val filter = ScanFilter.Builder().setManufacturerData(SONY_COMPANY_ID, byteArrayOf(0x03, 0x00), byteArrayOf(0xFF.toByte(), 0x00)).build()
         val settings = ScanSettings.Builder().setScanMode(ScanSettings.SCAN_MODE_LOW_LATENCY).build()
         runCatching { scanner.startScan(listOf(filter), settings, scanCallback) }
-            .onFailure { _status.value = BleRemoteStatus(BleState.ERROR, message = it.message) }
-        _status.value = _status.value.copy(state = BleState.SCANNING, message = null)
+            .onFailure {
+                ScaiLog.w(TAG, "Scan did not start", it)
+                _status.value = BleRemoteStatus(BleState.ERROR, message = ErrorMapper.map(it, fallback = "Scanning did not start. Turn Bluetooth off and on, then scan again.").message)
+                return
+            }
+        _status.update { it.copy(state = BleState.SCANNING, message = null) }
     }
 
     fun stopScan() {
         runCatching { adapter?.bluetoothLeScanner?.stopScan(scanCallback) }
-        if (_status.value.state == BleState.SCANNING) _status.value = _status.value.copy(state = BleState.IDLE)
+        if (_status.value.state == BleState.SCANNING) _status.update { it.copy(state = BleState.IDLE) }
     }
 
     private fun bondedSonyCameras(): List<BleCamera> = runCatching {
@@ -113,7 +124,7 @@ class SonyBleRemote(private val context: Context) {
             } else if (newState == BluetoothProfile.STATE_DISCONNECTED) {
                 command = null
                 servicesReady?.complete(false)
-                _status.value = _status.value.copy(state = BleState.IDLE, message = "Bluetooth remote disconnected")
+                _status.update { it.copy(state = BleState.IDLE, message = "The Bluetooth remote disconnected.") }
                 g.close()
                 if (gatt == g) gatt = null
             }
@@ -158,11 +169,13 @@ class SonyBleRemote(private val context: Context) {
     private fun notify(v: ByteArray) {
         if (v.size < 3 || v[0] != 0x02.toByte()) return
         val active = v[2] == 0x20.toByte()
-        _status.value = when (v[1]) {
-            0x3F.toByte() -> _status.value.copy(focusAcquired = active)
-            0xA0.toByte() -> _status.value.copy(shutterActive = active)
-            0xD5.toByte() -> _status.value.copy(recording = active)
-            else -> _status.value
+        _status.update {
+            when (v[1]) {
+                0x3F.toByte() -> it.copy(focusAcquired = active)
+                0xA0.toByte() -> it.copy(shutterActive = active)
+                0xD5.toByte() -> it.copy(recording = active)
+                else -> it
+            }
         }
     }
 
@@ -173,11 +186,11 @@ class SonyBleRemote(private val context: Context) {
         val cam = _found.value.firstOrNull { it.address == address } ?: BleCamera(address, device.name ?: address, 0, false)
         _status.value = BleRemoteStatus(BleState.CONNECTING, cam)
         if (device.bondState != BluetoothDevice.BOND_BONDED) {
-            _status.value = _status.value.copy(state = BleState.BONDING, message = "Confirm pairing on the camera if asked")
+            _status.update { it.copy(state = BleState.BONDING, message = "Confirm pairing on the camera if it asks.") }
             device.createBond()
             withTimeoutOrNull(30_000) { while (device.bondState != BluetoothDevice.BOND_BONDED) delay(300) }
                 ?: run {
-                    _status.value = _status.value.copy(state = BleState.ERROR, message = "Pairing was not completed. Turn on \"Bluetooth Rmt Ctrl\" and pair from the camera's menu.")
+                    _status.update { it.copy(state = BleState.ERROR, message = "Pairing did not finish. On the camera, turn on Bluetooth Rmt Ctrl, then choose Pairing.") }
                     return false
                 }
         }
@@ -185,8 +198,9 @@ class SonyBleRemote(private val context: Context) {
         gatt = device.connectGatt(context, false, gattCallback, BluetoothDevice.TRANSPORT_LE)
         val ok = withTimeoutOrNull(15_000) { servicesReady!!.await() } ?: false
         _status.value = if (ok) _status.value.copy(state = BleState.READY, message = null, device = cam.copy(bonded = true))
-        else _status.value.copy(state = BleState.ERROR, message = "This camera does not expose the Sony remote service. Enable \"Bluetooth Rmt Ctrl\" on the camera.")
-        if (ok) readWifiCredentials()
+        else _status.value.copy(state = BleState.ERROR, message = "The camera does not offer its Bluetooth remote. Turn on Bluetooth Rmt Ctrl on the camera.")
+        // Wi-Fi handoff (readWifiCredentials) is intentionally not used; see class documentation.
+        ScaiLog.i(TAG, if (ok) "Bluetooth remote ready (${cam.name})" else "Bluetooth remote service not found on ${cam.name}")
         return ok
     }
 
@@ -202,7 +216,7 @@ class SonyBleRemote(private val context: Context) {
         val d = CompletableDeferred<Boolean>()
         pendingWrite = d
         val started = if (Build.VERSION.SDK_INT >= 33) {
-            g.writeCharacteristic(c, bytes, BluetoothGattCharacteristic.WRITE_TYPE_DEFAULT) == BluetoothGatt.GATT_SUCCESS
+            g.writeCharacteristic(c, bytes, BluetoothGattCharacteristic.WRITE_TYPE_DEFAULT) == android.bluetooth.BluetoothStatusCodes.SUCCESS
         } else @Suppress("DEPRECATION") { c.value = bytes; c.writeType = BluetoothGattCharacteristic.WRITE_TYPE_DEFAULT; g.writeCharacteristic(c) }
         if (!started) return false
         withTimeoutOrNull(2000) { d.await() } ?: false
@@ -224,25 +238,25 @@ class SonyBleRemote(private val context: Context) {
     private suspend fun readWifiCredentials() {
         val ssid = read(WIFI_SERVICE, WIFI_SSID)?.let { String(it, Charsets.US_ASCII).trim('\u0000', ' ') }?.takeIf { it.startsWith("DIRECT-") }
         val pass = if (ssid != null) read(WIFI_SERVICE, WIFI_PASS)?.let { String(it, Charsets.US_ASCII).trim('\u0000', ' ') } else null
-        if (ssid != null) _status.value = _status.value.copy(wifiSsid = ssid, wifiPassphrase = pass?.takeIf { it.length >= 8 })
-        Log.i(TAG, "Wi-Fi handoff available: ${ssid != null}")
+        if (ssid != null) _status.update { it.copy(wifiSsid = ssid, wifiPassphrase = pass?.takeIf { it.length >= 8 }) }
+        ScaiLog.i(TAG, "Wi-Fi handoff available: ${ssid != null}")
     }
 
     suspend fun halfPress(down: Boolean) = write(if (down) cmd(0x0107) else cmd(0x0106))
 
-    /** Full shutter release: half → full → release. */
-    suspend fun shutter(): Boolean {
-        if (!write(cmd(0x0107))) return false
+    /** Full shutter release: half → full → release. Once pressed it always ends with the release, also when the caller goes away. */
+    suspend fun shutter(): Boolean = withContext(NonCancellable) {
+        if (!write(cmd(0x0107))) return@withContext false
         withTimeoutOrNull(1500) { while (!_status.value.focusAcquired) delay(30) }
         val ok = write(cmd(0x0109))
         delay(80)
         write(cmd(0x0108)); write(cmd(0x0106))
-        return ok
+        ok
     }
 
     suspend fun shutterHold(down: Boolean) = if (down) write(cmd(0x0107)) && write(cmd(0x0109)) else write(cmd(0x0108)) && write(cmd(0x0106))
 
-    suspend fun toggleRecord(): Boolean { val a = write(cmd(0x010F)); delay(60); write(cmd(0x010E)); return a }
+    suspend fun toggleRecord(): Boolean = withContext(NonCancellable) { val a = write(cmd(0x010F)); delay(60); write(cmd(0x010E)); a }
 
     suspend fun afOn(down: Boolean) = write(if (down) cmd(0x0115) else cmd(0x0114))
 

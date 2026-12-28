@@ -1,10 +1,31 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">SCAI</string>
-    <string name="notif_channel">Camera connection &amp; transfers</string>
+    <string name="app_name" translatable="false">SCAI</string>
+    <!-- The owner of SCAI: on the About page, in the package itself and in reports. -->
+    <string name="copyright" translatable="false">© 2026 Trần Đắc Nhân</string>
+
+    <!-- Notification shown while a camera is connected or files are being saved -->
+    <string name="notif_channel">Camera connection and file transfer</string>
     <string name="notif_connected">Connected to %1$s</string>
-    <string name="notif_connected_generic">SCAI camera session</string>
-    <string name="notif_reconnecting">Reconnecting to camera…</string>
-    <string name="notif_transfers">%1$d transfers remaining · %2$d saved</string>
-    <string name="notif_saved">%1$d photos/videos saved this session</string>
+    <string name="notif_connecting">Connecting to the camera…</string>
+    <string name="notif_reconnecting">Reconnecting to the camera…</string>
+    <string name="notif_saving">Saving files from the camera</string>
+    <string name="notif_transfers">Files left: %1$d · Saved: %2$d</string>
+    <string name="notif_saved">Files saved: %1$d</string>
+    <string name="notif_movies">Saving framed videos</string>
+    <string name="notif_movie">Saving the video</string>
+    <string name="notif_movie_percent">%1$d%%</string>
+    <string name="notif_movie_of">%1$d of %2$d · %3$d%%</string>
+    <string name="notif_movie_done">Video saved</string>
+    <string name="notif_movie_failed">The video could not be saved</string>
+    <string name="notif_movie_open">Tap to open SCAI.</string>
+
+    <!-- Report shown once after the app has stopped unexpectedly -->
+    <string name="crash_title">SCAI stopped unexpectedly</string>
+    <string name="crash_body">Copy or send this report to the developer so the fault can be found. It holds no passwords and none of your files.</string>
+    <string name="crash_copy">Copy</string>
+    <string name="crash_copied">Report copied</string>
+    <string name="crash_share">Send report</string>
+    <string name="crash_open">Open SCAI</string>
+    <string name="crash_close">Close</string>
 </resources>

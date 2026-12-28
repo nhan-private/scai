@@ -7,7 +7,11 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.buffer
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import org.json.JSONArray
@@ -21,17 +25,21 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
+import java.util.concurrent.atomic.AtomicInteger
 
 class RemoteApiSimulationTest {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     @After fun tearDown() = scope.cancel()
 
     /** Minimal Camera Remote API responder (camera service + postview + liveview). */
-    private class Sim(val originalPostview: Boolean) : AutoCloseable {
+    private class Sim(val originalPostview: Boolean, @Volatile var shootMode: String = "still", val shootModes: List<String> = listOf("still", "movie")) : AutoCloseable {
         val jpeg = SimulatedSonyCamera.fakeJpeg(150_000)
         val liveFrame = SimulatedSonyCamera.fakeJpeg(4000)
         val calls = mutableListOf<String>()
         var postviewSize = "2M"
+        /** The live view goes on until the app hangs up, as on a camera. */
+        @Volatile var endless = false
+        fun sent(method: String) = synchronized(calls) { calls.count { it == method } }
         val server = MiniHttpServer { path, body, out -> route(path, body, out) }
         val base get() = "http://127.0.0.1:${server.port}"
 
@@ -52,11 +60,12 @@ class RemoteApiSimulationTest {
                             JSONArray().put(JSONObject().put("type", "availableApiList").put("names", JSONArray(listOf("actTakePicture", "setIsoSpeedRate", "startLiveview", "setShootMode", "startMovieRec", "stopMovieRec"))))
                                 .put(JSONObject().put("type", "cameraStatus").put("cameraStatus", "IDLE"))
                                 .put(JSONObject().put("type", "isoSpeedRate").put("currentIsoSpeedRate", "200").put("isoSpeedRateCandidates", JSONArray(listOf("AUTO", "100", "200", "400"))))
-                                .put(JSONObject().put("type", "shootMode").put("currentShootMode", "still").put("shootModeCandidates", JSONArray(listOf("still", "movie"))))
+                                .put(JSONObject().put("type", "shootMode").put("currentShootMode", shootMode).put("shootModeCandidates", JSONArray(shootModes)))
                                 .put(JSONObject().put("type", "postviewImageSize").put("currentPostviewImageSize", postviewSize).put("postviewImageSizeCandidates", JSONArray()))
                                 .put(JSONArray().put(JSONObject().put("type", "batteryInfo").put("levelNumer", 3).put("levelDenom", 4)))
                                 .put(JSONArray().put(JSONObject().put("type", "storageInformation").put("numberOfRecordableImages", 812).put("recordableTime", 95)))
                         }
+                        "setShootMode" -> { shootMode = req.getJSONArray("params").getString(0); JSONArray().put(0) }
                         "actTakePicture" -> JSONArray().put(JSONArray().put("$base/postview/pict20261130_120000_0.JPG"))
                         "startLiveview" -> JSONArray().put("$base/liveview/liveviewstream")
                         else -> JSONArray().put(0)
@@ -64,7 +73,7 @@ class RemoteApiSimulationTest {
                     out.send(JSONObject().put("result", result).put("id", req.getInt("id")).toString().toByteArray())
                 }
                 path.startsWith("/postview") -> out.send(jpeg, "image/jpeg")
-                path.startsWith("/liveview") -> out.stream { o -> repeat(5) { s -> o.write(packet(s, liveFrame)); o.flush() } }
+                path.startsWith("/liveview") -> out.stream { o -> var s = 0; while (endless || s < 5) { o.write(packet(s++, liveFrame)); o.flush(); if (endless) Thread.sleep(10) } }
             }
         }
 
@@ -101,6 +110,48 @@ class RemoteApiSimulationTest {
         }
     }
 
+    /**
+     * An Action Cam records loops and takes photos at intervals with commands of their own. Until 0.7.2 SCAI switched it to
+     * "movie" and started an ordinary recording, whatever was set on the camera.
+     */
+    @Test fun everyWayOfRecordingHasItsOwnCommand() {
+        val modes = listOf("movie", "still", "intervalstill", "looprec")
+        for ((mode, start, stop) in listOf(Triple("movie", "startMovieRec", "stopMovieRec"), Triple("looprec", "startLoopRec", "stopLoopRec"), Triple("intervalstill", "startIntervalStillRec", "stopIntervalStillRec")))
+            Sim(originalPostview = false, shootMode = mode, shootModes = modes).use { sim ->
+                val cam = RemoteApiCamera(RemoteApiClient("${sim.base}/sony", null), DiscoveredCamera("127.0.0.1", "HDR-AS50", "HDR-AS50", "${sim.base}/sony", false, ""), RecordingReceiver(), scope)
+                runBlocking { cam.start(); cam.startRecording() }
+                assertTrue(mode, cam.status.value.recording); assertEquals(mode, sim.shootMode)
+                runBlocking { cam.stopRecording() }
+                assertFalse(mode, cam.status.value.recording)
+                val sent = synchronized(sim.calls) { sim.calls.filter { it.endsWith("Rec") } }
+                assertEquals(listOf(start, stop), sent)
+                runBlocking { cam.close() }
+            }
+    }
+
+    /** One page closes while the next one opens: the stream that is just ending must not switch off the live view of the new one. */
+    @Test fun aStreamThatEndsLeavesTheNextOneAlone() {
+        Sim(originalPostview = true).use { sim ->
+            sim.endless = true
+            val cam = RemoteApiCamera(RemoteApiClient("${sim.base}/sony", null), null, RecordingReceiver(), scope)
+            runBlocking {
+                cam.start()
+                val a = AtomicInteger(); val b = AtomicInteger()
+                suspend fun until(what: () -> Boolean) = withTimeout(10_000) { while (!what()) delay(5) }
+                val first = scope.launch { cam.liveView().collect { a.incrementAndGet(); it.release() } }
+                until { a.get() > 2 }
+                val second = scope.launch { cam.liveView().collect { b.incrementAndGet(); it.release() } }
+                until { b.get() > 0 }
+                first.cancelAndJoin()
+                assertEquals("switched off by the first", 0, sim.sent("stopLiveview"))
+                val now = b.get(); until { b.get() > now + 3 }
+                second.cancelAndJoin()
+                assertEquals(1, sim.sent("stopLiveview"))
+                cam.close()
+            }
+        }
+    }
+
     @Test fun liveViewStreamYieldsFrames() {
         Sim(originalPostview = true).use { sim ->
             val cam = RemoteApiCamera(RemoteApiClient("${sim.base}/sony", null), null, RecordingReceiver(), scope)
@@ -109,6 +160,42 @@ class RemoteApiSimulationTest {
             assertArrayEquals(sim.liveFrame, f.jpeg.copyOfRange(f.offset, f.offset + f.length))
             runBlocking { cam.close() }
         }
+    }
+
+    /** Phase 06: the stream reuses receive arrays when the consumer releases frames, and is measured. */
+    @Test fun liveViewReusesBuffersAndReportsCounters() {
+        Sim(originalPostview = true).use { sim ->
+            val cam = RemoteApiCamera(RemoteApiClient("${sim.base}/sony", null), null, RecordingReceiver(), scope)
+            runBlocking { cam.start() }
+            var frames = 0
+            runBlocking {
+                withTimeout(10_000) {
+                    // buffer(0) as in MonitorPipeline: no hidden queue, so at most one frame is in flight.
+                    cam.liveView().buffer(0).collect { f ->
+                        assertArrayEquals(sim.liveFrame, f.jpeg.copyOfRange(f.offset, f.offset + f.length))
+                        f.release(); frames++
+                    }
+                }
+            }
+            val c = cam.liveViewCounters()!!
+            assertEquals(5, frames)
+            assertEquals(5L, c.frames)
+            assertTrue("arrays allocated ${c.receiveBuffersAllocated}", c.receiveBuffersAllocated <= 3)
+            assertTrue("reused ${c.receiveBuffersReused}", c.receiveBuffersReused >= 2)
+            assertTrue(cam.liveViewSummary()!!.startsWith("Remote API live view"))
+            assertTrue("pushed-stream flag", c.pushed)
+            runBlocking { cam.close() }
+        }
+    }
+
+    /** Phase 05: a camera that never answers must not become a connected session. */
+    @Test fun startFailsWhenTheCameraDoesNotAnswer() {
+        val port = java.net.ServerSocket(0).use { it.localPort } // closed again: nothing listens
+        val cam = RemoteApiCamera(RemoteApiClient("http://127.0.0.1:$port/sony", null), null, RecordingReceiver(), scope)
+        val failure = runCatching { runBlocking { cam.start() } }.exceptionOrNull()
+        assertTrue("start() must throw, got $failure", failure != null)
+        assertTrue(cam.capabilities.value.isEmpty())
+        runBlocking { cam.close() }
     }
 
     @Test fun parserResynchronisesAfterGarbage() {

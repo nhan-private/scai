@@ -24,9 +24,10 @@ android {
         // Application identity preserved from SCAI 0.3.0 (versionCode 3).
         applicationId = "app.scai"
         minSdk = 29
-        targetSdk = 36
-        versionCode = 4
-        versionName = "0.4.0"
+        targetSdk = 36 // 37 needs the ACCESS_LOCAL_NETWORK permission first, or Wi-Fi cameras are cut off (docs/RELEASE.md, step 5)
+        // 0.5.0 = STEPs 1–10 rebuild. "beta": no feature is hardware-verified yet (docs/RELEASE.md).
+        versionCode = 19
+        versionName = "0.8.0-beta" // Shooting modes, photo frames, Sony protocol 3.00
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         vectorDrawables.useSupportLibrary = true
     }
@@ -96,7 +97,6 @@ dependencies {
     implementation("androidx.compose.foundation:foundation")
     implementation("androidx.compose.animation:animation")
     implementation("androidx.compose.material3:material3")
-    implementation("androidx.compose.material:material-icons-extended:1.7.8")
     debugImplementation("androidx.compose.ui:ui-tooling")
     implementation("androidx.compose.ui:ui-tooling-preview")
 
@@ -107,6 +107,12 @@ dependencies {
     implementation("androidx.lifecycle:lifecycle-process:2.9.4")
     implementation("androidx.documentfile:documentfile:1.1.0")
     implementation("androidx.exifinterface:exifinterface:1.4.2")
+    // Frames for videos: reading, drawing into every picture, writing (Apache 2.0).
+    implementation("androidx.media3:media3-transformer:1.11.2")
+    implementation("androidx.media3:media3-effect:1.11.2")
+    implementation("androidx.media3:media3-exoplayer:1.11.2")
+    implementation("androidx.media3:media3-muxer:1.11.2")
+    implementation("androidx.media3:media3-inspector:1.11.2")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.10.2")
 
     testImplementation("junit:junit:4.13.2")
@@ -137,4 +143,6 @@ tasks.withType<Test>().configureEach {
     systemProperty("robolectric.dependency.dir", robolectricDir.get().asFile.absolutePath)
     maxHeapSize = "3g"
     systemProperty("roborazzi.test.record", "true")
+    // SCAI's video decoders built for this computer, see HostVideo.kt. Without them the tests that need them are skipped.
+    providers.systemProperty("scai.video.libs").orNull?.let { systemProperty("scai.video.libs", it) }
 }

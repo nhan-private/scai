@@ -1,0 +1,72 @@
+package app.scai.core.frames
+
+import android.app.Application
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.net.Uri
+import app.scai.HostVideo
+import app.scai.core.error.UserFacingException
+import app.scai.core.video.MovieCheck
+import app.scai.core.video.SonyMovie
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Assume.assumeTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.rules.TemporaryFolder
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
+import java.io.File
+import kotlin.math.abs
+
+/** Opening videos. Android has no decoders here, so that every picture comes from SCAI's own one, as on a phone that knows a format badly. */
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [35], application = Application::class)
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+class MovieLoaderTest {
+    @get:Rule val folder = TemporaryFolder()
+    private val loader get() = MovieLoader(RuntimeEnvironment.getApplication())
+    private fun clip(name: String) = File(javaClass.getResource("/video/$name")!!.toURI())
+    private fun open(f: File, name: String = f.name) = loader.open(Uri.fromFile(f), name)
+
+    @Test fun `what the videos are made of`() {
+        assumeTrue("no libraries for this computer", HostVideo.ready)
+        val a = open(clip("intra422.mov")); val m = a.movie!!; assertEquals(320, a.width); assertEquals(180, a.height)
+        assertEquals(30000 / 1001.0, m.fps, 1e-6); assertEquals(12, m.pictures); assertEquals(400L, m.millis); assertEquals("video/avc", m.mime); assertTrue(m.tenBit && m.intra && m.soft && m.indexed); assertEquals(2, m.chroma)
+        assertEquals("audio/raw", m.sound); assertEquals(1, m.channels); assertEquals(16, m.soundBits); assertEquals(768_000L, m.soundBitrate); assertFalse(m.hdr || m.camera)
+        val h = open(clip("hlg.mp4")).movie!!; assertTrue(h.hdr && h.tenBit && !h.pq); assertEquals("video/hevc", h.mime); assertEquals(1, h.chroma)
+        val p = open(clip("prores.mov")).movie!!; assertEquals(MovieLoader.PRORES, p.mime); assertTrue(p.soft && p.tenBit && p.intra); assertEquals(2, p.chroma)
+        val s = open(clip("sound24.mov")).movie!!; assertEquals(4, s.channels); assertEquals(24, s.soundBits); assertEquals(48000L * 4 * 24, s.soundBitrate)
+        val o = open(clip("plain.mp4")).movie!!; assertFalse(o.tenBit || o.intra); assertEquals("audio/mp4a-latm", o.sound); assertTrue("${o.bitrate}", o.bitrate in 100_000..3_000_000)
+    }
+
+    @Test fun `the picture is the right one and stands upright`() {
+        assumeTrue("no libraries for this computer", HostVideo.ready)
+        val u = open(clip("upright.mp4")); assertEquals(180, u.width); assertEquals(320, u.height); assertEquals(180, u.small.width); assertEquals(320, u.small.height)
+        val should = BitmapFactory.decodeFile(clip("upright.mp4.png").path).copy(Bitmap.Config.ARGB_8888, false); val off = MovieCheck.difference(should, u.small)
+        // Turned the wrong way round the difference would be much larger.
+        val wrong = Bitmap.createBitmap(should, 0, 0, 180, 320, android.graphics.Matrix().apply { postRotate(180f) }, true); u.small.compress(Bitmap.CompressFormat.PNG, 100, File("build/screenshots/movie_upright.png").also { it.parentFile!!.mkdirs() }.outputStream()); val far = MovieCheck.difference(wrong, u.small)
+        println("upright: $off, upside down: $far, at ${u.movie!!.stillAt}"); assertTrue("$off", off < 3); assertTrue("$far", far > 30)
+    }
+
+    @Test fun `what the camera noted is found`() {
+        assumeTrue("no libraries for this computer", HostVideo.ready)
+        val f = folder.newFile("C0001.MP4"); SonyMovie.make(clip("plain.mp4"), f, 12, inMoov = false); val p = open(f); assertTrue(p.movie!!.camera); assertEquals(806, p.info.iso); assertEquals("ILME-FX30", p.info.model)
+    }
+
+    @Test fun `HDR light becomes ordinary light`() {
+        assumeTrue("no libraries for this computer", HostVideo.ready)
+        val b = open(clip("hlg.mp4")).small; val px = IntArray(b.width * b.height).also { b.getPixels(it, 0, b.width, 0, 0, b.width, b.height) }; val mean = px.map { (it shr 8 and 255) }.average(); println("HLG mean green $mean"); assertTrue("$mean", mean in 40.0..200.0)
+    }
+
+    @Test fun `files that cannot be read are named honestly`() {
+        val broken = folder.newFile("broken.mp4"); broken.writeBytes(clip("plain.mp4").readBytes().copyOf(20_000)); assertEquals(MovieLoader.UNREADABLE, (runCatching { open(broken) }.exceptionOrNull() as? UserFacingException)?.message)
+        // The four letters of ProRes RAW in place of those of ProRes.
+        val raw = folder.newFile("raw.mov"); val all = clip("prores.mov").readBytes(); val t = String(all, Charsets.ISO_8859_1); var i = t.indexOf("apch"); while (i >= 0) { "aprn".toByteArray().copyInto(all, i); i = t.indexOf("apch", i + 4) }
+        raw.writeBytes(all); assertEquals(MovieLoader.IS_RAW, (runCatching { open(raw) }.exceptionOrNull() as? UserFacingException)?.message); assertTrue(abs(1) == 1)
+    }
+}

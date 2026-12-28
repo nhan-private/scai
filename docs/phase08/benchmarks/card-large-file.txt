@@ -1,0 +1,1 @@
+Large file [SIM]: 96 MB over PTP/IP loopback in 0.11 s (872 MB/s), progress callbacks 3, first data at 64 KB, peak heap growth 2.0 MB (includes uncollected garbage; informative only)

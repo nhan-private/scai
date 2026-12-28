@@ -53,6 +53,17 @@ class PtpSession(val transport: PtpTransport) {
         deviceInfo
     }
 
+    /** Ends the session and begins a new one on the same connection. */
+    suspend fun reopen() {
+        exclusive {
+            tx(PtpOp.CloseSession)
+            sessionOpen = false
+            transport.resetTransactions()
+            txOk(PtpOp.OpenSession, 1L)
+            sessionOpen = true
+        }
+    }
+
     fun refreshDeviceInfo(): PtpDeviceInfo {
         deviceInfo = PtpDeviceInfo.parse(txData(PtpOp.GetDeviceInfo))
         return deviceInfo
@@ -74,6 +85,17 @@ class PtpSession(val transport: PtpTransport) {
         PtpReader(txData(PtpOp.GetObjectHandles, storage, format, parent, timeoutMs = 60_000)).u32Array()
 
     fun objectInfo(handle: Long): PtpObjectInfo = PtpObjectInfo.parse(txData(PtpOp.GetObjectInfo, handle))
+
+    /**
+     * [objectInfo] with the real size. ObjectInfo has 32 bits for it, so a movie of 4 GB or more only says that it is that
+     * large; cameras that list the MTP operation GetObjectPropValue know the exact number.
+     */
+    fun objectInfoWithSize(handle: Long): PtpObjectInfo {
+        val info = objectInfo(handle)
+        if (info.compressedSize != PtpObjectInfo.SIZE_4GB_OR_MORE || !deviceInfo.supports(PtpOp.GetObjectPropValue)) return info
+        val size = runCatching { PtpReader(txData(PtpOp.GetObjectPropValue, handle, PtpObjectInfo.PROP_OBJECT_SIZE.toLong())).u64() }.getOrNull()
+        return if (size != null && size >= PtpObjectInfo.SIZE_4GB_OR_MORE) info.copy(compressedSize = size) else info
+    }
 
     fun getObject(handle: Long, sink: PtpDataSink, timeoutMs: Int = 30_000): PtpResponse =
         txOk(PtpOp.GetObject, handle, sink = sink, timeoutMs = timeoutMs)

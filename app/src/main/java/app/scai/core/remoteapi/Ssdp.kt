@@ -1,11 +1,14 @@
 package app.scai.core.remoteapi
 
 import android.net.Network
+import app.scai.core.compat.CameraDatabase
 import java.net.DatagramPacket
 import java.net.DatagramSocket
 import java.net.HttpURLConnection
 import java.net.InetAddress
 import java.net.InetSocketAddress
+import java.net.MulticastSocket
+import java.net.NetworkInterface
 import java.net.SocketTimeoutException
 import java.net.URL
 
@@ -19,7 +22,11 @@ data class DiscoveredCamera(
     /** True when the camera advertises PTP/IP (Sony "PC Remote" over Wi-Fi). */
     val ptpIp: Boolean,
     val location: String,
-)
+) {
+    /** The model. Sony cameras write it as their friendly name, and "SonyImagingDevice" as the model name. */
+    val camera: String get() = listOf(modelName, friendlyName).firstOrNull { CameraDatabase.find(it) != null }
+        ?: friendlyName.ifBlank { modelName.ifBlank { "Sony camera" } }
+}
 
 /** SSDP (UPnP) discovery for Sony cameras. */
 object SsdpDiscovery {
@@ -36,10 +43,10 @@ object SsdpDiscovery {
             "ST: $st\r\n\r\n"
         ).toByteArray()
 
-    /** Blocking; call from an IO dispatcher. */
-    fun search(network: Network?, timeoutMs: Int = 3500): List<DiscoveredCamera> {
+    /** Blocking; call from an IO dispatcher. [via] is the interface to ask on when the cameras are on no network Android lists, as on the phone's own hotspot. */
+    fun search(network: Network?, timeoutMs: Int = 3500, via: NetworkInterface? = null): List<DiscoveredCamera> {
         val locations = LinkedHashMap<String, MutableSet<String>>()
-        DatagramSocket(null).use { socket ->
+        (if (via == null) DatagramSocket(null) else MulticastSocket(null).apply { networkInterface = via }).use { socket ->
             socket.reuseAddress = true
             socket.bind(InetSocketAddress(0))
             network?.bindSocket(socket)
@@ -83,10 +90,10 @@ object SsdpDiscovery {
     }
 
     fun fetch(network: Network?, url: String): String {
-        val u = URL(url)
+        val u = app.scai.core.net.LocalAddress.requireLocalHttp(url)
         val c = (network?.openConnection(u) ?: u.openConnection()) as HttpURLConnection
         c.connectTimeout = 3000; c.readTimeout = 4000
-        return c.inputStream.bufferedReader().use { it.readText() }.also { c.disconnect() }
+        return try { c.inputStream.use { app.scai.core.net.LocalAddress.readTextBounded(it, app.scai.core.net.LocalAddress.MAX_DESCRIPTION_BYTES) } } finally { c.disconnect() }
     }
 
     private fun tag(xml: String, name: String): String? =
@@ -108,7 +115,7 @@ object SsdpDiscovery {
         val ptp = sts.any { it.contains("MtpNullService", true) } || xml.contains("MtpNullService", true)
         return DiscoveredCamera(
             host = host,
-            friendlyName = tag(xml, "friendlyName") ?: "Sony camera",
+            friendlyName = tag(xml, "friendlyName") ?: "",
             modelName = tag(xml, "modelName") ?: "",
             remoteApiBase = api?.trimEnd('/'),
             ptpIp = ptp,

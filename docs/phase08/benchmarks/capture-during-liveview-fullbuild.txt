@@ -1,0 +1,5 @@
+CAPTURE TRANSFER DURING LIVE VIEW — simulator, host JVM; NOT a camera measurement
+Camera: new live-view frame every 33 ms; one RAW+JPEG shot; sizes and link speeds are assumptions
+T0 0.4 MB shot, unpaced loopback   : longest live-view gap 48 ms · live view during capture 20.8 fps · shutter → last byte 288 ms · files 2 (0.4 MB)
+T1 24 MB ARW + 8 MB JPEG @ 35 MB/s : longest live-view gap 705 ms · live view during capture 6.7 fps · shutter → last byte 1334 ms · files 2 (30.5 MB)
+T2 24 MB ARW + 8 MB JPEG @ 8 MB/s  : longest live-view gap 2880 ms · live view during capture 2.2 fps · shutter → last byte 4184 ms · files 2 (30.5 MB)
