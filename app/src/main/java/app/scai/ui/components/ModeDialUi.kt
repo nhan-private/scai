@@ -27,6 +27,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.boundsInParent
 import androidx.compose.ui.layout.onPlaced
@@ -81,7 +82,7 @@ fun modeText(d: ModeDial): String {
  * Over the live picture it lies on dark glass; on a page ([onPicture] false) it is sunk into its card, in the page's own colours.
  */
 @Composable
-fun ModeStrip(dial: ModeDial, pending: ModeChoice?, onPosition: (ModePosition) -> Unit, onChoice: (ModeChoice) -> Unit, modifier: Modifier = Modifier, onPicture: Boolean = true) =
+fun ModeStrip(dial: ModeDial, pending: ModeChoice?, onPosition: (ModePosition) -> Unit, onChoice: (ModeChoice) -> Unit, modifier: Modifier = Modifier, onPicture: Boolean = true, blur: Boolean = true) =
     Column(modifier, horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(7.dp)) {
         val scroll = rememberScrollState()
         val middles = remember { mutableStateMapOf<Int, Int>() }
@@ -91,20 +92,20 @@ fun ModeStrip(dial: ModeDial, pending: ModeChoice?, onPosition: (ModePosition) -
         // The strip rests with the mode of now in its middle, as a dial does.
         LaunchedEffect(middle, scroll.viewportSize) { middle?.let { val x = it - scroll.viewportSize / 2; if (still) scroll.scrollTo(x) else scroll.animateScrollTo(x, Motion.plain()) } }
         val target = pending?.let { ModeKind.of(it.tag) }
-        Track(onPicture) {
+        Track(onPicture, blur) {
             Row(Modifier.fadeEnds(scroll).horizontalScroll(scroll).padding(4.dp), verticalAlignment = Alignment.CenterVertically) {
                 dial.positions.forEachIndexed { i, p ->
                     Position(p, dial, pending != null && p.kind == target, Modifier.onPlaced { c -> middles[i] = c.boundsInParent().let { ((it.left + it.right) / 2).toInt() } }) { onPosition(p) }
                 }
             }
         }
-        dial.current?.takeIf { it.choices.size > 1 }?.let { p -> if (onPicture) Track(true) { Variants(p, pending, onChoice) } else Variants(p, pending, onChoice) }
+        dial.current?.takeIf { it.choices.size > 1 }?.let { p -> if (onPicture) Track(true, blur) { Variants(p, pending, onChoice) } else Variants(p, pending, onChoice) }
     }
 
 /** What the modes lie on. */
 @Composable
-private fun Track(onPicture: Boolean, content: @Composable () -> Unit) =
-    if (onPicture) GlassSurface(radius = Tokens.radiusPill.dp, kind = GlassKind.Overlay) { content() } else Box(Modifier.well(Tokens.radiusPill.dp)) { content() }
+private fun Track(onPicture: Boolean, blur: Boolean, content: @Composable () -> Unit) =
+    if (onPicture) GlassSurface(radius = Tokens.radiusPill.dp, kind = GlassKind.Overlay, blur = blur, still = true) { content() } else Box(Modifier.well(Tokens.radiusPill.dp)) { content() }
 
 @Composable
 private fun Position(p: ModePosition, dial: ModeDial, busy: Boolean, modifier: Modifier, onClick: () -> Unit) {
@@ -116,7 +117,7 @@ private fun Position(p: ModePosition, dial: ModeDial, busy: Boolean, modifier: M
     val open = p.choices.isNotEmpty() || p.selected
     val why = if (open) null else t(ShootingModeController.whyNot(dial, p))
     Row(
-        modifier.touchFeedback(src, .95f).graphicsLayer { alpha = if (open) 1f else .45f }
+        modifier.touchFeedback(src, .95f).graphicsLayer { alpha = if (open) 1f else .45f; compositingStrategy = CompositingStrategy.ModulateAlpha }
             .then(if (p.selected) Modifier.well(Tokens.radiusPill.dp, on = true) else Modifier).clip(RoundedCornerShape(Tokens.radiusPill.dp))
             .clickable(src, null, role = Role.Tab) { tap(); onClick() }
             .semantics(mergeDescendants = true) { contentDescription = title; selected = p.selected; if (why != null) stateDescription = why }
@@ -145,12 +146,12 @@ private fun Choice(c: ModeChoice, p: ModePosition, pending: ModeChoice?, onChoic
 
 /** Small button with the mode of now, for windows without room for the [ModeStrip]. It opens the [ModePanel]. */
 @Composable
-fun ModeButton(dial: ModeDial, busy: Boolean, open: Boolean, onClick: () -> Unit, modifier: Modifier = Modifier) {
+fun ModeButton(dial: ModeDial, busy: Boolean, open: Boolean, onClick: () -> Unit, modifier: Modifier = Modifier, blur: Boolean = true) {
     val p = LocalScaiPalette.current
     val src = remember { MutableInteractionSource() }
     val tap = haptic()
     val value = modeText(dial); val title = t("Shooting mode")
-    GlassSurface(modifier.touchFeedback(src, Tokens.pressTile, 16.dp), radius = 16.dp, kind = GlassKind.Overlay) {
+    GlassSurface(modifier.touchFeedback(src, Tokens.pressTile, 16.dp), radius = 16.dp, kind = GlassKind.Overlay, blur = blur) {
         Column(
             Modifier.then(if (open) Modifier.well(16.dp, on = true) else Modifier).clickable(src, null, role = Role.Button) { tap(); onClick() }
                 .semantics(mergeDescendants = true) { contentDescription = "$title: $value"; selected = open }

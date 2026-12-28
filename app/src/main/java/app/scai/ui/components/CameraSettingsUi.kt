@@ -44,6 +44,7 @@ import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -155,12 +156,12 @@ fun availabilityText(a: Availability): String = when (a) { Availability.READ_ONL
 @Composable
 fun ExposureStrip(
     controls: List<PhotoControl>, pending: Set<String>, open: PhotoSetting?, focus: FocusState,
-    onOpen: (PhotoSetting) -> Unit, modifier: Modifier = Modifier, layout: List<PhotoSetting> = ExposureStripSettings,
+    onOpen: (PhotoSetting) -> Unit, modifier: Modifier = Modifier, layout: List<PhotoSetting> = ExposureStripSettings, overPicture: Boolean = true,
 ) {
     val cells = layout.mapNotNull { s -> controls.firstOrNull { it.setting == s } }
     if (cells.isEmpty()) return
     val kelvin = controls.firstOrNull { it.setting == PhotoSetting.COLOR_TEMP }
-    GlassSurface(modifier, radius = 22.dp, kind = GlassKind.Overlay) {
+    GlassSurface(modifier, radius = 22.dp, kind = GlassKind.Overlay, blur = overPicture, still = true) {
         val scroll = rememberScrollState()
         Row(Modifier.fadeEnds(scroll).horizontalScroll(scroll).padding(5.dp), verticalAlignment = Alignment.CenterVertically) {
             cells.forEach { c ->
@@ -182,7 +183,7 @@ private fun StripCell(c: PhotoControl, value: String, order: Int, busy: Boolean,
         Modifier.clip(RoundedCornerShape(17.dp)).background(fill)
             .clickable(role = Role.Button, onClick = onClick)
             .semantics { contentDescription = "$title: $value"; this.selected = selected; stateDescription = state }
-            .graphicsLayer { alpha = if (dim) 0.45f else 1f }
+            .graphicsLayer { alpha = if (dim) 0.45f else 1f; compositingStrategy = CompositingStrategy.ModulateAlpha }
             .widthIn(min = 54.dp).heightIn(min = 50.dp).padding(horizontal = 10.dp, vertical = 3.dp),
         horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(1.dp, Alignment.CenterVertically),
     ) {

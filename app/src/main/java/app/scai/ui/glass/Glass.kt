@@ -12,6 +12,7 @@ import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -36,6 +37,7 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.BlurEffect
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.TileMode
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
@@ -48,6 +50,7 @@ import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.graphics.rememberGraphicsLayer
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalDensity
@@ -55,6 +58,7 @@ import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.offset
 import app.scai.ui.theme.LocalScaiPalette
 import app.scai.ui.theme.LocalScaiUi
 import app.scai.ui.theme.Motion
@@ -231,6 +235,8 @@ fun GlassSurface(
     kind: GlassKind = GlassKind.Card,
     blur: Boolean = kind == GlassKind.Bar || kind == GlassKind.Overlay || kind == GlassKind.Panel,
     shadow: Boolean = true,
+    /** Lies beside or over a live picture and changes rarely ([still]). Has no effect while it blurs what is behind it. */
+    still: Boolean = false,
     content: @Composable BoxScope.() -> Unit,
 ) {
     val ui = LocalScaiUi.current
@@ -241,10 +247,20 @@ fun GlassSurface(
     val sample = if (blurred) Modifier.sampleBackdrop(bd!!, (22 - 8 * ui.clearer).dp) else Modifier
     val keepTaps = if (kind == GlassKind.Card || kind == GlassKind.Tile) Modifier else Modifier.pointerInput(Unit) { detectTapGestures { } }
     Box(
-        modifier.softShadow(radius, if (shadow) look.shadow else null).clip(RoundedCornerShape(radius)).then(sample).face(radius, look).then(keepTaps),
+        modifier.still(still && !blurred).softShadow(radius, if (shadow) look.shadow else null).clip(RoundedCornerShape(radius)).then(sample).face(radius, look).then(keepTaps),
         content = content,
     )
 }
+
+/**
+ * For glass and buttons that stand still beside a live picture: drawn once, then kept as a picture of their own. With every camera
+ * frame Android draws the whole window again (Compose does not tell it which part has changed), and without this it went over each
+ * shadow, edge and letter of the page every time. [room] holds the shadows around, which would end at the edge otherwise.
+ */
+fun Modifier.still(on: Boolean = true, room: Dp = 40.dp): Modifier = if (!on) this else layout { part, c ->
+    val r = room.roundToPx(); val p = part.measure(c.offset(2 * r, 2 * r))
+    layout((p.width - 2 * r).coerceAtLeast(0), (p.height - 2 * r).coerceAtLeast(0)) { p.place(-r, -r) }
+}.graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }.padding(room)
 
 /** Paints [look] behind the content without clipping it: buttons, selection pills, thumbs. */
 fun Modifier.surface(radius: Dp, look: SurfaceLook): Modifier = softShadow(radius, look.shadow).face(radius, look)

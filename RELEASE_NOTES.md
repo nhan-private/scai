@@ -52,6 +52,9 @@ behind bars and panels through as far as letters on them stay readable.
   was closed: the camera had to send every picture twice, and the phone went on working. (Found by a test; not known how often it happens on a phone.)
 * While Live View ran, the whole Monitor page was built anew up to six times a second: for the frame rate, and for every reading of the camera's
   settings even when nothing had changed. Now only the numbers that change are written again, which leaves more of the phone for the picture.
+* With every camera frame the phone drew all buttons, letters and shadows of the Monitor page again. Now they are drawn once and kept. On an
+  emulated phone the graphics work per frame fell to a fifth (48 instead of 251 ms; 196 ms in 0.7.1). How much a real phone gains is not known.
+* Held upright, the shadow of the info bar darkened the upper edge of the live picture by up to 13 %. It no longer reaches it.
 * The last picture could come back onto the screen after the camera had gone or the source had been changed.
 * On cameras controlled over Wi-Fi with Sony's older remote API, a page that closed could switch off the Live View of the page that opened.
 * The files of a card that is read slowly were shown even when another camera had been connected in the meantime.

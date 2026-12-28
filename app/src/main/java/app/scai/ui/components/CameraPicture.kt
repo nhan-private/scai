@@ -20,6 +20,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -82,7 +83,8 @@ fun CameraPicture(vm: AppViewModel, modifier: Modifier = Modifier, onFocus: ((Fl
             }
         }),
     ) {
-        Canvas(Modifier.fillMaxSize()) {
+        // A layer of its own: a new picture leaves the card around it as it is.
+        Canvas(Modifier.fillMaxSize().graphicsLayer()) {
             val f = frame.draw() ?: return@Canvas
             val picture = f.image ?: return@Canvas
             val at = f.placeIn(size.width, size.height)

@@ -25,9 +25,20 @@ LiveViewController: demand (acquire/release per screen), restart on session/capa
   delay never accumulates. The *pipeline latency* (arrival → displayed) is measured per frame and
   shown in the status. **End-to-end latency (sensor → phone screen) cannot be measured without
   hardware.**
-* **Rendering.** The frame `State` is read inside the `Canvas` draw lambda. A new frame redraws only
-  the live-view canvas; the info bar, tool strip and the rest of the screen no longer recompose
-  at the frame rate. Layout depends only on the frame *size* (`derivedStateOf`).
+* **Rendering.** The frame `State` is read inside the `Canvas` draw lambda, so the info bar, the tools and the rest of the page do
+  not recompose at the frame rate (`LivePageWorkTest`). Layout depends only on the frame *size* (`derivedStateOf`). Since 0.8.0 the
+  picture, the guides, the focus marks and each graph have a layer of their own: a new frame records the picture and nothing else.
+  Before, it recorded the whole Monitor page with it (40 times for 65 pictures in `StillPartsTest`, now 0 times).
+* **What stands still.** Android puts the whole window together for every frame all the same: Compose 1.11 hands the clip of a layer
+  over as an outline, and a layer without clip *bounds* counts as a change of everything (`GraphicsLayerV29.applyClip`;
+  `RenderNode::damageSelf`, `RenderProperties::getClipDamageToBounds`, read in the sources). So the info bar, the settings, the tools,
+  the modes, the shutter row and the tab bar are drawn once and kept as pictures (`Modifier.still`, since 0.8.0). Measured on the
+  emulated Android 10 with its software GPU and the simulated camera: drawing one frame took 48 ms instead of 251 ms (0.7.1: 196 ms),
+  and SCAI showed 4.9 frames per second instead of 2.9. **This tells how much work is saved, not how fast a phone is.** Upright no
+  glass blurs any more either (Android 12 and later): there the picture does not lie behind the controls. Sideways it does, and the
+  bars over it are blurred with every frame.
+* **Nothing darkens the picture.** Upright the shadow of the info bar ends in the gap above the picture. Until 0.7.2 it lay on the
+  upper edge of the picture, up to 13 % darker, just where a sky is judged.
 * **Memory.** Each pipeline stage (display, analysis, overlay, false colour) uses a pool of 3 bitmaps, and up to 5 while a
   page falls behind. A bitmap is written again only when no page shows it any more: every page tells the pipeline which
   picture it has drawn (`MonitorPipeline.Viewer`, since 0.7.1). Before that the bitmaps were used in turn, and on a busy phone

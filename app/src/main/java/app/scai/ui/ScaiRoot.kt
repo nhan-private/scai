@@ -313,7 +313,7 @@ private fun TabBar(selected: Tab, link: LinkState, vertical: Boolean, blur: Bool
     // The keyboard may cover the rail; it must not squeeze it.
     val place = if (vertical) Modifier.windowInsetsPadding(WindowInsets.systemBars.union(WindowInsets.displayCutout)).padding(start = 8.dp, top = 8.dp, bottom = 8.dp).width(RAIL_WIDTH).heightIn(max = 420.dp).fillMaxHeight()
     else Modifier.windowInsetsPadding(WindowInsets.navigationBars).padding(horizontal = BAR_MARGIN).padding(bottom = BAR_MARGIN).widthIn(max = 560.dp).fillMaxWidth().height(BAR_HEIGHT)
-    GlassSurface(place, radius = if (vertical) 30.dp else 33.dp, kind = GlassKind.Bar, blur = blur) {
+    GlassSurface(place, radius = if (vertical) 30.dp else 33.dp, kind = GlassKind.Bar, blur = blur, still = !blur) {
         BoxWithConstraints(Modifier.fillMaxSize().padding(5.dp)) {
             val cell = (if (vertical) maxHeight else maxWidth) / tabs.size
             Box(

@@ -159,6 +159,7 @@ import app.scai.ui.glass.GlassBackdropHost
 import app.scai.ui.glass.GlassKind
 import app.scai.ui.glass.GlassSurface
 import app.scai.ui.glass.focusMark
+import app.scai.ui.glass.still
 import app.scai.ui.icons.Glyph
 import app.scai.ui.icons.ScaiIcon
 import app.scai.ui.t
@@ -174,6 +175,8 @@ import kotlin.math.roundToInt
 /** Room for the shutter column beside the picture in landscape. */
 private val CAPTURE_COLUMN = 84.dp
 private val FULLSCREEN_KEY = 44.dp
+/** Upright: between the info bar and the picture, and between the picture and the controls. */
+private val PICTURE_GAP = 8.dp
 
 /**
  * The buttons beside the picture in landscape: one below the other in the middle of the height, but never higher than [above], where
@@ -261,7 +264,7 @@ private fun Monitor(vm: AppViewModel, window: IntSize, immersive: Boolean, onImm
         !portrait -> if (immersive || m.previewLayout == PreviewLayout.Fill) PaddingValues(0.dp) else PaddingValues(start = start - 6.dp, end = if (hasCapture) end + CAPTURE_COLUMN - 12.dp else 0.dp)
         hostBottom <= 0f || controlsTop <= 0f -> PaddingValues(0.dp)
         else -> with(density) {
-            val gap = 8.dp.toPx()
+            val gap = PICTURE_GAP.toPx()
             val above = (topBarBottom - hostTop).coerceAtLeast(0f) + gap
             var below = (hostBottom - controlsTop).coerceAtLeast(0f) + gap
             // Fit: anchor the picture under the info bar; spare height goes below it (the viewport is
@@ -330,7 +333,8 @@ private fun Monitor(vm: AppViewModel, window: IntSize, immersive: Boolean, onImm
         }
         Column(Modifier.fillMaxSize().padding(start = start, end = end, top = top, bottom = bottom)) {
             // ---- top info bar
-            Row(Modifier.fillMaxWidth().onGloballyPositioned { topBarBottom = it.boundsInRoot().bottom }, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            // Upright its shadow ends with the gap below it. It darkened the upper edge of the picture, where exposure is judged, by up to 13 %.
+            Row(Modifier.fillMaxWidth().onGloballyPositioned { topBarBottom = it.boundsInRoot().bottom }.still(portrait, room = PICTURE_GAP), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Box(Modifier.weight(1f)) {
                     if (m.showInfoBar) InfoBar(vm, frameState, live, status, session?.identity?.displayName?.let { t(it) }, session?.kind, source, videoState.fps, overPicture = !portrait, wide = with(density) { window.width.toDp() } >= 600.dp, if (portrait) Modifier.fillMaxWidth() else Modifier)
                 }
@@ -389,11 +393,11 @@ private fun Monitor(vm: AppViewModel, window: IntSize, immersive: Boolean, onImm
                         val open = adjusting == st
                         closePanels()
                         if (!open) adjusting = st
-                    }, layout = stripLayoutOf(settings.ui.stripLayout).filter { dial == null || it != PhotoSetting.EXPOSURE_MODE }) // the mode has a place of its own then
+                    }, overPicture = !portrait, layout = stripLayoutOf(settings.ui.stripLayout).filter { dial == null || it != PhotoSetting.EXPOSURE_MODE }) // the mode has a place of its own then
                     // ---- tool strip
-                    if (portrait || !low || (adjust == null && !modesOpen)) Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    if (portrait || !low || (adjust == null && !modesOpen)) Row(Modifier.still(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                         val scroll = rememberScrollState()
-                        if (portrait && dial != null && !stripRoom) ModeButton(dial, modePending != null, modesOpen, { val open = modesOpen; closePanels(); modesOpen = !open })
+                        if (portrait && dial != null && !stripRoom) ModeButton(dial, modePending != null, modesOpen, { val open = modesOpen; closePanels(); modesOpen = !open }, blur = false)
                         // Sideways the row ends with its last button: beside it a tap reaches the picture and sets the focus.
                         Row(Modifier.weight(1f, fill = portrait).wholeShadows().fadeEnds(scroll).horizontalScroll(scroll).padding(horizontal = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             val size = if (portrait) 42.dp else 40.dp
@@ -422,9 +426,9 @@ private fun Monitor(vm: AppViewModel, window: IntSize, immersive: Boolean, onImm
                         if (squat && hasCapture) capture.Second(48.dp)
                         if (squat && hasCapture) capture.Main(56.dp)
                     }
-                    if (stripRoom) ModeStrip(dial, modePending, vm::chooseMode, vm::chooseMode, Modifier.align(if (portrait) Alignment.CenterHorizontally else Alignment.Start))
+                    if (stripRoom) ModeStrip(dial, modePending, vm::chooseMode, vm::chooseMode, Modifier.align(if (portrait) Alignment.CenterHorizontally else Alignment.Start), blur = !portrait)
                     // ---- upright: the last photo, the button of this mode, the other button
-                    if (portrait && !squat && hasCapture) Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    if (portrait && !squat && hasCapture) Row(Modifier.fillMaxWidth().still(), verticalAlignment = Alignment.CenterVertically) {
                         Box(Modifier.weight(1f), contentAlignment = Alignment.Center) { capture.Last(if (low) 44.dp else 50.dp) }
                         capture.Main(if (low) 62.dp else 74.dp)
                         Box(Modifier.weight(1f), contentAlignment = Alignment.Center) { capture.Second(if (low) 46.dp else 52.dp) }
@@ -435,13 +439,14 @@ private fun Monitor(vm: AppViewModel, window: IntSize, immersive: Boolean, onImm
         if (!portrait && hasCapture) {
             val above = top + FULLSCREEN_KEY + 8.dp; val below = safe.calculateBottomPadding() + 8.dp
             val modes = dial != null && !stripRoom
+            val behindKeys = immersive || m.previewLayout == PreviewLayout.Fill // the picture takes the whole width then
             // The last photo makes way where the others need the height.
             val needed = 50.dp + 68.dp + 46.dp + 18.dp + if (modes) 44.dp + 6.dp else 0.dp
             // In the middle of the strip beside the picture, which is as wide as the column and the margin.
-            SideKeys(above, below, Modifier.align(Alignment.CenterEnd).padding(end = end - 6.dp).width(CAPTURE_COLUMN - 12.dp)) {
+            SideKeys(above, below, Modifier.align(Alignment.CenterEnd).padding(end = end - 6.dp).width(CAPTURE_COLUMN - 12.dp).still(!behindKeys)) {
                 // The strip has a fixed width: the name of the mode grows only a little here, and in full in the panel it opens.
                 if (dial != null && modes) CompositionLocalProvider(LocalDensity provides Density(density.density, density.fontScale.coerceAtMost(1.2f))) {
-                    ModeButton(dial, modePending != null, modesOpen, { val open = modesOpen; closePanels(); modesOpen = !open })
+                    ModeButton(dial, modePending != null, modesOpen, { val open = modesOpen; closePanels(); modesOpen = !open }, blur = behindKeys)
                 }
                 capture.Second(50.dp)
                 capture.Main(68.dp)
@@ -590,8 +595,10 @@ private fun LiveViewLayer(
         val inFocus = ScaiColors.Good; val desqueezed = ScaiColors.Info.copy(alpha = 0.5f)
         // The first picture after connecting/switching source fades in (one-shot; static afterwards).
         val hasPicture by remember { derivedStateOf { frameState.value?.image != null } }
+        val focusFrames by remember { derivedStateOf { frameState.value?.focusFrames } }
         val pictureAlpha by animateFloatAsState(if (hasPicture) 1f else 0f, Motion.fade(), label = "lvIn")
-        Canvas(Modifier.fillMaxSize().then(gestures)) {
+        // Three layers, each drawn again only for what is in it: the picture, the lines that lie still on it, the focus marks.
+        Canvas(Modifier.fillMaxSize().then(gestures).graphicsLayer()) {
             val frame = frameState.draw() // draw-phase read: a new frame only redraws this canvas
             withTransform({
                 translate(pan.x, pan.y)
@@ -617,14 +624,18 @@ private fun LiveViewLayer(
                 drawText(compareMeasurer, compareBefore, Offset(imageRect.left + 8.dp.toPx(), imageRect.top + 8.dp.toPx()), compareStyle)
                 drawText(compareMeasurer, compareAfter, Offset(x + 8.dp.toPx(), imageRect.top + 8.dp.toPx()), compareStyle)
             }
+        }
+        Canvas(Modifier.fillMaxSize().graphicsLayer()) {
             drawGuides(GuideGeometry.compute(box, m, 14.dp.toPx()), guideColor, if (m.anamorphic > 1.01f) desqueezed else null, imageRect)
-            if (m.focusIndicators && m.overlaysVisible && !stale) {
-                frame?.focusFrames?.forEach { ff ->
+        }
+        if (m.focusIndicators) Canvas(Modifier.fillMaxSize().graphicsLayer()) {
+            if (m.overlaysVisible && !stale) {
+                focusFrames?.forEach { ff ->
                     val b = LiveViewGeometry.frameBoxToView(ff.left, ff.top, ff.right, ff.bottom, box, transform, viewW, viewH)
                     drawFocusFrame(Rect(b.left, b.top, b.right, b.bottom), ff, inFocus)
                 }
             }
-            if (m.focusIndicators) afTarget?.let { (u, v) ->
+            afTarget?.let { (u, v) ->
                 val (x, y) = LiveViewGeometry.frameToView(u, v, box, transform, viewW, viewH)
                 drawAfMarker(Offset(x, y), when (focus) { FocusState.FOCUSED -> inFocus; FocusState.FAILED -> ScaiColors.Rec; else -> Color.White })
             }

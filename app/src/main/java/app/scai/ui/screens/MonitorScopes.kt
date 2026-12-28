@@ -124,7 +124,7 @@ private fun ScopePanel(title: String, square: Boolean = false, width: Int = 178,
 @Composable
 internal fun Histogram(s: ScopeData, rgb: Boolean, channels: HistogramChannels = HistogramChannels.RGB) {
     val low = ScaiColors.Info
-    Canvas(Modifier.fillMaxSize()) {
+    Canvas(Modifier.fillMaxSize().graphicsLayer()) {
         // Height = sqrt(count / max) so small populations stay visible. RGB channels share one scale
         // and add up (Plus blend): where R, G and B coincide the curve is white, as on a reference scope.
         fun curve(h: IntArray, c: Color, max: Float, blend: BlendMode = BlendMode.SrcOver) {
@@ -157,7 +157,7 @@ internal fun Waveform(s: ScopeData, scale: WaveformScale = WaveformScale.PERCENT
     val img = rememberScopeBitmap(s.waveform, s.waveW, 256, s.sequence)
     val measurer = rememberTextMeasurer()
     val labelStyle = ScaiType.caption.copy(color = Color.White.copy(alpha = 0.55f), fontSize = 8.sp, lineHeight = 9.5.sp)
-    Canvas(Modifier.fillMaxSize()) {
+    Canvas(Modifier.fillMaxSize().graphicsLayer()) {
         // Graticule: the same five levels labelled in percent of full scale or in 8-bit codes (WaveformGraticule).
         for ((fraction, label) in WaveformGraticule.lines(scale)) {
             val y = size.height * (1f - fraction)
@@ -175,7 +175,7 @@ internal fun Waveform(s: ScopeData, scale: WaveformScale = WaveformScale.PERCENT
 @Composable
 internal fun HueSaturation(s: ScopeData) {
     val hue = s.hueHist ?: return; val sat = s.satHist ?: return
-    Canvas(Modifier.fillMaxSize()) {
+    Canvas(Modifier.fillMaxSize().graphicsLayer()) {
         val half = size.height / 2 - 4f
         val hMax = hue.max().coerceAtLeast(1).toFloat(); val sMax = sat.max().coerceAtLeast(1).toFloat()
         val bw = size.width / hue.size
@@ -210,7 +210,7 @@ internal fun waveformModeLabel(m: ScopeMode) = when (m) {
 internal fun Vectorscope(s: ScopeData, zoom: Int = 1) {
     val img = rememberScopeBitmap(s.vectorscope, 256, 256, s.sequence)
     val targets = remember { FrameAnalyzer.vectorTargets() }
-    Canvas(Modifier.fillMaxSize()) {
+    Canvas(Modifier.fillMaxSize().graphicsLayer()) {
         val side = minOf(size.width, size.height)
         val o = Offset((size.width - side) / 2, (size.height - side) / 2)
         drawCircle(Color.White.copy(alpha = 0.18f), side / 2, o + Offset(side / 2, side / 2), style = Stroke(1f))
@@ -281,7 +281,7 @@ private fun AudioMeter(a: AudioLevels) {
         if (!a.available) { Text(t(msg), style = ScopeText, color = ScaiColors.Warn); return }
     }
     val levels = listOf(ScaiColors.Rec, ScaiColors.Warn, ScaiColors.Good)
-    Canvas(Modifier.fillMaxSize()) {
+    Canvas(Modifier.fillMaxSize().graphicsLayer()) {
         val bw = size.width / 2 - 6.dp.toPx()
         for (c in 0..1) {
             val x = c * (bw + 12.dp.toPx())
